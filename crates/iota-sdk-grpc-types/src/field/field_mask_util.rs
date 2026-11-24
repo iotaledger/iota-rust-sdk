@@ -73,8 +73,10 @@ impl FieldMaskUtil for FieldMask {
                 if let Some(field) = fields.iter().find(|field| field.name == field_name) {
                     match (field.message_fields, remainder) {
                         (None, None) | (Some(_), None) => return true,
-                        // If the matched field is a map, any key name after it is valid
-                        (None, Some(_)) if field.is_map => return true,
+                        // If the matched field is a map, exactly one key name may follow it
+                        (None, Some(key)) if field.is_map => {
+                            return !key.contains(FIELD_SEPARATOR);
+                        }
                         (None, Some(_)) => return false,
                         (Some(sub_message_fields), Some(remainder)) => {
                             fields = sub_message_fields;
@@ -298,6 +300,17 @@ mod tests {
         // Multiple keys
         let mask = FieldMask::from_str("map_wrapper.entries.key1,map_wrapper.entries.key2");
         assert_eq!(mask.validate::<Outer>(), Ok(()));
+
+        // Nothing may follow the map key
+        let mask = FieldMask::from_str("map_wrapper.entries.my_key.extra");
+        assert_eq!(
+            mask.validate::<Outer>(),
+            Err("map_wrapper.entries.my_key.extra")
+        );
+
+        let deep = format!("map_wrapper.entries{}", ".a".repeat(100_000));
+        let mask = FieldMask::from_str(&deep);
+        assert_eq!(mask.validate::<Outer>(), Err(deep.as_str()));
 
         // Non-map scalar field still rejects sub-paths
         let mask = FieldMask::from_str("scalar.bad");
