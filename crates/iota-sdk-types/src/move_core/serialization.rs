@@ -2,11 +2,84 @@
 // Modifications Copyright (c) 2025 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Visitor};
+use serde::{
+    Deserialize, Deserializer, Serialize, Serializer,
+    de::{DeserializeSeed, Visitor},
+};
 use serde_with::{DeserializeAs, SerializeAs};
 
 use super::*;
 use crate::Address;
+
+/// Maximum BCS container depth a [`TypeTag`] may use when deserialized from BCS. It is counted
+/// the way BCS counts it: a `vector<...>` level adds one container (the `TypeTag` enum) and a
+/// struct type parameter adds two (the `TypeTag` enum and the `StructTag` struct). This leaves
+/// headroom below BCS's own limit for the types that wrap a `TypeTag`, so anything that
+/// deserializes can be serialized again inside them.
+const MAX_BCS_TYPE_TAG_DEPTH: usize = 256;
+
+/// Deserializes a [`TypeTag`] that sits below `depth` BCS containers of the outermost type tag.
+struct TypeTagSeed {
+    depth: usize,
+}
+
+impl<'de> DeserializeSeed<'de> for TypeTagSeed {
+    type Value = TypeTag;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<TypeTag, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        if self.depth >= MAX_BCS_TYPE_TAG_DEPTH {
+            return Err(serde::de::Error::custom(format!(
+                "type tag exceeds max nesting depth of {MAX_BCS_TYPE_TAG_DEPTH}"
+            )));
+        }
+        let variants = &[
+            "bool", "u8", "u64", "u128", "address", "signer", "vector", "struct", "u16", "u32",
+            "u256",
+        ];
+        deserializer.deserialize_enum("TypeTag", variants, self)
+    }
+}
+
+/// Deserializes a [`StructTag`] whose type parameters sit below `type_param_depth` BCS containers
+/// of the outermost type tag.
+struct StructTagSeed {
+    type_param_depth: usize,
+}
+
+impl<'de> DeserializeSeed<'de> for StructTagSeed {
+    type Value = StructTag;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<StructTag, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_struct(
+            "StructTag",
+            &["address", "module", "name", "type_params"],
+            self,
+        )
+    }
+}
+
+/// Deserializes a list of [`TypeTag`]s that all sit below `depth` BCS containers of the outermost
+/// type tag.
+struct TypeTagVecSeed {
+    depth: usize,
+}
+
+impl<'de> DeserializeSeed<'de> for TypeTagVecSeed {
+    type Value = Vec<TypeTag>;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Vec<TypeTag>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_seq(self)
+    }
+}
 
 impl Serialize for Identifier {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
@@ -151,18 +224,12 @@ impl<'de> Deserialize<'de> for TypeTag {
         if deserializer.is_human_readable() {
             serde_with::DisplayFromStr::deserialize_as(deserializer)
         } else {
-            let variants = &[
-                "bool", "u8", "u64", "u128", "address", "signer", "vector", "struct", "u16", "u32",
-                "u256",
-            ];
-            deserializer.deserialize_enum("TypeTag", variants, TypeTagVisitor)
+            TypeTagSeed { depth: 0 }.deserialize(deserializer)
         }
     }
 }
 
-struct TypeTagVisitor;
-
-impl<'de> Visitor<'de> for TypeTagVisitor {
+impl<'de> Visitor<'de> for TypeTagSeed {
     type Value = TypeTag;
 
     fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -189,12 +256,73 @@ impl<'de> Visitor<'de> for TypeTagVisitor {
             SerializedTypeTagVariant::Signer => {
                 deserializer.unit_variant().map(|_| TypeTag::Signer)
             }
-            SerializedTypeTagVariant::Vector => deserializer.newtype_variant().map(TypeTag::Vector),
-            SerializedTypeTagVariant::Struct => deserializer.newtype_variant().map(TypeTag::Struct),
+            SerializedTypeTagVariant::Vector => deserializer
+                .newtype_variant_seed(TypeTagSeed {
+                    depth: self.depth + 1,
+                })
+                .map(|t| TypeTag::Vector(Box::new(t))),
+            SerializedTypeTagVariant::Struct => deserializer
+                .newtype_variant_seed(StructTagSeed {
+                    type_param_depth: self.depth + 2,
+                })
+                .map(|s| TypeTag::Struct(Box::new(s))),
             SerializedTypeTagVariant::U16 => deserializer.unit_variant().map(|_| TypeTag::U16),
             SerializedTypeTagVariant::U32 => deserializer.unit_variant().map(|_| TypeTag::U32),
             SerializedTypeTagVariant::U256 => deserializer.unit_variant().map(|_| TypeTag::U256),
         }
+    }
+}
+
+impl<'de> Visitor<'de> for StructTagSeed {
+    type Value = StructTag;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("StructTag")
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: serde::de::SeqAccess<'de>,
+    {
+        let address = seq
+            .next_element()?
+            .ok_or_else(|| serde::de::Error::invalid_length(0, &self))?;
+        let module = seq
+            .next_element()?
+            .ok_or_else(|| serde::de::Error::invalid_length(1, &self))?;
+        let name = seq
+            .next_element()?
+            .ok_or_else(|| serde::de::Error::invalid_length(2, &self))?;
+        let type_params = seq
+            .next_element_seed(TypeTagVecSeed {
+                depth: self.type_param_depth,
+            })?
+            .ok_or_else(|| serde::de::Error::invalid_length(3, &self))?;
+        Ok(StructTag {
+            address,
+            module,
+            name,
+            type_params,
+        })
+    }
+}
+
+impl<'de> Visitor<'de> for TypeTagVecSeed {
+    type Value = Vec<TypeTag>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("a sequence of TypeTags")
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: serde::de::SeqAccess<'de>,
+    {
+        let mut type_tags = Vec::new();
+        while let Some(type_tag) = seq.next_element_seed(TypeTagSeed { depth: self.depth })? {
+            type_tags.push(type_tag);
+        }
+        Ok(type_tags)
     }
 }
 
@@ -226,15 +354,6 @@ impl Serialize for StructTag {
     }
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename = "StructTag")]
-struct BinaryStructTag {
-    address: Address,
-    module: Identifier,
-    name: Identifier,
-    type_params: Vec<TypeTag>,
-}
-
 impl<'de> Deserialize<'de> for StructTag {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -243,18 +362,12 @@ impl<'de> Deserialize<'de> for StructTag {
         if deserializer.is_human_readable() {
             serde_with::DisplayFromStr::deserialize_as(deserializer)
         } else {
-            let BinaryStructTag {
-                address,
-                module,
-                name,
-                type_params,
-            } = Deserialize::deserialize(deserializer)?;
-            Ok(Self {
-                address,
-                module,
-                name,
-                type_params,
-            })
+            // A standalone `StructTag` is the outermost type, so its type parameters sit below its
+            // own struct container only.
+            StructTagSeed {
+                type_param_depth: 1,
+            }
+            .deserialize(deserializer)
         }
     }
 }
@@ -320,5 +433,73 @@ mod tests {
         };
         let bytes = bcs::to_bytes(&tag).unwrap();
         assert!(bcs::from_bytes::<StructTag>(&bytes).is_err());
+    }
+
+    fn nested_vectors(levels: usize) -> TypeTag {
+        let mut type_tag = TypeTag::U8;
+        for _ in 1..levels {
+            type_tag = TypeTag::Vector(Box::new(type_tag));
+        }
+        type_tag
+    }
+
+    #[test]
+    fn bcs_type_tag_depth_limit() {
+        let deepest = nested_vectors(MAX_BCS_TYPE_TAG_DEPTH);
+        let bytes = bcs::to_bytes(&deepest).unwrap();
+        assert_eq!(bcs::from_bytes::<TypeTag>(&bytes).unwrap(), deepest);
+
+        let too_deep = bcs::to_bytes(&nested_vectors(MAX_BCS_TYPE_TAG_DEPTH + 1)).unwrap();
+        let err = bcs::from_bytes::<TypeTag>(&too_deep).unwrap_err();
+        assert!(err.to_string().contains("max nesting depth"), "{err}");
+
+        // A standalone `StructTag` is one container, so its type parameters sit one level down.
+        let deepest = struct_tag(nested_vectors(MAX_BCS_TYPE_TAG_DEPTH - 1));
+        let bytes = bcs::to_bytes(&deepest).unwrap();
+        assert_eq!(bcs::from_bytes::<StructTag>(&bytes).unwrap(), deepest);
+
+        let too_deep = struct_tag(nested_vectors(MAX_BCS_TYPE_TAG_DEPTH));
+        let err = bcs::from_bytes::<StructTag>(&bcs::to_bytes(&too_deep).unwrap()).unwrap_err();
+        assert!(err.to_string().contains("max nesting depth"), "{err}");
+
+        // A struct inside a `TypeTag` is two containers: the enum and the struct.
+        let deepest = TypeTag::Struct(Box::new(struct_tag(nested_vectors(
+            MAX_BCS_TYPE_TAG_DEPTH - 2,
+        ))));
+        let bytes = bcs::to_bytes(&deepest).unwrap();
+        assert_eq!(bcs::from_bytes::<TypeTag>(&bytes).unwrap(), deepest);
+
+        let too_deep = TypeTag::Struct(Box::new(struct_tag(nested_vectors(
+            MAX_BCS_TYPE_TAG_DEPTH - 1,
+        ))));
+        let err = bcs::from_bytes::<TypeTag>(&bcs::to_bytes(&too_deep).unwrap()).unwrap_err();
+        assert!(err.to_string().contains("max nesting depth"), "{err}");
+
+        // So nested structs reach the limit after half as many levels as nested vectors.
+        let deepest = nested_structs(MAX_BCS_TYPE_TAG_DEPTH / 2 - 1);
+        let bytes = bcs::to_bytes(&deepest).unwrap();
+        assert_eq!(bcs::from_bytes::<TypeTag>(&bytes).unwrap(), deepest);
+
+        let too_deep = bcs::to_bytes(&nested_structs(MAX_BCS_TYPE_TAG_DEPTH / 2)).unwrap();
+        let err = bcs::from_bytes::<TypeTag>(&too_deep).unwrap_err();
+        assert!(err.to_string().contains("max nesting depth"), "{err}");
+    }
+
+    fn struct_tag(type_param: TypeTag) -> StructTag {
+        StructTag {
+            address: Address::from_str("0x1").unwrap(),
+            module: Identifier::from_static("M"),
+            name: Identifier::from_static("S"),
+            type_params: vec![TypeTag::Bool, type_param],
+        }
+    }
+
+    /// `levels` structs, each taking the next as a type parameter, around a `u8`.
+    fn nested_structs(levels: usize) -> TypeTag {
+        let mut type_tag = TypeTag::U8;
+        for _ in 0..levels {
+            type_tag = TypeTag::Struct(Box::new(struct_tag(type_tag)));
+        }
+        type_tag
     }
 }
