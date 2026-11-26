@@ -441,5 +441,165 @@ mod _field_impls {
             )
         }
     }
+    impl ListAccountsByKeyRequest {
+        pub const SCHEME_FIELD: &'static MessageField = &MessageField {
+            name: "scheme",
+            json_name: "scheme",
+            number: 1i32,
+            is_optional: true,
+            is_map: false,
+            message_fields: None,
+        };
+        pub const PUBLIC_KEY_FIELD: &'static MessageField = &MessageField {
+            name: "public_key",
+            json_name: "publicKey",
+            number: 2i32,
+            is_optional: true,
+            is_map: false,
+            message_fields: None,
+        };
+        pub const PAGE_SIZE_FIELD: &'static MessageField = &MessageField {
+            name: "page_size",
+            json_name: "pageSize",
+            number: 3i32,
+            is_optional: true,
+            is_map: false,
+            message_fields: None,
+        };
+        pub const PAGE_TOKEN_FIELD: &'static MessageField = &MessageField {
+            name: "page_token",
+            json_name: "pageToken",
+            number: 4i32,
+            is_optional: true,
+            is_map: false,
+            message_fields: None,
+        };
+        pub const READ_MASK_FIELD: &'static MessageField = &MessageField {
+            name: "read_mask",
+            json_name: "readMask",
+            number: 5i32,
+            is_optional: true,
+            is_map: false,
+            message_fields: None,
+        };
+        pub const MAX_MESSAGE_SIZE_BYTES_FIELD: &'static MessageField = &MessageField {
+            name: "max_message_size_bytes",
+            json_name: "maxMessageSizeBytes",
+            number: 6i32,
+            is_optional: true,
+            is_map: false,
+            message_fields: None,
+        };
+    }
+    impl crate::field::sealed::Sealed for ListAccountsByKeyRequest {}
+    impl MessageFields for ListAccountsByKeyRequest {
+        const FIELDS: &'static [&'static MessageField] = &[
+            Self::SCHEME_FIELD,
+            Self::PUBLIC_KEY_FIELD,
+            Self::PAGE_SIZE_FIELD,
+            Self::PAGE_TOKEN_FIELD,
+            Self::READ_MASK_FIELD,
+            Self::MAX_MESSAGE_SIZE_BYTES_FIELD,
+        ];
+    }
+    impl ListAccountsByKeyRequest {
+        pub fn path_builder() -> ListAccountsByKeyRequestFieldPathBuilder {
+            ListAccountsByKeyRequestFieldPathBuilder::new()
+        }
+    }
+    pub struct ListAccountsByKeyRequestFieldPathBuilder {
+        path: Vec<&'static str>,
+    }
+    impl ListAccountsByKeyRequestFieldPathBuilder {
+        #[allow(clippy::new_without_default)]
+        pub fn new() -> Self {
+            Self { path: Default::default() }
+        }
+        #[doc(hidden)]
+        pub fn new_with_base(base: Vec<&'static str>) -> Self {
+            Self { path: base }
+        }
+        pub fn finish(self) -> String {
+            self.path.join(".")
+        }
+        pub fn scheme(mut self) -> String {
+            self.path.push(ListAccountsByKeyRequest::SCHEME_FIELD.name);
+            self.finish()
+        }
+        pub fn public_key(mut self) -> String {
+            self.path.push(ListAccountsByKeyRequest::PUBLIC_KEY_FIELD.name);
+            self.finish()
+        }
+        pub fn page_size(mut self) -> String {
+            self.path.push(ListAccountsByKeyRequest::PAGE_SIZE_FIELD.name);
+            self.finish()
+        }
+        pub fn page_token(mut self) -> String {
+            self.path.push(ListAccountsByKeyRequest::PAGE_TOKEN_FIELD.name);
+            self.finish()
+        }
+        pub fn read_mask(mut self) -> String {
+            self.path.push(ListAccountsByKeyRequest::READ_MASK_FIELD.name);
+            self.finish()
+        }
+        pub fn max_message_size_bytes(mut self) -> String {
+            self.path.push(ListAccountsByKeyRequest::MAX_MESSAGE_SIZE_BYTES_FIELD.name);
+            self.finish()
+        }
+    }
+    impl ListAccountsByKeyResponse {
+        pub const ACCOUNTS_FIELD: &'static MessageField = &MessageField {
+            name: "accounts",
+            json_name: "accounts",
+            number: 1i32,
+            is_optional: false,
+            is_map: false,
+            message_fields: Some(crate::v1::object::Object::FIELDS),
+        };
+        pub const NEXT_PAGE_TOKEN_FIELD: &'static MessageField = &MessageField {
+            name: "next_page_token",
+            json_name: "nextPageToken",
+            number: 2i32,
+            is_optional: true,
+            is_map: false,
+            message_fields: None,
+        };
+    }
+    impl crate::field::sealed::Sealed for ListAccountsByKeyResponse {}
+    impl MessageFields for ListAccountsByKeyResponse {
+        const FIELDS: &'static [&'static MessageField] = &[
+            Self::ACCOUNTS_FIELD,
+            Self::NEXT_PAGE_TOKEN_FIELD,
+        ];
+    }
+    impl ListAccountsByKeyResponse {
+        pub fn path_builder() -> ListAccountsByKeyResponseFieldPathBuilder {
+            ListAccountsByKeyResponseFieldPathBuilder::new()
+        }
+    }
+    pub struct ListAccountsByKeyResponseFieldPathBuilder {
+        path: Vec<&'static str>,
+    }
+    impl ListAccountsByKeyResponseFieldPathBuilder {
+        #[allow(clippy::new_without_default)]
+        pub fn new() -> Self {
+            Self { path: Default::default() }
+        }
+        #[doc(hidden)]
+        pub fn new_with_base(base: Vec<&'static str>) -> Self {
+            Self { path: base }
+        }
+        pub fn finish(self) -> String {
+            self.path.join(".")
+        }
+        pub fn accounts(mut self) -> crate::v1::object::ObjectFieldPathBuilder {
+            self.path.push(ListAccountsByKeyResponse::ACCOUNTS_FIELD.name);
+            crate::v1::object::ObjectFieldPathBuilder::new_with_base(self.path)
+        }
+        pub fn next_page_token(mut self) -> String {
+            self.path.push(ListAccountsByKeyResponse::NEXT_PAGE_TOKEN_FIELD.name);
+            self.finish()
+        }
+    }
 }
 pub use _field_impls::*;

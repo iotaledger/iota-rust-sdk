@@ -5,6 +5,7 @@
 //!
 //! Provides ergonomic methods for querying owned objects, dynamic fields, and coin information.
 
+pub mod accounts_by_key;
 pub mod coin_info;
 pub mod coins;
 pub mod dynamic_fields;

@@ -151,4 +151,63 @@ mod _accessor_impls {
             self
         }
     }
+    impl super::ListAccountsByKeyRequest {
+        /// Sets `scheme` with the provided value.
+        pub fn with_scheme(mut self, field: u32) -> Self {
+            self.scheme = Some(field);
+            self
+        }
+        /// Sets `public_key` with the provided value.
+        pub fn with_public_key<T: Into<::prost::bytes::Bytes>>(
+            mut self,
+            field: T,
+        ) -> Self {
+            self.public_key = Some(field.into());
+            self
+        }
+        /// Sets `page_size` with the provided value.
+        pub fn with_page_size(mut self, field: u32) -> Self {
+            self.page_size = Some(field);
+            self
+        }
+        /// Sets `page_token` with the provided value.
+        pub fn with_page_token<T: Into<::prost::bytes::Bytes>>(
+            mut self,
+            field: T,
+        ) -> Self {
+            self.page_token = Some(field.into());
+            self
+        }
+        /// Sets `read_mask` with the provided value.
+        pub fn with_read_mask<T: Into<::prost_types::FieldMask>>(
+            mut self,
+            field: T,
+        ) -> Self {
+            self.read_mask = Some(field.into());
+            self
+        }
+        /// Sets `max_message_size_bytes` with the provided value.
+        pub fn with_max_message_size_bytes(mut self, field: u32) -> Self {
+            self.max_message_size_bytes = Some(field);
+            self
+        }
+    }
+    impl super::ListAccountsByKeyResponse {
+        /// Sets `accounts` with the provided value.
+        pub fn with_accounts(
+            mut self,
+            field: Vec<super::super::object::Object>,
+        ) -> Self {
+            self.accounts = field;
+            self
+        }
+        /// Sets `next_page_token` with the provided value.
+        pub fn with_next_page_token<T: Into<::prost::bytes::Bytes>>(
+            mut self,
+            field: T,
+        ) -> Self {
+            self.next_page_token = Some(field.into());
+            self
+        }
+    }
 }

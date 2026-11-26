@@ -102,8 +102,8 @@ pub use api::{
     },
     move_package::package_versions::ListPackageVersionsQuery,
     state::{
-        coin_info::GetCoinInfoQuery, coins::GetCoinsQuery, dynamic_fields::ListDynamicFieldsQuery,
-        owned_objects::ListOwnedObjectsQuery,
+        accounts_by_key::ListAccountsByKeyQuery, coin_info::GetCoinInfoQuery, coins::GetCoinsQuery,
+        dynamic_fields::ListDynamicFieldsQuery, owned_objects::ListOwnedObjectsQuery,
     },
 };
 // Re-export typed read mask field enums

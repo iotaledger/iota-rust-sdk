@@ -130,6 +130,55 @@ pub struct GetCoinInfoResponse {
     #[prost(message, optional, tag = "4")]
     pub regulated_metadata: ::core::option::Option<super::coin::RegulatedCoinMetadata>,
 }
+/// Request message for `StateService.ListAccountsByKey`.
+#[allow(clippy::all)]
+#[non_exhaustive]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListAccountsByKeyRequest {
+    /// Required. The signature scheme flag of the public key: `0x00` Ed25519,
+    /// `0x01` Secp256k1, `0x02` Secp256r1, `0x03` MultiSig or `0x06` Passkey.
+    #[prost(uint32, optional, tag = "1")]
+    pub scheme: ::core::option::Option<u32>,
+    /// Required. The public key bytes, without the scheme flag. For MultiSig, the
+    /// BCS-encoded committee.
+    #[prost(bytes = "bytes", optional, tag = "2")]
+    pub public_key: ::core::option::Option<::prost::bytes::Bytes>,
+    /// The maximum number of accounts to return. The service may return fewer than this value.
+    /// If unspecified, at most `50` entries will be returned.
+    /// The maximum value is `1000`; values above `1000` will be coerced to `1000`.
+    #[prost(uint32, optional, tag = "3")]
+    pub page_size: ::core::option::Option<u32>,
+    /// A page token, received from a previous `ListAccountsByKey` call.
+    /// Provide this to retrieve the subsequent page.
+    ///
+    /// When paginating, all other parameters provided to `ListAccountsByKey` must
+    /// match the call that provided the page token.
+    #[prost(bytes = "bytes", optional, tag = "4")]
+    pub page_token: ::core::option::Option<::prost::bytes::Bytes>,
+    /// Mask specifying which fields to read.
+    /// If no mask is specified, defaults to `reference,bcs`.
+    #[prost(message, optional, tag = "5")]
+    pub read_mask: ::core::option::Option<::prost_types::FieldMask>,
+    /// Optional maximum message size the client can receive (1MB - 128MB).
+    /// If not specified, server uses default chunking threshold (4MB).
+    #[prost(uint32, optional, tag = "6")]
+    pub max_message_size_bytes: ::core::option::Option<u32>,
+}
+/// Response message for `StateService.ListAccountsByKey`.
+#[allow(clippy::all)]
+#[non_exhaustive]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListAccountsByKeyResponse {
+    /// Batch of the `SmartAccount`s the public key is attached to, as of the
+    /// node's latest indexed checkpoint. A wallet should read each account to
+    /// check that it still holds the key.
+    #[prost(message, repeated, tag = "1")]
+    pub accounts: ::prost::alloc::vec::Vec<super::object::Object>,
+    /// A token, which can be sent as `page_token` to retrieve the next page.
+    /// If this field is omitted, there are no subsequent pages.
+    #[prost(bytes = "bytes", optional, tag = "2")]
+    pub next_page_token: ::core::option::Option<::prost::bytes::Bytes>,
+}
 /// Generated client implementations.
 pub mod state_service_client {
     #![allow(
@@ -308,6 +357,35 @@ pub mod state_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        pub async fn list_accounts_by_key(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListAccountsByKeyRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListAccountsByKeyResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/iota.grpc.v1.state_service.StateService/ListAccountsByKey",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "iota.grpc.v1.state_service.StateService",
+                        "ListAccountsByKey",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -342,6 +420,13 @@ pub mod state_service_server {
             request: tonic::Request<super::GetCoinInfoRequest>,
         ) -> std::result::Result<
             tonic::Response<super::GetCoinInfoResponse>,
+            tonic::Status,
+        >;
+        async fn list_accounts_by_key(
+            &self,
+            request: tonic::Request<super::ListAccountsByKeyRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListAccountsByKeyResponse>,
             tonic::Status,
         >;
     }
@@ -543,6 +628,52 @@ pub mod state_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = GetCoinInfoSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/iota.grpc.v1.state_service.StateService/ListAccountsByKey" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListAccountsByKeySvc<T: StateService>(pub Arc<T>);
+                    impl<
+                        T: StateService,
+                    > tonic::server::UnaryService<super::ListAccountsByKeyRequest>
+                    for ListAccountsByKeySvc<T> {
+                        type Response = super::ListAccountsByKeyResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListAccountsByKeyRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as StateService>::list_accounts_by_key(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListAccountsByKeySvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
