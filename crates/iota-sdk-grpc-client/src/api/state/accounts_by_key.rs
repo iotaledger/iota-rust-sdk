@@ -11,15 +11,20 @@
 //! slice/array/vec of fields) to choose the returned fields.
 
 use iota_grpc_types::{
+    proto::TryFromProtoError,
     read_mask_fields::{IntoReadMask, OwnedObjectReadMask},
     v1::{
+        bcs::BcsData,
         object::Object,
         state_service::{ListAccountsByKeyRequest, state_service_client::StateServiceClient},
     },
 };
-use iota_types::PublicKey;
+use iota_types::{MultisigCommittee, PublicKey, SignatureScheme};
 
-use crate::{GrpcClient, InterceptedChannel, api::define_list_query};
+use crate::{
+    GrpcClient, InterceptedChannel,
+    api::{GrpcError, GrpcResult, define_list_query},
+};
 
 define_list_query! {
     /// Builder for listing the accounts a public key is attached to.
@@ -76,9 +81,53 @@ impl GrpcClient {
     /// # }
     /// ```
     pub fn accounts_by_key(&self, public_key: &PublicKey) -> ListAccountsByKeyQuery {
+        self.list_accounts_by_key(public_key.scheme(), public_key.as_ref().to_vec())
+    }
+
+    /// List the `SmartAccount`s the multisig `committee` is attached to.
+    ///
+    /// Works like [`accounts_by_key`](Self::accounts_by_key), for an account controlled by a
+    /// multisig committee instead of a single public key.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `committee` cannot be BCS-encoded.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iota_sdk_grpc_client::GrpcClient;
+    /// # use iota_types::MultisigCommittee;
+    /// # async fn example(committee: MultisigCommittee) -> Result<(), Box<dyn std::error::Error>> {
+    /// let client = GrpcClient::new_localnet()?;
+    ///
+    /// let accounts = client
+    ///     .accounts_by_multisig_committee(&committee)?
+    ///     .collect(100)
+    ///     .await?;
+    /// for account in accounts.body() {
+    ///     println!("Account: {:?}", account);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn accounts_by_multisig_committee(
+        &self,
+        committee: &MultisigCommittee,
+    ) -> GrpcResult<ListAccountsByKeyQuery> {
+        let committee = BcsData::serialize(committee)
+            .map_err(|e| GrpcError::from(TryFromProtoError::invalid("committee", e)))?;
+        Ok(self.list_accounts_by_key(SignatureScheme::Multisig, committee.into()))
+    }
+
+    fn list_accounts_by_key(
+        &self,
+        scheme: SignatureScheme,
+        public_key: Vec<u8>,
+    ) -> ListAccountsByKeyQuery {
         let base_request = ListAccountsByKeyRequest::default()
-            .with_scheme(public_key.scheme().to_u8().into())
-            .with_public_key(public_key.as_ref().to_vec())
+            .with_scheme(scheme.to_u8().into())
+            .with_public_key(public_key)
             .with_read_mask(OwnedObjectReadMask::default());
 
         ListAccountsByKeyQuery::new(
@@ -91,8 +140,13 @@ impl GrpcClient {
 
 #[cfg(test)]
 mod tests {
-    use iota_grpc_types::read_mask_fields::{OwnedObjectField, OwnedObjectReadMask};
-    use iota_types::{Ed25519PublicKey, PublicKey, SignatureScheme};
+    use iota_grpc_types::{
+        read_mask_fields::{OwnedObjectField, OwnedObjectReadMask},
+        v1::bcs::BcsData,
+    };
+    use iota_types::{
+        Ed25519PublicKey, MultisigCommittee, MultisigMember, PublicKey, SignatureScheme,
+    };
 
     use crate::GrpcClient;
 
@@ -133,5 +187,31 @@ mod tests {
         );
         assert_eq!(query.page_size, None);
         assert_eq!(query.page_token, None);
+    }
+
+    #[tokio::test]
+    async fn accounts_by_multisig_committee_sends_the_bcs_encoded_committee() {
+        let client = GrpcClient::new("http://localhost").unwrap();
+        let committee = MultisigCommittee::new(
+            vec![MultisigMember::new(Ed25519PublicKey::new([7; 32]), 1)],
+            1,
+        )
+        .unwrap();
+        let (_, request) = client
+            .accounts_by_multisig_committee(&committee)
+            .unwrap()
+            .into_request();
+        assert_eq!(
+            request.scheme,
+            Some(SignatureScheme::Multisig.to_u8().into())
+        );
+        assert_eq!(
+            request.public_key.map(Vec::from),
+            Some(BcsData::serialize(&committee).unwrap().into())
+        );
+        assert_eq!(
+            request.read_mask,
+            Some(OwnedObjectReadMask::default().into())
+        );
     }
 }
