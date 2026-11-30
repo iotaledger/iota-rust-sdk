@@ -234,14 +234,12 @@
 //! | `tls-native-roots` | trust the platform store; its effect is to merge rather than replace when `tls-webpki-roots` is also on |
 //! | `tls-webpki-roots` | add the bundled Mozilla roots, merged into the platform store when `tls-native-roots` is also on. Android cannot merge them, so it uses the bundled set alone |
 //!
-//! If another crate in the build enables `reqwest`'s `rustls-no-provider`
-//! feature, the default client needs a crypto provider: enable `tls-ring` or
-//! `tls-aws-lc`, install one for the process before calling
-//! [build](GasStationBuilder::build) or
-//! [try_build](GasStationBuilder::try_build), or pass your own client.
+//! If another crate in the build enables `reqwest`'s `rustls-no-provider` feature, the default
+//! client needs a crypto provider: enable `tls-ring` or `tls-aws-lc`, install one for the process
+//! before calling [build](GasStationBuilder::build) or [try_build](GasStationBuilder::try_build),
+//! or pass your own client.
 //!
-//! Implement [GasSponsor] yourself to sponsor through a service this crate does
-//! not ship.
+//! Implement [GasSponsor] yourself to sponsor through a service this crate does not ship.
 //!
 //! ## Traits and Helpers
 //!

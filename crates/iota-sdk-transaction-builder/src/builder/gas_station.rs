@@ -151,8 +151,8 @@ impl GasStation {
         Self::builder(url).build()
     }
 
-    /// A gas station at `url` with no headers and a default HTTP client, or an
-    /// error if the default client cannot be built.
+    /// A gas station at `url` with no headers and a default HTTP client, or an error if the default
+    /// client cannot be built.
     ///
     /// See [`GasStationBuilder::try_build`].
     pub fn try_new(url: Url) -> Result<Self, GasStationError> {
@@ -222,14 +222,12 @@ impl GasStationBuilder {
             .expect("failed to build the default gas station HTTP client")
     }
 
-    /// Build the gas station, or return an error if no
-    /// [`http_client`](Self::http_client) was set and the default one cannot
-    /// be built.
+    /// Build the gas station, or return an error if no [`http_client`](Self::http_client) was set
+    /// and the default one cannot be built.
     ///
-    /// Building the default client fails when its certificate verifier cannot
-    /// be created, such as with `tls-ring` or `tls-aws-lc` but without
-    /// `tls-webpki-roots` on a system whose trust store is empty. This happens
-    /// for `http` stations too.
+    /// Building the default client fails when its certificate verifier cannot be created, such as
+    /// with `tls-ring` or `tls-aws-lc` but without `tls-webpki-roots` on a system whose trust store
+    /// is empty. This happens for `http` stations too.
     pub fn try_build(self) -> Result<GasStation, GasStationError> {
         let Self {
             url,
@@ -705,8 +703,8 @@ mod tests {
         }
     }
 
-    /// Without an installed provider, building a `reqwest` client with
-    /// `rustls-no-provider` panics, so this covers the station installing one.
+    /// Without an installed provider, building a `reqwest` client with `rustls-no-provider` panics,
+    /// so this covers the station installing one.
     #[cfg(any(feature = "tls-ring", feature = "tls-aws-lc"))]
     #[test]
     fn default_client_builds_without_an_installed_provider() {
