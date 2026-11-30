@@ -42,12 +42,16 @@ pub type QueryError = cynic::GraphQlError<ErrorExtensions>;
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 #[serde(crate = "cynic::serde")]
 #[non_exhaustive]
+#[serde(rename_all = "camelCase")]
 pub struct ErrorExtensions {
     /// Machine-readable error kind, e.g. `BAD_USER_INPUT`.
     pub code: Option<String>,
+    /// On a `DATA_PRUNED` error, the oldest checkpoint the request could have found data in;
+    /// anything before it has been pruned.
+    pub oldest_available_checkpoint: Option<u64>,
 }
 
-/// Convert an error whose extensions were not decoded; `code` is `None`.
+/// Convert an error whose extensions were not decoded.
 pub(crate) fn query_error(error: cynic::GraphQlError) -> QueryError {
     QueryError::new(error.message, error.locations, error.path, None)
 }
@@ -110,6 +114,9 @@ pub enum GraphQLError {
     /// The server returned a variant of a GraphQL union or enum this client does not know.
     #[error("unknown {0} variant")]
     UnknownVariant(&'static str),
+    /// A page announced more pages but gave no cursor that advances past it.
+    #[error("page did not advance: {0}")]
+    PageNotAdvanced(&'static str),
     /// A response value could not be deserialized into its SDK type.
     #[error("deserialization error: {0}")]
     Deserialization(#[source] BoxError),
