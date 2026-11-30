@@ -287,7 +287,9 @@ impl GraphQLClient {
 /// constructor argument instead.
 #[cfg(not(target_arch = "wasm32"))]
 async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection + Send + 'static> {
-    use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue};
+    use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http::HeaderValue};
+
+    use crate::version_check::check_client_version;
 
     let mut request = url
         .as_str()
@@ -297,10 +299,20 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
         "Sec-WebSocket-Protocol",
         HeaderValue::from_static(WS_PROTOCOL),
     );
-    let (connection, response) = tokio_tungstenite::connect_async(request)
-        .await
-        .map_err(GraphQLError::subscription)?;
-    crate::version_check::check_client_version(response.headers())?;
+    let (connection, response) =
+        tokio_tungstenite::connect_async(request)
+            .await
+            .map_err(|error| {
+                // A refused upgrade can still name a minimum SDK version, and reconnecting would
+                // not get past it either.
+                if let tungstenite::Error::Http(response) = &error
+                    && let Err(outdated) = check_client_version(response.headers())
+                {
+                    return outdated;
+                }
+                GraphQLError::subscription(error)
+            })?;
+    check_client_version(response.headers())?;
     Ok(connection)
 }
 
@@ -372,7 +384,7 @@ mod tests {
     use cynic::{GraphQlError as CynicError, GraphQlErrorPathSegment, GraphQlResponse};
     use tokio_tungstenite::tungstenite::{
         handshake::server::{Callback, ErrorResponse, Request, Response},
-        http::HeaderValue,
+        http::{HeaderValue, StatusCode},
     };
 
     use super::*;
@@ -484,17 +496,46 @@ mod tests {
         }
     }
 
-    /// Opens a WebSocket to an indexer whose handshake response carries `minimum` in the minimum
-    /// SDK version header.
-    async fn connect_to_indexer_with_minimum(minimum: &'static str) -> GraphQLResult<()> {
+    /// Server side of the WebSocket handshake: refuses the upgrade with a 503, sending its minimum
+    /// SDK version if it has one.
+    struct IndexerRefusingUpgrade(Option<&'static str>);
+
+    impl Callback for IndexerRefusingUpgrade {
+        fn on_request(
+            self,
+            _request: &Request,
+            _response: Response,
+        ) -> Result<Response, ErrorResponse> {
+            let mut response = ErrorResponse::new(Some("unavailable".to_owned()));
+            *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+            if let Some(minimum) = self.0 {
+                response.headers_mut().insert(
+                    crate::X_IOTA_SDK_GRAPHQL_CLIENT_VERSION_MIN,
+                    HeaderValue::from_static(minimum),
+                );
+            }
+            Err(response)
+        }
+    }
+
+    /// Opens a WebSocket to an indexer answering the handshake with `indexer`.
+    async fn connect_to_indexer(
+        indexer: impl Callback + Send + Unpin + 'static,
+    ) -> GraphQLResult<()> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
         let _server = tokio::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
-            let _ = tokio_tungstenite::accept_hdr_async(socket, IndexerWithMinimum(minimum)).await;
+            let _ = tokio_tungstenite::accept_hdr_async(socket, indexer).await;
         });
 
         connect(&url).await.map(drop)
+    }
+
+    /// Opens a WebSocket to an indexer whose handshake response carries `minimum` in the minimum
+    /// SDK version header.
+    async fn connect_to_indexer_with_minimum(minimum: &'static str) -> GraphQLResult<()> {
+        connect_to_indexer(IndexerWithMinimum(minimum)).await
     }
 
     #[tokio::test]
@@ -514,6 +555,30 @@ mod tests {
         connect_to_indexer_with_minimum(crate::CRATE_VERSION)
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn refused_handshake_rejects_indexer_requiring_newer_sdk() {
+        let err = connect_to_indexer(IndexerRefusingUpgrade(Some("999.0.0")))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, GraphQLError::OutdatedClient { .. }),
+            "expected an outdated client error, got {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refused_handshake_is_a_subscription_error_otherwise() {
+        for minimum in [None, Some(crate::CRATE_VERSION)] {
+            let err = connect_to_indexer(IndexerRefusingUpgrade(minimum))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, GraphQLError::Subscription(_)),
+                "expected a subscription error, got {err:?}"
+            );
+        }
     }
 
     /// Runs a reconnecting subscription whose every connection attempt fails with `error`. Returns
