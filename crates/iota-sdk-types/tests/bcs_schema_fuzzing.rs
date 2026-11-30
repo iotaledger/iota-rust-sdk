@@ -519,7 +519,7 @@ impl TestHarness {
         );
         out.extend(encode_uleb128(client_data_json.len() as u64));
         out.extend(client_data_json.into_bytes());
-        let mut signature = vec![0x02]; // Secp256r1 scheme flag
+        let mut signature = vec![iota_sdk_types::SignatureScheme::Secp256r1 as u8];
         signature.extend(self.generate("secp256r1-signature"));
         signature.extend(self.generate("secp256r1-public-key"));
         out.extend(encode_uleb128(signature.len() as u64));
@@ -583,7 +583,7 @@ impl TestHarness {
         if out[0] != PASSKEY {
             return out;
         }
-        let mut authenticator = vec![0x06]; // PasskeyAuthenticator scheme flag
+        let mut authenticator = vec![iota_sdk_types::SignatureScheme::PasskeyAuthenticator as u8];
         authenticator.extend(self.generate("passkey-authenticator"));
         let mut out = vec![PASSKEY];
         out.extend(encode_uleb128(authenticator.len() as u64));
