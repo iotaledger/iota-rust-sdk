@@ -11,7 +11,7 @@ use iota_types::{Object, ObjectId, Version};
 use crate::{
     GraphQLClient,
     api::define_query,
-    error::GraphQLResult,
+    error::{GraphQLError, GraphQLResult},
     pagination::{Page, PaginationFilter, PaginationFilterResponse},
     query_types::{
         MoveObjectContentsBcsQueryFragment, MoveObjectContentsJsonQueryFragment, ObjectFilter,
@@ -52,8 +52,8 @@ impl ListObjectsQuery {
         self
     }
 
-    /// Stream every item, page by page, starting at the pagination's cursor
-    /// and in its direction, with its limit as the page size.
+    /// Stream every item, page by page, starting at the pagination's cursor and in its direction,
+    /// with its limit as the page size.
     pub fn stream(self) -> impl Stream<Item = GraphQLResult<Object>> + Unpin {
         let pagination = self.pagination.clone();
         stream_paginated_query(move |page| self.clone().pagination(page).send(), pagination)
@@ -88,8 +88,13 @@ impl ListObjectsQuery {
         let bcs = oc
             .nodes
             .iter()
-            .map(|o| &o.bcs)
-            .filter_map(|b64| b64.as_ref().map(|b| crate::base64::decode(b.0.as_str())))
+            .map(|o| {
+                let b64 = o
+                    .bcs
+                    .as_ref()
+                    .ok_or(GraphQLError::EmptyResponseField("object bcs"))?;
+                crate::base64::decode(b64.0.as_str())
+            })
             .collect::<crate::error::GraphQLResult<Vec<_>>>()?;
         let objects = bcs
             .iter()
@@ -127,7 +132,8 @@ impl GetObjectQuery {
 
         let obj = response.object;
         let bcs = obj
-            .and_then(|o| o.bcs)
+            .map(|o| o.bcs.ok_or(GraphQLError::EmptyResponseField("object bcs")))
+            .transpose()?
             .map(|bcs| crate::base64::decode(bcs.0.as_str()))
             .transpose()?;
 
@@ -140,8 +146,7 @@ impl GetObjectQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::move_object_contents`]. Await it to send the
-    /// request.
+    /// Query for [`GraphQLClient::move_object_contents`]. Await it to send the request.
     pub struct GetMoveObjectContentsQuery {
         client: GraphQLClient,
         object_id: ObjectId,
@@ -174,8 +179,7 @@ impl GetMoveObjectContentsQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::move_object_contents_bcs`]. Await it to send
-    /// the request.
+    /// Query for [`GraphQLClient::move_object_contents_bcs`]. Await it to send the request.
     pub struct GetMoveObjectContentsBcsQuery {
         client: GraphQLClient,
         object_id: ObjectId,
@@ -228,7 +232,9 @@ impl GetObjectBcsQuery {
 
         response
             .object
-            .and_then(|o| o.bcs.map(|bcs| crate::base64::decode(bcs.0.as_str())))
+            .map(|o| o.bcs.ok_or(GraphQLError::EmptyResponseField("object bcs")))
+            .transpose()?
+            .map(|bcs| crate::base64::decode(bcs.0.as_str()))
             .transpose()
     }
 }
@@ -236,9 +242,8 @@ impl GetObjectBcsQuery {
 impl GraphQLClient {
     /// Return an object based on the provided [`Address`](iota_types::Address).
     ///
-    /// If the object does not exist (e.g., due to pruning), this will resolve
-    /// to `Ok(None)`. Similarly, if this is not an object but an address, it
-    /// will resolve to `Ok(None)`.
+    /// If the object does not exist (e.g., due to pruning), this will resolve to `Ok(None)`.
+    /// Similarly, if this is not an object but an address, it will resolve to `Ok(None)`.
     pub fn object(&self, object_id: ObjectId) -> GetObjectQuery {
         GetObjectQuery {
             client: self.clone(),
@@ -249,8 +254,8 @@ impl GraphQLClient {
 
     /// Return a page of objects.
     ///
-    /// Use [`ListObjectsQuery::filter`] together with
-    /// [`ObjectFilter::with_owner`] to get the objects owned by an address.
+    /// Use [`ListObjectsQuery::filter`] together with [`ObjectFilter::with_owner`] to get the
+    /// objects owned by an address.
     ///
     /// # Example
     ///
@@ -274,9 +279,8 @@ impl GraphQLClient {
 
     /// Return the contents JSON of an object that is a Move object.
     ///
-    /// If the object does not exist (e.g., due to pruning), this will resolve
-    /// to `Ok(None)`. Similarly, if this is not an object but an address, it
-    /// will resolve to `Ok(None)`.
+    /// If the object does not exist (e.g., due to pruning), this will resolve to `Ok(None)`.
+    /// Similarly, if this is not an object but an address, it will resolve to `Ok(None)`.
     pub fn move_object_contents(&self, object_id: ObjectId) -> GetMoveObjectContentsQuery {
         GetMoveObjectContentsQuery {
             client: self.clone(),
@@ -287,9 +291,8 @@ impl GraphQLClient {
 
     /// Return the BCS of an object that is a Move object.
     ///
-    /// If the object does not exist (e.g., due to pruning), this will resolve
-    /// to `Ok(None)`. Similarly, if this is not an object but an address, it
-    /// will resolve to `Ok(None)`.
+    /// If the object does not exist (e.g., due to pruning), this will resolve to `Ok(None)`.
+    /// Similarly, if this is not an object but an address, it will resolve to `Ok(None)`.
     pub fn move_object_contents_bcs(&self, object_id: ObjectId) -> GetMoveObjectContentsBcsQuery {
         GetMoveObjectContentsBcsQuery {
             client: self.clone(),
@@ -304,10 +307,11 @@ mod tests {
     use iota_types::{Address, ObjectId, Version};
 
     use crate::{
+        error::GraphQLError,
         query_types::ObjectFilter,
         test_utils::{
             assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-            test_client,
+            test_client, with_response,
         },
     };
 
@@ -396,6 +400,40 @@ mod tests {
         })
         .await;
         assert_forward_page(&vars);
+    }
+
+    #[tokio::test]
+    async fn objects_rejects_an_object_without_bcs() {
+        let result = with_response(
+            r#"{"data":{"objects":{"nodes":[{"bcs":null}],"pageInfo":{"hasPreviousPage":false,"hasNextPage":false,"startCursor":null,"endCursor":null}}}}"#,
+            |client| async move { client.objects().await },
+        )
+        .await;
+        assert!(matches!(
+            result,
+            Err(GraphQLError::EmptyResponseField("object bcs"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn object_lookups_reject_an_object_without_bcs() {
+        let result = with_response(r#"{"data":{"object":{"bcs":null}}}"#, |client| async move {
+            client.object(ObjectId::SYSTEM_STATE).await
+        })
+        .await;
+        assert!(matches!(
+            result,
+            Err(GraphQLError::EmptyResponseField("object bcs"))
+        ));
+
+        let result = with_response(r#"{"data":{"object":{"bcs":null}}}"#, |client| async move {
+            client.object_bcs(ObjectId::SYSTEM_STATE).await
+        })
+        .await;
+        assert!(matches!(
+            result,
+            Err(GraphQLError::EmptyResponseField("object bcs"))
+        ));
     }
 
     #[tokio::test]
