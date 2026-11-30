@@ -27,6 +27,7 @@ rustdoc-args = [
 [features]
 default = []
 bcs-schema = ["dep:iota-bcs-schema", "serde"]
+hash = ["iota-types/hash"]
 serde = ["dep:bcs", "dep:serde", "dep:thiserror", "iota-types/serde"]
 # Unstable APIs that may change or be removed in any release.
 unstable = ["dep:thiserror", "iota-types/unstable"]

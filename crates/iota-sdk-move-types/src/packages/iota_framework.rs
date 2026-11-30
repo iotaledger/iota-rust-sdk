@@ -2299,6 +2299,54 @@ pub mod public_key {
     }
 
     impl PublicKey {
+        /// Creates a key from `scheme` and `raw_bytes`, with the checks of the Move
+        /// `public_key::create` function that need no curve arithmetic.
+        ///
+        /// Returns an error if `scheme` is not a scheme that accounts can use, if `raw_bytes` is
+        /// not the length of a compressed key of `scheme`, or, for MultiSig, if `raw_bytes` is not
+        /// a BCS-encoded committee that passes [`MultisigCommittee::validate`]. Unlike Move, it
+        /// does not check that the bytes are a point on the curve of `scheme`.
+        ///
+        /// [`MultisigCommittee::validate`]: iota_types::MultisigCommittee::validate
+        #[cfg(feature = "serde")]
+        pub fn new(
+            scheme: iota_types::SignatureScheme,
+            raw_bytes: Vec<u8>,
+        ) -> Result<Self, AccountPublicKeyError> {
+            let key = Self {
+                scheme: scheme.try_into()?,
+                raw_bytes,
+            };
+            match scheme {
+                iota_types::SignatureScheme::Multisig => {
+                    decode_committee(&key.raw_bytes)?.validate()?;
+                }
+                _ => {
+                    decode_simple_key(scheme, &key.raw_bytes)?;
+                }
+            }
+            Ok(key)
+        }
+
+        /// Creates the key of the MultiSig `committee`.
+        ///
+        /// Returns an error if `committee` does not pass [`MultisigCommittee::validate`], which
+        /// the Move `public_key::create` function requires.
+        ///
+        /// [`MultisigCommittee::validate`]: iota_types::MultisigCommittee::validate
+        #[cfg(feature = "serde")]
+        pub fn new_multisig(
+            committee: &iota_types::MultisigCommittee,
+        ) -> Result<Self, iota_types::MultisigError> {
+            committee.validate()?;
+            Ok(Self {
+                scheme: SignatureScheme {
+                    flag: iota_types::SignatureScheme::Multisig.to_u8(),
+                },
+                raw_bytes: bcs::to_bytes(committee).expect("bcs serialization failed"),
+            })
+        }
+
         /// The signature scheme of the key.
         ///
         /// Returns an error if [`Self::scheme`] is not the flag of a scheme that accounts can use.
@@ -2307,6 +2355,113 @@ pub mod public_key {
         ) -> Result<iota_types::SignatureScheme, AccountSignatureSchemeError> {
             self.scheme.try_into()
         }
+
+        /// Derives the address of the key, which is the address a transaction signed by the
+        /// corresponding private key is sent from.
+        ///
+        /// Returns an error if the scheme or the length of the key bytes is invalid, or, for
+        /// MultiSig, if the bytes are not a BCS-encoded committee. The committee itself is not
+        /// validated.
+        #[cfg(all(feature = "hash", feature = "serde"))]
+        pub fn derive_address(&self) -> Result<iota_types::Address, AccountPublicKeyError> {
+            let scheme = self.signature_scheme()?;
+            Ok(match scheme {
+                iota_types::SignatureScheme::Multisig => {
+                    decode_committee(&self.raw_bytes)?.derive_address()
+                }
+                _ => decode_simple_key(scheme, &self.raw_bytes)?.derive_address(),
+            })
+        }
+    }
+
+    impl From<&iota_types::PublicKey> for PublicKey {
+        fn from(key: &iota_types::PublicKey) -> Self {
+            Self {
+                scheme: SignatureScheme {
+                    flag: key.scheme().to_u8(),
+                },
+                raw_bytes: key.as_ref().to_vec(),
+            }
+        }
+    }
+
+    impl From<iota_types::PublicKey> for PublicKey {
+        fn from(key: iota_types::PublicKey) -> Self {
+            Self::from(&key)
+        }
+    }
+
+    /// Decodes the key of a scheme other than MultiSig from its bytes, which must be the
+    /// compressed form of the key.
+    #[cfg(feature = "serde")]
+    fn decode_simple_key(
+        scheme: iota_types::SignatureScheme,
+        raw_bytes: &[u8],
+    ) -> Result<iota_types::PublicKey, AccountPublicKeyError> {
+        use iota_types::{
+            Ed25519PublicKey, PasskeyPublicKey, Secp256k1PublicKey, Secp256r1PublicKey,
+            SignatureScheme::*,
+        };
+
+        Ok(match scheme {
+            Ed25519 => Ed25519PublicKey::new(key_bytes(scheme, raw_bytes)?).into(),
+            Secp256k1 => Secp256k1PublicKey::new(key_bytes(scheme, raw_bytes)?).into(),
+            Secp256r1 => Secp256r1PublicKey::new(key_bytes(scheme, raw_bytes)?).into(),
+            PasskeyAuthenticator => {
+                PasskeyPublicKey::new(Secp256r1PublicKey::new(key_bytes(scheme, raw_bytes)?)).into()
+            }
+            other => {
+                return Err(AccountSignatureSchemeError::Unsupported(other.to_u8()).into());
+            }
+        })
+    }
+
+    /// Decodes a BCS-encoded MultiSig committee, rejecting trailing bytes.
+    #[cfg(feature = "serde")]
+    fn decode_committee(
+        raw_bytes: &[u8],
+    ) -> Result<iota_types::MultisigCommittee, AccountPublicKeyError> {
+        bcs::from_bytes(raw_bytes).map_err(|e| {
+            AccountPublicKeyError::MultisigCommitteeEncoding(iota_types::BcsError::new(e))
+        })
+    }
+
+    #[cfg(feature = "serde")]
+    fn key_bytes<const N: usize>(
+        scheme: iota_types::SignatureScheme,
+        raw_bytes: &[u8],
+    ) -> Result<[u8; N], AccountPublicKeyError> {
+        raw_bytes
+            .try_into()
+            .map_err(|_| AccountPublicKeyError::Length {
+                scheme,
+                expected: N,
+                actual: raw_bytes.len(),
+            })
+    }
+
+    /// Error returned when the scheme and the bytes of a [`PublicKey`] do not describe a key that
+    /// accounts can use.
+    #[cfg(feature = "serde")]
+    #[derive(Debug, thiserror::Error)]
+    #[non_exhaustive]
+    pub enum AccountPublicKeyError {
+        /// The scheme is not one that accounts can use.
+        #[error(transparent)]
+        Scheme(#[from] AccountSignatureSchemeError),
+        /// The key bytes are not the length of a compressed key of the scheme.
+        #[error("{scheme} public key has {actual} bytes, expected {expected}")]
+        Length {
+            scheme: iota_types::SignatureScheme,
+            expected: usize,
+            actual: usize,
+        },
+        /// The MultiSig key bytes are not a BCS-encoded committee.
+        #[error("invalid MultiSig committee encoding: {0}")]
+        MultisigCommitteeEncoding(iota_types::BcsError),
+        /// The MultiSig committee does not pass [`iota_types::MultisigCommittee::validate`].
+        #[error("invalid MultiSig committee: {0}")]
+        MultisigCommittee(#[from] iota_types::MultisigError),
     }
 
     #[cfg(test)]
@@ -2362,13 +2517,171 @@ pub mod public_key {
             assert_eq!(bytes[2..], [1; 33]);
             assert_eq!(bcs::from_bytes::<PublicKey>(&bytes).unwrap(), key);
         }
+
+        fn simple_keys() -> [iota_types::PublicKey; 4] {
+            use iota_types::{
+                Ed25519PublicKey, PasskeyPublicKey, Secp256k1PublicKey, Secp256r1PublicKey,
+            };
+            [
+                Ed25519PublicKey::new([1; 32]).into(),
+                Secp256k1PublicKey::new([2; 33]).into(),
+                Secp256r1PublicKey::new([3; 33]).into(),
+                PasskeyPublicKey::new(Secp256r1PublicKey::new([4; 33])).into(),
+            ]
+        }
+
+        #[cfg(feature = "serde")]
+        fn committee(threshold: u16) -> iota_types::MultisigCommittee {
+            use iota_types::{MultisigMember, Secp256k1PublicKey, Secp256r1PublicKey};
+            iota_types::MultisigCommittee::new_unchecked(
+                vec![
+                    MultisigMember::new(Secp256k1PublicKey::new([2; 33]), 1),
+                    MultisigMember::new(Secp256r1PublicKey::new([3; 33]), 1),
+                ],
+                threshold,
+            )
+        }
+
+        #[test]
+        fn from_typed_key_keeps_the_scheme_and_the_bytes() {
+            for typed in simple_keys() {
+                let key = PublicKey::from(&typed);
+                assert_eq!(key.signature_scheme(), Ok(typed.scheme()));
+                assert_eq!(key.raw_bytes, typed.as_ref());
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        #[test]
+        fn new_accepts_what_from_builds() {
+            for typed in simple_keys() {
+                let key = PublicKey::from(&typed);
+                let checked = PublicKey::new(typed.scheme(), key.raw_bytes.clone()).unwrap();
+                assert_eq!(checked, key);
+            }
+            let committee = committee(2);
+            let key = PublicKey::new_multisig(&committee).unwrap();
+            let checked =
+                PublicKey::new(iota_types::SignatureScheme::Multisig, key.raw_bytes.clone())
+                    .unwrap();
+            assert_eq!(checked, key);
+        }
+
+        #[cfg(feature = "serde")]
+        #[test]
+        fn new_rejects_lengths_other_than_the_compressed_key() {
+            use iota_types::SignatureScheme::*;
+            for (scheme, length) in [
+                (Ed25519, 32),
+                (Secp256k1, 33),
+                (Secp256r1, 33),
+                (PasskeyAuthenticator, 33),
+            ] {
+                // 65 is the length of an uncompressed secp256k1 or secp256r1 key.
+                for actual in [0, length - 1, length + 1, 65] {
+                    let error = PublicKey::new(scheme, vec![1; actual]).unwrap_err();
+                    assert!(
+                        matches!(
+                            error,
+                            AccountPublicKeyError::Length { scheme: s, expected, actual: a }
+                                if s == scheme && expected == length && a == actual
+                        ),
+                        "{scheme} with {actual} bytes: {error}"
+                    );
+                }
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        #[test]
+        fn new_rejects_schemes_accounts_cannot_use() {
+            use iota_types::SignatureScheme::*;
+            for scheme in [Bls12381, MoveAuthenticator] {
+                assert!(matches!(
+                    PublicKey::new(scheme, vec![1; 96]),
+                    Err(AccountPublicKeyError::Scheme(
+                        AccountSignatureSchemeError::Unsupported(flag)
+                    )) if flag == scheme.to_u8()
+                ));
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        #[test]
+        fn new_rejects_invalid_multisig_committees() {
+            use iota_types::SignatureScheme::Multisig;
+
+            let mut trailing = bcs::to_bytes(&committee(2)).unwrap();
+            trailing.push(0);
+            assert!(matches!(
+                PublicKey::new(Multisig, trailing),
+                Err(AccountPublicKeyError::MultisigCommitteeEncoding(_))
+            ));
+            assert!(matches!(
+                PublicKey::new(Multisig, vec![]),
+                Err(AccountPublicKeyError::MultisigCommitteeEncoding(_))
+            ));
+
+            // A threshold above the total weight fails `MultisigCommittee::validate`.
+            let invalid = committee(3);
+            assert!(matches!(
+                PublicKey::new(Multisig, bcs::to_bytes(&invalid).unwrap()),
+                Err(AccountPublicKeyError::MultisigCommittee(_))
+            ));
+            assert!(PublicKey::new_multisig(&invalid).is_err());
+        }
+
+        #[cfg(all(feature = "hash", feature = "serde"))]
+        #[test]
+        fn derive_address_matches_the_typed_key() {
+            for typed in simple_keys() {
+                assert_eq!(
+                    PublicKey::from(&typed).derive_address().unwrap(),
+                    typed.derive_address()
+                );
+            }
+            let committee = committee(2);
+            assert_eq!(
+                PublicKey::new_multisig(&committee)
+                    .unwrap()
+                    .derive_address()
+                    .unwrap(),
+                committee.derive_address()
+            );
+        }
+
+        #[cfg(all(feature = "hash", feature = "serde"))]
+        #[test]
+        fn derive_address_fails_on_invalid_keys() {
+            for key in [
+                PublicKey {
+                    scheme: SignatureScheme { flag: 0x05 },
+                    raw_bytes: vec![1; 32],
+                },
+                PublicKey {
+                    scheme: SignatureScheme { flag: 0x00 },
+                    raw_bytes: vec![1; 33],
+                },
+                PublicKey {
+                    scheme: SignatureScheme { flag: 0x03 },
+                    raw_bytes: vec![1; 3],
+                },
+            ] {
+                assert!(key.derive_address().is_err());
+            }
+        }
     }
 }
 
 /// Types from `0x2::builtin_authenticator_functions`.
 #[cfg(feature = "unstable")]
 pub mod builtin_authenticator_functions {
-    use super::{object::ID, public_key::PublicKey};
+    use iota_types::ObjectId;
+
+    use super::{
+        authenticator_function::AuthenticatorFunctionRefV1, object::ID, public_key::PublicKey,
+    };
+    use crate::move_stdlib::ascii;
 
     /// Rust version of the Move `iota::builtin_authenticator_functions::PublicKeyAttached` event
     /// type.
@@ -2446,6 +2759,73 @@ pub mod builtin_authenticator_functions {
     )]
     pub struct PublicKeyFieldName {
         dummy_field: bool,
+    }
+
+    const MODULE_NAME: &[u8] = b"builtin_authenticator_functions";
+    const FUNCTION_V1_NAME: &[u8] = b"builtin_authenticator_v1";
+
+    /// Returns the reference to the built-in authenticator, the value the Move
+    /// `builtin_authenticator_functions::builtin_authenticator_function_ref_v1` function returns.
+    pub fn builtin_authenticator_function_ref_v1<Account>() -> AuthenticatorFunctionRefV1<Account> {
+        AuthenticatorFunctionRefV1::new(
+            ID::new(ObjectId::FRAMEWORK),
+            ascii::String::new(MODULE_NAME.to_vec()),
+            ascii::String::new(FUNCTION_V1_NAME.to_vec()),
+        )
+    }
+
+    /// Returns true if `authenticator_function_ref` references the built-in authenticator, which
+    /// checks signatures against the public key attached to the account.
+    pub fn is_builtin_authenticator_function_ref<Account>(
+        authenticator_function_ref: &AuthenticatorFunctionRefV1<Account>,
+    ) -> bool {
+        authenticator_function_ref.package == ID::new(ObjectId::FRAMEWORK)
+            && authenticator_function_ref.module_name.bytes == MODULE_NAME
+            && authenticator_function_ref.function_name.bytes == FUNCTION_V1_NAME
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[cfg(target_arch = "wasm32")]
+        use wasm_bindgen_test::wasm_bindgen_test as test;
+
+        use super::*;
+        use crate::iota_framework::smart_account::SmartAccount;
+
+        #[test]
+        fn builtin_ref_names_the_framework_function() {
+            let builtin = builtin_authenticator_function_ref_v1::<SmartAccount>();
+            assert_eq!(builtin.package, ID::new(ObjectId::FRAMEWORK));
+            assert_eq!(
+                builtin.module_name.bytes,
+                b"builtin_authenticator_functions"
+            );
+            assert_eq!(builtin.function_name.bytes, b"builtin_authenticator_v1");
+            assert!(is_builtin_authenticator_function_ref(&builtin));
+        }
+
+        #[test]
+        fn other_refs_are_not_builtin() {
+            let builtin = builtin_authenticator_function_ref_v1::<SmartAccount>();
+            let other_package = AuthenticatorFunctionRefV1::<SmartAccount>::new(
+                ID::new(ObjectId::new([7; 32])),
+                builtin.module_name.clone(),
+                builtin.function_name.clone(),
+            );
+            let other_module = AuthenticatorFunctionRefV1::<SmartAccount>::new(
+                builtin.package.clone(),
+                ascii::String::new(b"authenticator_function".to_vec()),
+                builtin.function_name.clone(),
+            );
+            let other_function = AuthenticatorFunctionRefV1::<SmartAccount>::new(
+                builtin.package,
+                builtin.module_name,
+                ascii::String::new(b"builtin_authenticator_v2".to_vec()),
+            );
+            for other in [other_package, other_module, other_function] {
+                assert!(!is_builtin_authenticator_function_ref(&other));
+            }
+        }
     }
 }
 
