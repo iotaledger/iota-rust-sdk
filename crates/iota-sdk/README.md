@@ -66,7 +66,8 @@ directory.
 ## Feature flags
 
 The default features cover the transaction builder, the core types and all crypto schemes
-except BLS12-381. GraphQL, gRPC, Move types and gas station sponsorship are opt-in.
+except BLS12-381. GraphQL, gRPC, Move types, Ledger signing and gas station sponsorship are
+opt-in.
 
 | Feature                        | Default | Effect                                                                                    |
 | ------------------------------ | ------- | ----------------------------------------------------------------------------------------- |
@@ -101,6 +102,7 @@ except BLS12-381. GraphQL, gRPC, Move types and gas station sponsorship are opt-
 | `grpc-tls-native-roots`        | off     | trust the platform certificate store for gRPC                                             |
 | `grpc-tls-webpki-roots`        | off     | trust the bundled Mozilla roots for gRPC                                                  |
 | `move-types`                   | off     | `move_types` module, and typed Move object queries in the clients                         |
+| `unstable`                     | off     | unstable APIs that may change or be removed in any release                                |
 
 The `gas-station-tls-*`, `graphql-tls-*` and `grpc-tls-*` features map to the `tls-*` features
 of [`iota-sdk-transaction-builder`](https://crates.io/crates/iota-sdk-transaction-builder),
