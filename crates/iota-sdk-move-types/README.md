@@ -26,6 +26,7 @@ The Move sources these mirror live in the [iota monorepo] under
 | ------------ | --------------------------------------------------------------------------------------- |
 | `serde`      | BCS and JSON (de)serialization of the mirrors and their `TryFrom<&Object>` constructors |
 | `bcs-schema` | `BcsSchema` derives on the mirrors (implies `serde`)                                    |
+| `crypto`     | curve-point check of the account public key mirror (implies `serde` and `unstable`)     |
 | `hash`       | address derivation from the account public key mirror                                   |
 | `unstable`   | unstable APIs that may change or be removed in any release                              |
 
