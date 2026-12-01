@@ -613,13 +613,9 @@ mod tests {
                     )
                 } else {
                     let coin_id = ObjectId::from_bytes([0xa0 + page; ObjectId::LENGTH]).unwrap();
-                    let coin = TestClient.object(coin_id, None).await?.unwrap();
-                    Object::new(
-                        coin.data().clone(),
-                        Owner::Address(owner),
-                        coin.previous_transaction(),
-                        coin.storage_rebate(),
-                    )
+                    let mut coin = TestClient.object(coin_id, None).await?.unwrap();
+                    coin.owner = Owner::Address(owner);
+                    coin
                 };
                 Ok(ObjectsPage {
                     data: vec![coin],
