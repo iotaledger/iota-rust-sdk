@@ -22,14 +22,16 @@ The Move sources these mirror live in the [iota monorepo] under
 
 ## Features
 
-| Feature      | Enables                                                                        |
-| ------------ | ------------------------------------------------------------------------------ |
-| `serde`      | BCS (de)serialization of the mirrors and their `TryFrom<&Object>` constructors |
-| `bcs-schema` | `BcsSchema` derives on the mirrors (implies `serde`)                           |
-| `u256`       | `MoveType` for `primitive_types::U256`, pulling in the `primitive-types` crate |
+| Feature      | Enables                                                                                 |
+| ------------ | --------------------------------------------------------------------------------------- |
+| `serde`      | BCS and JSON (de)serialization of the mirrors and their `TryFrom<&Object>` constructors |
+| `bcs-schema` | `BcsSchema` derives on the mirrors (implies `serde`)                                    |
+| `unstable`   | unstable APIs that may change or be removed in any release                              |
 
-None are enabled by default. `MoveType` itself, and its impls for the Move
-primitives, `String`, `Vec<T>` and the mirrors, need no features.
+None are enabled by default. `MoveType` itself and its impls for the Move
+primitives, `String` and `Vec<T>` need no features. Mirrors of Move objects
+that implement it do so through `MoveObject`, which needs `serde`; the other mirrors
+that implement it need no features.
 
 ## Compiled Move packages (`src/packages_compiled/`, not committed)
 
@@ -66,7 +68,8 @@ The script needs `curl`, `cargo`, and `jq`.
 
 The `registry_matches_published_api` test enforces that **every** public
 `struct`/`enum` in the fetched `published_api.txt` has a registered Rust
-mirror. The nightly drift workflow
+mirror. It runs only with the `unstable` feature, because the pinned manifest
+lists types whose mirrors are behind that feature. The nightly drift workflow
 (`.github/workflows/move_types_drift_nightly.yml`) diffs the manifest's type
 surface at the pinned rev against upstream `develop` HEAD; a red nightly
 means _upstream types changed and the mirror set is out of date_ — not

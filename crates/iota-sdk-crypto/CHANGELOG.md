@@ -1,3 +1,28 @@
+## [1.0.0] - 2026-11-20
+
+### 🚀 Features
+
+- *(crypto)* Add DerivationPath and FromMnemonic::from_mnemonic_with_derivation_path (#1746)
+- Add a non-default `unstable` feature to every published crate (#1816)
+
+### 🐛 Bug Fixes
+
+- *(crypto)* Use configured passkey verifier for direct passkey signatures (#1695)
+- *(crypto)* Reject unhardened indices in Ed25519 mnemonic paths (#1744)
+- *(crypto)* Verify the aggregate in MultisigAggregator::finish with the full verifier (#1776)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(crypto)* Clarify scope of UserSignatureVerifier::with_passkey_verifier (#1763)
+- *(iota-sdk-crypto)* Update fastcrypto to 0.1.12 (#1791)
+
+## [1.0.0-rc.2] - 2026-10-23
+
+### 🐛 Bug Fixes
+
+- Require floor(2n/3)+1 stake for a validator quorum (#1717)
+- Forbid multisig committees mixing Ed25519 with other key schemes (#1725)
+
 ## [1.0.0-rc.1] - 2026-10-09
 
 ### 🚀 Features
