@@ -91,6 +91,7 @@ impl EventsSubscriptionBuilder {
             start_after,
         } = self;
         reconnecting_subscription(
+            "EventsSubscription",
             move |cursor| {
                 let filter = filter.clone().map(Into::into);
                 let client = client.clone();
@@ -171,6 +172,7 @@ impl TransactionsSubscriptionBuilder {
             start_after,
         } = self;
         reconnecting_subscription(
+            "TransactionsSubscription",
             move |cursor| {
                 let filter = filter.clone().map(Into::into);
                 let client = client.clone();
@@ -331,6 +333,7 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
 /// then trigger a backed-off reconnect. The stream only ends after yielding
 /// [`GraphQLError::OutdatedClient`].
 fn reconnecting_subscription<'a, T, C, Fut, S>(
+    operation: &'static str,
     connect: C,
     initial_cursor: Option<String>,
 ) -> impl Stream<Item = GraphQLResult<T>> + Unpin + 'a
@@ -341,11 +344,13 @@ where
     S: Stream<Item = GraphQLResult<Outcome<T>>> + Unpin + 'a,
 {
     Box::pin(async_stream::stream! {
+        let span = tracing::debug_span!("subscription", operation);
         let mut cursor = initial_cursor;
         let mut backoff = INITIAL_BACKOFF;
         loop {
             match connect(cursor.clone()).await {
                 Ok(mut subscription) => {
+                    span.in_scope(|| tracing::debug!(cursor = cursor.as_deref(), "connected"));
                     while let Some(item) = subscription.next().await {
                         match item {
                             Ok(Outcome::Item { value, cursor: next }) => {
@@ -361,18 +366,28 @@ where
                             }),
                             Ok(Outcome::Skip) => {}
                             Err(error) => {
+                                span.in_scope(|| tracing::debug!(%error, "failed"));
                                 yield Err(error);
                                 break;
                             }
                         }
                     }
                 }
-                Err(error @ GraphQLError::OutdatedClient { .. }) => {
+                Err(error) => {
+                    span.in_scope(|| tracing::debug!(%error, "connect failed"));
+                    let outdated = matches!(error, GraphQLError::OutdatedClient { .. });
                     yield Err(error);
-                    return;
+                    if outdated {
+                        return;
+                    }
                 }
-                Err(error) => yield Err(error),
             }
+            span.in_scope(|| {
+                tracing::debug!(
+                    backoff_ms = backoff.as_millis() as u64,
+                    "reconnecting after backoff"
+                )
+            });
             crate::wait::sleep(backoff).await;
             backoff = (backoff * 2).min(MAX_BACKOFF);
         }
@@ -588,6 +603,7 @@ mod tests {
     ) -> (Vec<GraphQLError>, usize) {
         let attempts = std::cell::Cell::new(0);
         let stream = reconnecting_subscription(
+            "Test",
             |_| {
                 attempts.set(attempts.get() + 1);
                 async move { Err::<futures::stream::Empty<GraphQLResult<Outcome<()>>>, _>(error()) }
