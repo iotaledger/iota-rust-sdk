@@ -151,7 +151,8 @@ mod _accessor_impls {
             self
         }
     }
-    impl super::ListAccountsByKeyRequest {
+    #[cfg(feature = "unstable")]
+    impl super::ListSmartAccountsByKeyRequest {
         /// Sets `scheme` with the provided value.
         pub fn with_scheme(mut self, field: u32) -> Self {
             self.scheme = Some(field);
@@ -192,13 +193,14 @@ mod _accessor_impls {
             self
         }
     }
-    impl super::ListAccountsByKeyResponse {
-        /// Sets `accounts` with the provided value.
-        pub fn with_accounts(
+    #[cfg(feature = "unstable")]
+    impl super::ListSmartAccountsByKeyResponse {
+        /// Sets `smart_accounts` with the provided value.
+        pub fn with_smart_accounts(
             mut self,
             field: Vec<super::super::object::Object>,
         ) -> Self {
-            self.accounts = field;
+            self.smart_accounts = field;
             self
         }
         /// Sets `next_page_token` with the provided value.

@@ -10,6 +10,10 @@ mod transaction_builder_client;
 // Re-export all read mask constants (per-method fields)
 #[cfg(feature = "move-types")]
 pub use api::state::move_objects::{ListOwnedMoveObjectsQuery, OwnedMoveObject};
+#[cfg(feature = "unstable")]
+pub use api::state::smart_accounts_by_key::{
+    ListSmartAccountIdsByKeyQuery, ListSmartAccountsByKeyQuery,
+};
 pub use api::{
     // CheckpointResponse per-method masks
     CHECKPOINT_CONTENTS_BCS,
@@ -102,8 +106,8 @@ pub use api::{
     },
     move_package::package_versions::ListPackageVersionsQuery,
     state::{
-        accounts_by_key::ListAccountsByKeyQuery, coin_info::GetCoinInfoQuery, coins::GetCoinsQuery,
-        dynamic_fields::ListDynamicFieldsQuery, owned_objects::ListOwnedObjectsQuery,
+        coin_info::GetCoinInfoQuery, coins::GetCoinsQuery, dynamic_fields::ListDynamicFieldsQuery,
+        owned_objects::ListOwnedObjectsQuery,
     },
 };
 // Re-export typed read mask field enums

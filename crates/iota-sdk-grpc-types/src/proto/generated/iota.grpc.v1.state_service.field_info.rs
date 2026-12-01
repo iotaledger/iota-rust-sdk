@@ -441,7 +441,8 @@ mod _field_impls {
             )
         }
     }
-    impl ListAccountsByKeyRequest {
+    #[cfg(feature = "unstable")]
+    impl ListSmartAccountsByKeyRequest {
         pub const SCHEME_FIELD: &'static MessageField = &MessageField {
             name: "scheme",
             json_name: "scheme",
@@ -491,8 +492,10 @@ mod _field_impls {
             message_fields: None,
         };
     }
-    impl crate::field::sealed::Sealed for ListAccountsByKeyRequest {}
-    impl MessageFields for ListAccountsByKeyRequest {
+    #[cfg(feature = "unstable")]
+    impl crate::field::sealed::Sealed for ListSmartAccountsByKeyRequest {}
+    #[cfg(feature = "unstable")]
+    impl MessageFields for ListSmartAccountsByKeyRequest {
         const FIELDS: &'static [&'static MessageField] = &[
             Self::SCHEME_FIELD,
             Self::PUBLIC_KEY_FIELD,
@@ -502,15 +505,18 @@ mod _field_impls {
             Self::MAX_MESSAGE_SIZE_BYTES_FIELD,
         ];
     }
-    impl ListAccountsByKeyRequest {
-        pub fn path_builder() -> ListAccountsByKeyRequestFieldPathBuilder {
-            ListAccountsByKeyRequestFieldPathBuilder::new()
+    #[cfg(feature = "unstable")]
+    impl ListSmartAccountsByKeyRequest {
+        pub fn path_builder() -> ListSmartAccountsByKeyRequestFieldPathBuilder {
+            ListSmartAccountsByKeyRequestFieldPathBuilder::new()
         }
     }
-    pub struct ListAccountsByKeyRequestFieldPathBuilder {
+    #[cfg(feature = "unstable")]
+    pub struct ListSmartAccountsByKeyRequestFieldPathBuilder {
         path: Vec<&'static str>,
     }
-    impl ListAccountsByKeyRequestFieldPathBuilder {
+    #[cfg(feature = "unstable")]
+    impl ListSmartAccountsByKeyRequestFieldPathBuilder {
         #[allow(clippy::new_without_default)]
         pub fn new() -> Self {
             Self { path: Default::default() }
@@ -523,34 +529,36 @@ mod _field_impls {
             self.path.join(".")
         }
         pub fn scheme(mut self) -> String {
-            self.path.push(ListAccountsByKeyRequest::SCHEME_FIELD.name);
+            self.path.push(ListSmartAccountsByKeyRequest::SCHEME_FIELD.name);
             self.finish()
         }
         pub fn public_key(mut self) -> String {
-            self.path.push(ListAccountsByKeyRequest::PUBLIC_KEY_FIELD.name);
+            self.path.push(ListSmartAccountsByKeyRequest::PUBLIC_KEY_FIELD.name);
             self.finish()
         }
         pub fn page_size(mut self) -> String {
-            self.path.push(ListAccountsByKeyRequest::PAGE_SIZE_FIELD.name);
+            self.path.push(ListSmartAccountsByKeyRequest::PAGE_SIZE_FIELD.name);
             self.finish()
         }
         pub fn page_token(mut self) -> String {
-            self.path.push(ListAccountsByKeyRequest::PAGE_TOKEN_FIELD.name);
+            self.path.push(ListSmartAccountsByKeyRequest::PAGE_TOKEN_FIELD.name);
             self.finish()
         }
         pub fn read_mask(mut self) -> String {
-            self.path.push(ListAccountsByKeyRequest::READ_MASK_FIELD.name);
+            self.path.push(ListSmartAccountsByKeyRequest::READ_MASK_FIELD.name);
             self.finish()
         }
         pub fn max_message_size_bytes(mut self) -> String {
-            self.path.push(ListAccountsByKeyRequest::MAX_MESSAGE_SIZE_BYTES_FIELD.name);
+            self.path
+                .push(ListSmartAccountsByKeyRequest::MAX_MESSAGE_SIZE_BYTES_FIELD.name);
             self.finish()
         }
     }
-    impl ListAccountsByKeyResponse {
-        pub const ACCOUNTS_FIELD: &'static MessageField = &MessageField {
-            name: "accounts",
-            json_name: "accounts",
+    #[cfg(feature = "unstable")]
+    impl ListSmartAccountsByKeyResponse {
+        pub const SMART_ACCOUNTS_FIELD: &'static MessageField = &MessageField {
+            name: "smart_accounts",
+            json_name: "smartAccounts",
             number: 1i32,
             is_optional: false,
             is_map: false,
@@ -565,22 +573,27 @@ mod _field_impls {
             message_fields: None,
         };
     }
-    impl crate::field::sealed::Sealed for ListAccountsByKeyResponse {}
-    impl MessageFields for ListAccountsByKeyResponse {
+    #[cfg(feature = "unstable")]
+    impl crate::field::sealed::Sealed for ListSmartAccountsByKeyResponse {}
+    #[cfg(feature = "unstable")]
+    impl MessageFields for ListSmartAccountsByKeyResponse {
         const FIELDS: &'static [&'static MessageField] = &[
-            Self::ACCOUNTS_FIELD,
+            Self::SMART_ACCOUNTS_FIELD,
             Self::NEXT_PAGE_TOKEN_FIELD,
         ];
     }
-    impl ListAccountsByKeyResponse {
-        pub fn path_builder() -> ListAccountsByKeyResponseFieldPathBuilder {
-            ListAccountsByKeyResponseFieldPathBuilder::new()
+    #[cfg(feature = "unstable")]
+    impl ListSmartAccountsByKeyResponse {
+        pub fn path_builder() -> ListSmartAccountsByKeyResponseFieldPathBuilder {
+            ListSmartAccountsByKeyResponseFieldPathBuilder::new()
         }
     }
-    pub struct ListAccountsByKeyResponseFieldPathBuilder {
+    #[cfg(feature = "unstable")]
+    pub struct ListSmartAccountsByKeyResponseFieldPathBuilder {
         path: Vec<&'static str>,
     }
-    impl ListAccountsByKeyResponseFieldPathBuilder {
+    #[cfg(feature = "unstable")]
+    impl ListSmartAccountsByKeyResponseFieldPathBuilder {
         #[allow(clippy::new_without_default)]
         pub fn new() -> Self {
             Self { path: Default::default() }
@@ -592,12 +605,12 @@ mod _field_impls {
         pub fn finish(self) -> String {
             self.path.join(".")
         }
-        pub fn accounts(mut self) -> crate::v1::object::ObjectFieldPathBuilder {
-            self.path.push(ListAccountsByKeyResponse::ACCOUNTS_FIELD.name);
+        pub fn smart_accounts(mut self) -> crate::v1::object::ObjectFieldPathBuilder {
+            self.path.push(ListSmartAccountsByKeyResponse::SMART_ACCOUNTS_FIELD.name);
             crate::v1::object::ObjectFieldPathBuilder::new_with_base(self.path)
         }
         pub fn next_page_token(mut self) -> String {
-            self.path.push(ListAccountsByKeyResponse::NEXT_PAGE_TOKEN_FIELD.name);
+            self.path.push(ListSmartAccountsByKeyResponse::NEXT_PAGE_TOKEN_FIELD.name);
             self.finish()
         }
     }
