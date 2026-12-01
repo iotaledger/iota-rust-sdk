@@ -83,3 +83,15 @@ Both options accept a comma-separated list of accessor types:
 - `default` - Generates only `const_default()` and `default_instance()` helper functions
   - **Note:** Cannot be combined with `getter` or `all` (redundant, since getter includes defaults)
   - **Use case:** For fields that need default helpers but don't want getter methods (e.g., `"set,with,default"`)
+
+## Unstable Enum Values
+
+Enum values the node only serves on devnet are marked with the `unstable` option, which gates the generated variant behind the `unstable` feature of `iota-sdk-grpc-types`:
+
+```protobuf
+enum TransactionKind {
+  CLAIM_ACCOUNT = 8 [(iota.grpc.unstable) = true];
+}
+```
+
+Remove the option and regenerate once the value is served on testnet and mainnet.
