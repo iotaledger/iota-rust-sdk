@@ -196,7 +196,8 @@ impl HttpResponse {
         })
     }
 
-    /// URL the request was sent to, with its query values replaced by `omitted`.
+    /// URL the request was sent to, with its username, password and query values replaced by
+    /// `omitted`.
     pub fn url(&self) -> &Url {
         &self.url
     }

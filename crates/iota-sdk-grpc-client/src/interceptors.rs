@@ -13,14 +13,12 @@ pub struct HeadersInterceptor {
 // Values added through `headers_mut` are not marked sensitive.
 impl std::fmt::Debug for HeadersInterceptor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let names: Vec<&str> = self
+        let names = self
             .headers
+            .as_ref()
             .keys()
-            .map(|key| match key {
-                tonic::metadata::KeyRef::Ascii(key) => key.as_str(),
-                tonic::metadata::KeyRef::Binary(key) => key.as_str(),
-            })
-            .collect();
+            .map(http::HeaderName::as_str)
+            .collect::<Vec<_>>();
         f.debug_struct("HeadersInterceptor")
             .field("header_names", &names)
             .finish()

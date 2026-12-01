@@ -100,8 +100,8 @@ pub(crate) fn mask_error_url(mut error: reqwest::Error) -> reqwest::Error {
 /// The GraphQL client for interacting with the IOTA blockchain. By default, it uses the `reqwest`
 /// crate as the HTTP client.
 ///
-/// `Debug` prints only the server URL, with its username, password and query values replaced by
-/// `omitted`.
+/// `Debug` leaves out the HTTP client and prints the URLs with their username, password and query
+/// values replaced by `omitted`.
 #[derive(Clone)]
 pub struct GraphQLClient {
     /// The URL of the GraphQL server.
@@ -118,6 +118,11 @@ impl std::fmt::Debug for GraphQLClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GraphQLClient")
             .field("rpc", &mask_credentials(&self.rpc))
+            .field("service_config", &self.service_config)
+            .field(
+                "subscription_url",
+                &self.subscription_url.as_ref().map(mask_credentials),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -137,13 +142,12 @@ pub struct GraphQLClientBuilder {
 // and would be printed.
 impl std::fmt::Debug for GraphQLClientBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let server = match Url::parse(&self.server) {
-            Ok(url) => mask_credentials(&url).to_string(),
-            Err(_) => "<invalid URL>".to_owned(),
+        let mut debug = f.debug_struct("GraphQLClientBuilder");
+        match Url::parse(&self.server) {
+            Ok(url) => debug.field("server", &mask_credentials(&url).as_str()),
+            Err(_) => debug.field("server", &"<invalid URL>"),
         };
-        f.debug_struct("GraphQLClientBuilder")
-            .field("server", &server)
-            .finish_non_exhaustive()
+        debug.finish_non_exhaustive()
     }
 }
 
@@ -642,7 +646,13 @@ mod tests {
         assert!(debug.contains("omitted:omitted@127.0.0.1:9999"), "{debug}");
         assert!(!debug.contains("secret"), "{debug}");
 
-        let debug = format!("{:?}", builder.build().unwrap());
+        let client = builder
+            .build()
+            .unwrap()
+            .with_subscription_url("wss://user:sub-secret@127.0.0.1:9999/live?key=sub-secret")
+            .unwrap();
+        let debug = format!("{client:?}");
+        assert!(debug.contains("subscription_url: Some("), "{debug}");
         assert!(debug.contains(r#"username: "omitted""#), "{debug}");
         assert!(debug.contains(r#"password: Some("omitted")"#), "{debug}");
         assert!(debug.contains(r#"query: Some("key=omitted")"#), "{debug}");
