@@ -317,10 +317,11 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
         }
         None
     };
-    let (connection, _response) =
+    let (connection, response) =
         tokio_tungstenite::connect_async_tls_with_config(request, None, false, connector)
             .await
             .map_err(GraphQLError::subscription)?;
+    crate::version_check::check_client_version(response.headers())?;
     Ok(connection)
 }
 
