@@ -2278,8 +2278,9 @@ pub mod public_key {
 
     /// Rust version of the Move `iota::public_key::PublicKey` type.
     ///
-    /// Move checks the scheme and the key bytes when it creates a `PublicKey`; this mirror does
-    /// not.
+    /// Move checks the scheme and the key bytes when it creates a `PublicKey`. Building this struct
+    /// from its fields checks nothing; [`PublicKey::new`] and [`PublicKey::new_multisig`] run the
+    /// Move checks except the one that the bytes are a point on the curve.
     ///
     /// # BCS
     ///
@@ -2337,7 +2338,7 @@ pub mod public_key {
         #[cfg(feature = "serde")]
         pub fn new_multisig(
             committee: &iota_types::MultisigCommittee,
-        ) -> Result<Self, iota_types::MultisigError> {
+        ) -> Result<Self, AccountPublicKeyError> {
             committee.validate()?;
             Ok(Self {
                 scheme: SignatureScheme {
@@ -2628,7 +2629,10 @@ pub mod public_key {
                 PublicKey::new(Multisig, bcs::to_bytes(&invalid).unwrap()),
                 Err(AccountPublicKeyError::MultisigCommittee(_))
             ));
-            assert!(PublicKey::new_multisig(&invalid).is_err());
+            assert!(matches!(
+                PublicKey::new_multisig(&invalid),
+                Err(AccountPublicKeyError::MultisigCommittee(_))
+            ));
         }
 
         #[cfg(all(feature = "hash", feature = "serde"))]
