@@ -84,14 +84,28 @@ Both options accept a comma-separated list of accessor types:
   - **Note:** Cannot be combined with `getter` or `all` (redundant, since getter includes defaults)
   - **Use case:** For fields that need default helpers but don't want getter methods (e.g., `"set,with,default"`)
 
-## Unstable Enum Values
+## Feature-Gated Definitions
 
-Enum values the node only serves on devnet are marked with the `unstable` option, which gates the generated variant behind the `unstable` feature of `iota-sdk-grpc-types`:
+A message, field, enum value or RPC method can be gated behind a cargo feature of `iota-sdk-grpc-types`, so that everything generated for it is only compiled with that feature. Use it for definitions the node only serves on devnet, gated behind `unstable`:
 
 ```protobuf
+service StateService {
+  rpc ListAccountsByKey(ListAccountsByKeyRequest) returns (ListAccountsByKeyResponse) {
+    option (iota.grpc.method_feature) = "unstable";
+  }
+}
+
+message ListAccountsByKeyRequest {
+  option (iota.grpc.message_feature) = "unstable";
+}
+
+message Object {
+  optional bytes new_field = 9 [(iota.grpc.field_feature) = "unstable"];
+}
+
 enum TransactionKind {
-  CLAIM_ACCOUNT = 8 [(iota.grpc.unstable) = true];
+  CLAIM_ACCOUNT = 8 [(iota.grpc.enum_value_feature) = "unstable"];
 }
 ```
 
-Remove the option and regenerate once the value is served on testnet and mainnet.
+A field or method that uses a gated message or enum must be gated behind the same feature, and the build fails otherwise. Oneof members can't be gated. Remove the option and regenerate once the definition is served on testnet and mainnet.

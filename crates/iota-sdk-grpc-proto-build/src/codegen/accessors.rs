@@ -16,6 +16,7 @@ use quote::quote;
 use crate::{
     codegen::accessor_config::{AccessorMap, AccessorTypes},
     context::Context,
+    feature_gates::{FeatureGates, cfg, gate_impl_items},
     ident::sanitize_identifier,
 };
 
@@ -93,6 +94,7 @@ fn qualified(name: &str) -> String {
 
 pub(crate) fn generate_accessors(
     context: &Context,
+    feature_gates: &FeatureGates,
     out_dir: &Path,
     boxed_types_prost: &[String],
     boxed_types_accessor: &[String],
@@ -110,6 +112,7 @@ pub(crate) fn generate_accessors(
         for message in messages {
             stream.extend(generate_accessors_for_message(
                 context,
+                feature_gates,
                 &message,
                 boxed_types_prost,
                 boxed_types_accessor,
@@ -145,6 +148,7 @@ pub(crate) fn generate_accessors(
 
 fn generate_accessors_for_message(
     context: &Context,
+    feature_gates: &FeatureGates,
     message: &MessageDescriptor,
     boxed_types_prost: &[String],
     boxed_types_accessor: &[String],
@@ -164,6 +168,7 @@ fn generate_accessors_for_message(
 
     if needs_default_instance {
         functions.extend(generate_const_default_functions(
+            feature_gates,
             message,
             &message_rust_path,
         ));
@@ -171,6 +176,7 @@ fn generate_accessors_for_message(
 
     functions.extend(generate_accessors_functions(
         context,
+        feature_gates,
         message,
         boxed_types_prost,
         boxed_types_accessor,
@@ -181,7 +187,9 @@ fn generate_accessors_for_message(
         return TokenStream::new();
     }
 
+    let cfg = cfg(feature_gates.effective_message(message));
     quote! {
+        #cfg
         impl #message_rust_path {
 
             #functions
@@ -249,6 +257,7 @@ fn message_needs_default_instance(message: &MessageDescriptor, accessor_map: &Ac
 
 fn generate_accessors_functions(
     context: &Context,
+    feature_gates: &FeatureGates,
     message: &MessageDescriptor,
     boxed_types_prost: &[String],
     boxed_types_accessor: &[String],
@@ -256,13 +265,16 @@ fn generate_accessors_functions(
     let mut accessors = TokenStream::new();
 
     for field in struct_fields(message) {
-        accessors.extend(generate_accessors_functions_for_field(
-            context,
-            message,
-            &field,
-            None,
-            boxed_types_prost,
-            boxed_types_accessor,
+        accessors.extend(gate_impl_items(
+            generate_accessors_functions_for_field(
+                context,
+                message,
+                &field,
+                None,
+                boxed_types_prost,
+                boxed_types_accessor,
+            ),
+            feature_gates.field(&field),
         ));
     }
 
@@ -775,6 +787,7 @@ fn generate_selective_accessors_for_field(
 }
 
 fn generate_const_default_functions(
+    feature_gates: &FeatureGates,
     message: &MessageDescriptor,
     message_rust_path: &TokenStream,
 ) -> TokenStream {
@@ -838,7 +851,8 @@ fn generate_const_default_functions(
             }
         };
 
-        const_default_fields.extend(field_default);
+        let cfg = cfg(feature_gates.field(&field));
+        const_default_fields.extend(quote! { #cfg #field_default });
     }
 
     for oneof in real_oneofs(message) {

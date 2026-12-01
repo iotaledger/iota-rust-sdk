@@ -10,14 +10,14 @@
 //! 1. [`discover_proto_files`] — collect the `.proto` sources in a stable order.
 //! 2. [`compile_proto_files`] — compile them with `protox` into a descriptor pool (name resolution,
 //!    options) and a file descriptor set.
-//! 3. [`generate_tonic`] — prost/tonic structs, clients and servers, with enum values marked
-//!    `iota.grpc.unstable` gated behind the `unstable` feature.
+//! 3. [`generate_tonic`] — prost/tonic structs, clients and servers, with the `cfg` attributes
+//!    prost-build can place for definitions gated behind a feature (see [`feature_gates`]).
 //! 4. [`add_license_headers`] — license headers and `super::google` rewrites on the files prost
 //!    just wrote.
 //! 5. [`remove_eq_hash_derives`] — drop prost's automatic `Eq`/`Hash` from the messages listed in
 //!    [`STRIP_EQ_HASH_MESSAGES`].
-//! 6. [`unstable::gate_enum_value_arms`] — gate the `as_str_name`/`from_str_name` arms of unstable
-//!    enum values.
+//! 6. [`feature_gates::FeatureGates::gate_generated`] — gate the rest of the prost/tonic output for
+//!    those definitions.
 //! 7. Accessor generation — `with_`/`set_`/getter methods driven by the `iota.grpc.*_accessors`
 //!    proto options.
 //! 8. Service method paths, then field constants and `MessageFields` impls, which together back
@@ -27,8 +27,8 @@
 mod codegen;
 mod context;
 mod extern_paths;
+mod feature_gates;
 mod ident;
-mod unstable;
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -120,29 +120,39 @@ fn main() {
 
     let proto_files = discover_proto_files(&proto_dir);
     let descriptor_pool = compile_proto_files(&proto_dir, &proto_files);
-    let unstable_enum_values = unstable::unstable_enum_values(&descriptor_pool);
+    let feature_gates = feature_gates::FeatureGates::build(&descriptor_pool);
 
-    generate_tonic(&proto_dir, &proto_files, &out_dir, &unstable_enum_values);
+    generate_tonic(&proto_dir, &proto_files, &out_dir, &feature_gates);
     add_license_headers(&out_dir);
     remove_eq_hash_derives(
         &out_dir,
         &descriptor_pool,
         &eq_hash_strip_closure(&descriptor_pool, STRIP_EQ_HASH_MESSAGES),
     );
-    unstable::gate_enum_value_arms(&out_dir, &unstable_enum_values);
+    feature_gates.gate_generated(&descriptor_pool, &out_dir);
 
-    codegen::generate_service_methods::generate_service_method_paths(&descriptor_pool, &out_dir);
+    codegen::generate_service_methods::generate_service_method_paths(
+        &descriptor_pool,
+        &feature_gates,
+        &out_dir,
+    );
 
     let context = Context::build(descriptor_pool);
 
     codegen::accessors::generate_accessors(
         &context,
+        &feature_gates,
         &out_dir,
         &prost_boxed_fields,
         &boxed_types_accessor,
     );
 
-    codegen::generate_fields::generate_field_info(&context, &out_dir, &boxed_types_field_info);
+    codegen::generate_fields::generate_field_info(
+        &context,
+        &feature_gates,
+        &out_dir,
+        &boxed_types_field_info,
+    );
 
     verify_generated_files_committed(&out_dir);
 }
@@ -204,13 +214,10 @@ fn generate_tonic(
     proto_dir: &Path,
     proto_files: &[PathBuf],
     out_dir: &Path,
-    unstable_enum_values: &[unstable::UnstableEnumValue],
+    feature_gates: &feature_gates::FeatureGates,
 ) {
-    let mut builder = tonic_prost_build::configure();
-    for value in unstable_enum_values {
-        builder = builder.field_attribute(value.attribute_path(), unstable::CFG_UNSTABLE);
-    }
-    builder
+    feature_gates
+        .configure(tonic_prost_build::configure())
         .build_client(true)
         .build_server(true)
         .bytes(".")

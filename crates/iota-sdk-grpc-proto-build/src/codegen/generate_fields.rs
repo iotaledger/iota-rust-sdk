@@ -8,7 +8,11 @@ use proc_macro2::TokenStream;
 use prost_reflect::{FieldDescriptor, Kind, MessageDescriptor};
 use quote::quote;
 
-use crate::{context::Context, ident::to_snake};
+use crate::{
+    context::Context,
+    feature_gates::{FeatureGates, cfg, gate_impl_items, gate_items},
+    ident::to_snake,
+};
 
 /// Information about a transparent wrapper message (one that should be skipped in read_mask paths /
 /// field path builders).
@@ -92,6 +96,7 @@ struct PackageContext<'a> {
     /// Package being generated, e.g. `iota.grpc.v1.command`.
     package: &'a str,
     context: &'a Context,
+    feature_gates: &'a FeatureGates,
     boxed_types: &'a [String],
 }
 
@@ -124,7 +129,12 @@ impl PackageContext<'_> {
     }
 }
 
-pub(crate) fn generate_field_info(context: &Context, out_dir: &Path, boxed_types: &[String]) {
+pub(crate) fn generate_field_info(
+    context: &Context,
+    feature_gates: &FeatureGates,
+    out_dir: &Path,
+    boxed_types: &[String],
+) {
     for package in context.packages() {
         if package.contains("google") {
             continue;
@@ -133,6 +143,7 @@ pub(crate) fn generate_field_info(context: &Context, out_dir: &Path, boxed_types
         let package_context = PackageContext {
             package: &package,
             context,
+            feature_gates,
             boxed_types,
         };
 
@@ -200,7 +211,9 @@ fn generate_field_info_for_all_messages(
             let nested_content = generate_field_info_for_all_messages(context, &children);
 
             if !nested_content.is_empty() {
+                let cfg = cfg(context.feature_gates.own_message(message));
                 stream.extend(quote! {
+                    #cfg
                     pub mod #module_name {
                         use super::*;
 
@@ -232,15 +245,18 @@ fn generate_field_info_for_message(
 
     let constants = generate_field_constants(context, message, &message_path);
     let oneof_constants = generate_oneof_name_constants(message, &message_path);
-    let message_fields_impl = generate_message_fields_impl(message, &message_path);
+    let message_fields_impl = generate_message_fields_impl(context, message, &message_path);
     let field_path_builders = generate_field_path_builders_impl(context, message, &message_path);
 
-    quote! {
-        #constants
-        #oneof_constants
-        #message_fields_impl
-        #field_path_builders
-    }
+    gate_items(
+        quote! {
+            #constants
+            #oneof_constants
+            #message_fields_impl
+            #field_path_builders
+        },
+        context.feature_gates.own_message(message),
+    )
 }
 
 /// Generates `pub const {NAME}_ONEOF: &'static str = "{name}";` constants for each real `oneof`
@@ -278,7 +294,10 @@ fn generate_field_constants(
     let mut field_consts = TokenStream::new();
 
     for field in message.fields() {
-        field_consts.extend(generate_field_constant(context, message, &field));
+        field_consts.extend(gate_impl_items(
+            generate_field_constant(context, message, &field),
+            context.feature_gates.field(&field),
+        ));
     }
 
     quote! {
@@ -289,13 +308,16 @@ fn generate_field_constants(
 }
 
 fn generate_message_fields_impl(
+    context: &PackageContext<'_>,
     message: &MessageDescriptor,
     message_path: &TokenStream,
 ) -> TokenStream {
     let mut field_refs = TokenStream::new();
 
     for field in message.fields() {
-        field_refs.extend(generate_field_reference(&field));
+        let cfg = cfg(context.feature_gates.field(&field));
+        let field_ref = generate_field_reference(&field);
+        field_refs.extend(quote! { #cfg #field_ref });
     }
 
     // Collect real (non-synthetic) oneof names for the ONEOFS constant.
@@ -415,11 +437,9 @@ fn generate_field_path_builders_impl(
     let mut field_chain_methods = TokenStream::new();
 
     for field in message.fields() {
-        field_chain_methods.extend(generate_field_chain_methods(
-            context,
-            message,
-            message_path,
-            &field,
+        field_chain_methods.extend(gate_impl_items(
+            generate_field_chain_methods(context, message, message_path, &field),
+            context.feature_gates.field(&field),
         ));
     }
 

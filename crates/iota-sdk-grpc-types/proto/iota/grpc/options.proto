@@ -17,6 +17,9 @@ extend google.protobuf.MessageOptions {
   // layer in field_info (read_mask paths) and FieldPathBuilders. The wrapper
   // must contain exactly one repeated or map field.
   optional bool field_mask_transparent = 50002;
+  // Cargo feature of iota-sdk-grpc-types that the generated message and
+  // everything generated for it are only compiled with.
+  optional string message_feature = 50003;
 }
 
 extend google.protobuf.FieldOptions {
@@ -25,10 +28,19 @@ extend google.protobuf.FieldOptions {
   // Example: "set,with" generates set_field() and with_field()
   // Overrides message-level message_accessors option.
   optional string field_accessors = 50001;
+  // Cargo feature of iota-sdk-grpc-types that the generated field and its
+  // accessors are only compiled with. Not supported on oneof members.
+  optional string field_feature = 50003;
 }
 
 extend google.protobuf.EnumValueOptions {
-  // When true, the generated enum variant is only available with the `unstable`
-  // feature of iota-sdk-grpc-types. For values the node only serves on devnet.
-  optional bool unstable = 50003;
+  // Cargo feature of iota-sdk-grpc-types that the generated enum variant is
+  // only compiled with.
+  optional string enum_value_feature = 50003;
+}
+
+extend google.protobuf.MethodOptions {
+  // Cargo feature of iota-sdk-grpc-types that the generated client method,
+  // server method and method path are only compiled with.
+  optional string method_feature = 50003;
 }
