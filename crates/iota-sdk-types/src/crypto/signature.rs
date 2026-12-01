@@ -342,7 +342,7 @@ impl super::PasskeyPublicKey {
 #[derive(Clone, Debug, Eq, Hash, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum SignatureSchemeError {
-    #[error("invalid signature scheme: {0:02x}")]
+    #[error("invalid signature scheme: {0:#04x}")]
     Flag(u8),
     #[error("invalid signature scheme: {0:?}")]
     Name(String),
@@ -1067,7 +1067,7 @@ mod serialization {
             );
             assert_eq!(
                 SignatureScheme::from_byte(0x05).unwrap_err().to_string(),
-                "invalid signature scheme: 05"
+                "invalid signature scheme: 0x05"
             );
         }
 
