@@ -19,7 +19,9 @@ pub enum WaitForTransaction {
     /// transaction when queried by its digest.
     ///
     /// **Warning:** Query results, whether served by the node or an indexer, are only guaranteed
-    /// to be up to date with the transaction once it is [`WaitForTransaction::Finalized`].
+    /// to be up to date with the transaction once it is [`WaitForTransaction::Finalized`]. That
+    /// includes automatic gas selection, so a transaction built right after this one without
+    /// explicit gas coins may select a gas coin this one already spent.
     IndexedOnNode,
     /// Indicates that the transaction has been included in a checkpoint, and all queries may
     /// include it.

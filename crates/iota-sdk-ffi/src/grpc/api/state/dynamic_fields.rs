@@ -131,6 +131,9 @@ pub struct GrpcDynamicFieldPage {
 impl GrpcClient {
     /// List a single page of dynamic fields of an object.
     ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
+    ///
     /// Pass the returned `next_page_token` back in to retrieve the next page.
     ///
     /// The optional `read_mask` controls which fields the server returns.
@@ -167,6 +170,9 @@ impl GrpcClient {
 
     /// List all dynamic fields of an object, auto-paginating up to `limit` fields. If `limit` is
     /// `None`, all fields are returned.
+    ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
     ///
     /// The optional `read_mask` controls which fields the server returns.
     /// If `None`, the parent and field id are returned.

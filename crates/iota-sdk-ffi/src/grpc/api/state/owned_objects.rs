@@ -80,6 +80,9 @@ impl GrpcClient {
     /// List all objects owned by an address, optionally filtered by object type, auto-paginating up
     /// to `limit` objects. If `limit` is `None`, all objects are returned.
     ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
+    ///
     /// The optional `read_mask` controls which fields the server returns. If `None`, the object
     /// reference and the BCS-encoded object are returned.
     #[uniffi::method(default(object_type = None, limit = None, read_mask = None))]

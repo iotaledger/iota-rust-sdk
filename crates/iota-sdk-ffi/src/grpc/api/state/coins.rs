@@ -64,6 +64,9 @@ impl GrpcClient {
     /// List all coins owned by an address, optionally filtered by coin type (the inner type `T` of
     /// `Coin<T>`), auto-paginating up to `limit` coins. If `coin_type` is `None`, coins of all
     /// types are returned. If `limit` is `None`, all coins are returned.
+    ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
     #[uniffi::method(default(coin_type = None, limit = None))]
     pub async fn all_coins(
         &self,

@@ -87,6 +87,11 @@ impl GrpcClient {
     /// List objects of the Move type `T` owned by an address, decoded into `T` and paired with
     /// their object references.
     ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// ([`WaitForTransaction::Finalized`]).
+    ///
+    /// [`WaitForTransaction::Finalized`]: iota_transaction_builder::WaitForTransaction::Finalized
+    ///
     /// The type filter is derived from `T`, so unlike [`GrpcClient::owned_objects`] this needs
     /// neither a type argument nor a separate decode step.
     ///
