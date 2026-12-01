@@ -2280,8 +2280,8 @@ pub mod public_key {
     ///
     /// Move checks the scheme and the key bytes when it creates a `PublicKey`. Building this struct
     /// from its fields checks nothing; [`PublicKey::new`] and [`PublicKey::new_multisig`] run the
-    /// Move checks except the one that the bytes are a point on the curve. [`PublicKey::validate`],
-    /// which needs the `crypto` feature, runs all of them.
+    /// Move checks except the one that the bytes are a point on the curve. [`PublicKey::validate`]
+    /// and [`PublicKey::new_validated`], which need the `crypto` feature, run all of them.
     ///
     /// # BCS
     ///
@@ -2307,8 +2307,8 @@ pub mod public_key {
         /// Returns an error if `scheme` is not a scheme that accounts can use, if `raw_bytes` is
         /// not the length of a compressed key of `scheme`, or, for MultiSig, if `raw_bytes` is not
         /// a BCS-encoded committee that passes [`MultisigCommittee::validate`]. Unlike Move, it
-        /// does not check that the bytes are a point on the curve of `scheme`; [`Self::validate`],
-        /// which needs the `crypto` feature, does.
+        /// does not check that the bytes are a point on the curve of `scheme`;
+        /// [`Self::new_validated`], which needs the `crypto` feature, does.
         ///
         /// [`MultisigCommittee::validate`]: iota_types::MultisigCommittee::validate
         #[cfg(feature = "serde")]
@@ -2328,6 +2328,28 @@ pub mod public_key {
                     decode_simple_key(scheme, &key.raw_bytes)?;
                 }
             }
+            Ok(key)
+        }
+
+        /// Creates a key from `scheme` and `raw_bytes`, with all the checks of the Move
+        /// `public_key::create` function. It is [`Self::new`] followed by [`Self::validate`].
+        ///
+        /// Returns an error if `scheme` is not a scheme that accounts can use, if `raw_bytes` is
+        /// not the length of a compressed key of `scheme` or not a point on its curve, or, for
+        /// MultiSig, if `raw_bytes` is not a BCS-encoded committee that passes
+        /// [`MultisigCommittee::validate`].
+        ///
+        /// [`MultisigCommittee::validate`]: iota_types::MultisigCommittee::validate
+        #[cfg(feature = "crypto")]
+        pub fn new_validated(
+            scheme: iota_types::SignatureScheme,
+            raw_bytes: Vec<u8>,
+        ) -> Result<Self, AccountPublicKeyError> {
+            let key = Self {
+                scheme: scheme.try_into()?,
+                raw_bytes,
+            };
+            key.validate()?;
             Ok(key)
         }
 
@@ -2869,6 +2891,50 @@ pub mod public_key {
             };
             assert!(matches!(
                 invalid_committee.validate(),
+                Err(AccountPublicKeyError::MultisigCommittee(_))
+            ));
+        }
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn new_validated_is_new_followed_by_validate() {
+            for typed in keys_on_the_curve() {
+                let key = PublicKey::from(&typed);
+                assert_eq!(
+                    PublicKey::new_validated(typed.scheme(), key.raw_bytes.clone()).unwrap(),
+                    key
+                );
+            }
+            let key = PublicKey::new_multisig(&committee(2)).unwrap();
+            assert_eq!(
+                PublicKey::new_validated(
+                    iota_types::SignatureScheme::Multisig,
+                    key.raw_bytes.clone()
+                )
+                .unwrap(),
+                key
+            );
+
+            assert!(matches!(
+                PublicKey::new_validated(
+                    iota_types::SignatureScheme::Secp256k1,
+                    SECP256K1_OFF_CURVE.to_vec()
+                ),
+                Err(AccountPublicKeyError::InvalidCurvePoint { .. })
+            ));
+            assert!(matches!(
+                PublicKey::new_validated(iota_types::SignatureScheme::Ed25519, vec![1; 31]),
+                Err(AccountPublicKeyError::Length { .. })
+            ));
+            assert!(matches!(
+                PublicKey::new_validated(iota_types::SignatureScheme::Bls12381, vec![1; 96]),
+                Err(AccountPublicKeyError::Scheme(_))
+            ));
+            assert!(matches!(
+                PublicKey::new_validated(
+                    iota_types::SignatureScheme::Multisig,
+                    bcs::to_bytes(&committee(3)).unwrap()
+                ),
                 Err(AccountPublicKeyError::MultisigCommittee(_))
             ));
         }
