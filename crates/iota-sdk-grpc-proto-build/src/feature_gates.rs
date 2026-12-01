@@ -27,7 +27,7 @@ use regex::Regex;
 const MAX_CHECKED_OPTIONS: usize = 16;
 
 /// A `cfg` predicate.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 enum Predicate {
     /// A single `cfg` option, such as `feature = "unstable"` or `test`.
     Option(String),
@@ -105,7 +105,7 @@ impl std::fmt::Display for Predicate {
 }
 
 /// The `cfg` predicate an item is gated behind, or none for an ungated item.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Cfg(Option<Predicate>);
 
 impl Cfg {
