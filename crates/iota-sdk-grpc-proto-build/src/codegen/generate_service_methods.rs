@@ -16,32 +16,26 @@ use heck::ToSnakeCase;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
-use crate::feature_gates::{FeatureGates, cfg};
+use crate::feature_gates::{Cfg, FeatureGates};
 
-/// A method path and the feature it is gated behind, if any.
+/// A method path and the `cfg` it is gated behind.
 struct MethodPath {
     path: String,
-    feature: Option<String>,
+    cfg: Cfg,
 }
 
-/// The elements and length of an array of method paths. Gated paths carry their `cfg`, and the
-/// length counts each of them only when its feature is enabled.
-fn path_array(paths: &[MethodPath]) -> (TokenStream, TokenStream) {
-    let elements = paths.iter().map(|MethodPath { path, feature }| {
-        let cfg = cfg(feature.as_deref());
-        quote! { #cfg #path }
-    });
-    let ungated = paths.iter().filter(|path| path.feature.is_none()).count();
-    let gated = paths
+/// A public array constant of method paths. The paths go into a private slice first, so that the
+/// compiler, not this generator, counts the paths whose `cfg` holds for the array's length.
+fn path_array(ident: &proc_macro2::Ident, doc: &str, paths: &[MethodPath]) -> TokenStream {
+    let slice_ident = format_ident!("{ident}_SLICE");
+    let elements = paths
         .iter()
-        .filter_map(|path| path.feature.as_deref())
-        .map(|feature| {
-            quote! { + cfg!(feature = #feature) as usize }
-        });
-    (
-        quote! { #( #elements ),* },
-        quote! { #ungated #( #gated )* },
-    )
+        .map(|MethodPath { path, cfg }| quote! { #cfg #path });
+    quote! {
+        const #slice_ident: &[&str] = &[ #( #elements ),* ];
+        #[doc = #doc]
+        pub const #ident: [&str; #slice_ident.len()] = *#slice_ident.first_chunk().unwrap();
+    }
 }
 
 /// Generate a Rust source file containing constants for all gRPC method paths discovered in the
@@ -69,9 +63,7 @@ pub fn generate_service_method_paths(
             .methods()
             .map(|method| MethodPath {
                 path: format!("/{}/{}", service_full_name, method.name()),
-                feature: feature_gates
-                    .method(service_full_name, method.name())
-                    .map(str::to_owned),
+                cfg: feature_gates.method(service_full_name, method.name()),
             })
             .collect();
 
@@ -83,28 +75,21 @@ pub fn generate_service_method_paths(
         let const_name = service_const_name(service.name());
         let const_ident = format_ident!("{const_name}");
 
-        let (elements, len) = path_array(&method_paths);
         let doc = format!(" Known gRPC method paths for `{}`.", service.name());
-
-        service_consts.push(quote! {
-            #[doc = #doc]
-            pub const #const_ident: [&str; #len] = [
-                #elements
-            ];
-        });
+        service_consts.push(path_array(&const_ident, &doc, &method_paths));
 
         all_paths.extend(method_paths);
     }
 
-    let (all_elements, all_len) = path_array(&all_paths);
+    let all_method_paths = path_array(
+        &format_ident!("ALL_METHOD_PATHS"),
+        " All known gRPC method paths across all services.",
+        &all_paths,
+    );
 
     let tokens = quote! {
         #( #service_consts )*
-
-        /// All known gRPC method paths across all services.
-        pub const ALL_METHOD_PATHS: [&str; #all_len] = [
-            #all_elements
-        ];
+        #all_method_paths
     };
 
     let code = prettyplease::unparse(&syn::parse2(tokens).unwrap());

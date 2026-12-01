@@ -10,7 +10,7 @@ use quote::quote;
 
 use crate::{
     context::Context,
-    feature_gates::{FeatureGates, cfg, gate_impl_items, gate_items},
+    feature_gates::{Cfg, FeatureGates, gate_impl_items, gate_items},
     ident::to_snake,
 };
 
@@ -211,7 +211,17 @@ fn generate_field_info_for_all_messages(
             let nested_content = generate_field_info_for_all_messages(context, &children);
 
             if !nested_content.is_empty() {
-                let cfg = cfg(context.feature_gates.own_message(message));
+                // The module holds nothing but its `use` when none of its messages is compiled.
+                let children_cfg = Cfg::any(
+                    children
+                        .iter()
+                        .filter(|child| !child.is_map_entry())
+                        .map(|child| context.feature_gates.own_message(child)),
+                );
+                let cfg = context
+                    .feature_gates
+                    .own_message(message)
+                    .and(&children_cfg);
                 stream.extend(quote! {
                     #cfg
                     pub mod #module_name {
@@ -255,7 +265,7 @@ fn generate_field_info_for_message(
             #message_fields_impl
             #field_path_builders
         },
-        context.feature_gates.own_message(message),
+        &context.feature_gates.own_message(message),
     )
 }
 
@@ -296,7 +306,7 @@ fn generate_field_constants(
     for field in message.fields() {
         field_consts.extend(gate_impl_items(
             generate_field_constant(context, message, &field),
-            context.feature_gates.field(&field),
+            &context.feature_gates.field(&field),
         ));
     }
 
@@ -315,7 +325,7 @@ fn generate_message_fields_impl(
     let mut field_refs = TokenStream::new();
 
     for field in message.fields() {
-        let cfg = cfg(context.feature_gates.field(&field));
+        let cfg = context.feature_gates.field(&field);
         let field_ref = generate_field_reference(&field);
         field_refs.extend(quote! { #cfg #field_ref });
     }
@@ -439,7 +449,7 @@ fn generate_field_path_builders_impl(
     for field in message.fields() {
         field_chain_methods.extend(gate_impl_items(
             generate_field_chain_methods(context, message, message_path, &field),
-            context.feature_gates.field(&field),
+            &context.feature_gates.field(&field),
         ));
     }
 

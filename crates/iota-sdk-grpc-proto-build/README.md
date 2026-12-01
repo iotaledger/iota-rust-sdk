@@ -86,26 +86,26 @@ Both options accept a comma-separated list of accessor types:
 
 ## Feature-Gated Definitions
 
-A message, field, enum value or RPC method can be gated behind a cargo feature of `iota-sdk-grpc-types`, so that everything generated for it is only compiled with that feature. Use it for definitions the node only serves on devnet, gated behind `unstable`:
+A message, field, enum value or RPC method can be compiled only when a `cfg` predicate holds, written as inside `#[cfg(...)]`. Use it to put definitions the node only serves on devnet behind the `unstable` feature of `iota-sdk-grpc-types`:
 
 ```protobuf
 service StateService {
   rpc ListAccountsByKey(ListAccountsByKeyRequest) returns (ListAccountsByKeyResponse) {
-    option (iota.grpc.method_feature) = "unstable";
+    option (iota.grpc.method_cfg) = 'feature = "unstable"';
   }
 }
 
 message ListAccountsByKeyRequest {
-  option (iota.grpc.message_feature) = "unstable";
+  option (iota.grpc.message_cfg) = 'feature = "unstable"';
 }
 
 message Object {
-  optional bytes new_field = 9 [(iota.grpc.field_feature) = "unstable"];
+  optional bytes new_field = 9 [(iota.grpc.field_cfg) = 'any(feature = "unstable", feature = "devnet")'];
 }
 
 enum TransactionKind {
-  CLAIM_ACCOUNT = 8 [(iota.grpc.enum_value_feature) = "unstable"];
+  CLAIM_ACCOUNT = 8 [(iota.grpc.enum_value_cfg) = 'feature = "unstable"'];
 }
 ```
 
-A field or method that uses a gated message or enum must be gated behind the same feature, and the build fails otherwise. Oneof members can't be gated. Remove the option and regenerate once the definition is served on testnet and mainnet.
+Definitions nested in a gated message are gated by its predicate too. A field or method using a gated message or enum must only exist when that type does, and the build fails otherwise. Oneof members can't be gated. Remove the option and regenerate once the definition is served on testnet and mainnet.

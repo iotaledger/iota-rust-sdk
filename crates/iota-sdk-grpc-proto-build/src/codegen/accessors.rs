@@ -16,7 +16,7 @@ use quote::quote;
 use crate::{
     codegen::accessor_config::{AccessorMap, AccessorTypes},
     context::Context,
-    feature_gates::{FeatureGates, cfg, gate_impl_items},
+    feature_gates::{FeatureGates, gate_impl_items},
     ident::sanitize_identifier,
 };
 
@@ -187,7 +187,7 @@ fn generate_accessors_for_message(
         return TokenStream::new();
     }
 
-    let cfg = cfg(feature_gates.effective_message(message));
+    let cfg = feature_gates.effective_message(message);
     quote! {
         #cfg
         impl #message_rust_path {
@@ -274,7 +274,7 @@ fn generate_accessors_functions(
                 boxed_types_prost,
                 boxed_types_accessor,
             ),
-            feature_gates.field(&field),
+            &feature_gates.field(&field),
         ));
     }
 
@@ -851,7 +851,7 @@ fn generate_const_default_functions(
             }
         };
 
-        let cfg = cfg(feature_gates.field(&field));
+        let cfg = feature_gates.field(&field);
         const_default_fields.extend(quote! { #cfg #field_default });
     }
 
