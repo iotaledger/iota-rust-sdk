@@ -3287,8 +3287,8 @@ mod tests {
             }
         }
 
-        /// Forwards to [`crate::TestClient`], but answers gas selection with
-        /// coins owned by `owner` instead of the requested owner.
+        /// Forwards to [`crate::TestClient`], but answers gas selection with coins owned by `owner`
+        /// instead of the requested owner.
         struct ForeignGasClient {
             owner: Address,
         }
@@ -3330,8 +3330,7 @@ mod tests {
             }
         }
 
-        /// Gas selection rejects a coin owned by someone other than the gas
-        /// owner it asked for.
+        /// Gas selection rejects a coin owned by someone other than the gas owner it asked for.
         #[tokio::test]
         async fn a_gas_coin_with_another_owner_is_rejected() {
             let sender = Address::random();
