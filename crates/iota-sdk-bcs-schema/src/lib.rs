@@ -54,6 +54,7 @@ pub fn derive_move_shape(input: TokenStream) -> TokenStream {
 struct TypeAttrs {
     name: Option<String>,
     definition: Option<String>,
+    notes: Vec<String>,
 }
 
 struct FieldAttrs {
@@ -70,6 +71,7 @@ fn parse_type_attrs(input: &DeriveInput) -> syn::Result<TypeAttrs> {
     let mut attrs = TypeAttrs {
         name: None,
         definition: None,
+        notes: Vec::new(),
     };
     for attr in &input.attrs {
         if !attr.path().is_ident("bcs_schema") {
@@ -86,8 +88,13 @@ fn parse_type_attrs(input: &DeriveInput) -> syn::Result<TypeAttrs> {
                 let s: syn::LitStr = value.parse()?;
                 attrs.definition = Some(s.value());
                 Ok(())
+            } else if meta.path.is_ident("note") {
+                let value = meta.value()?;
+                let s: syn::LitStr = value.parse()?;
+                attrs.notes.push(s.value());
+                Ok(())
             } else {
-                Err(meta.error("expected `name` or `definition`"))
+                Err(meta.error("expected `name`, `definition` or `note`"))
             }
         })?;
     }
@@ -570,11 +577,42 @@ fn write_schema_entry(schema_name: &str, definition: &str) {
 // Main expansion
 // ---------------------------------------------------------------------------
 
+/// The ABNF rule for `input`, followed by its notes as comment lines.
+fn rule_definition(
+    input: &DeriveInput,
+    schema_name: &str,
+    type_attrs: &TypeAttrs,
+) -> syn::Result<String> {
+    let mut definition = match &type_attrs.definition {
+        Some(def) => format!("{schema_name} = {def}"),
+        None => match &input.data {
+            Data::Struct(data) => gen_struct(schema_name, data)?,
+            Data::Enum(data) => gen_enum(schema_name, data)?,
+            Data::Union(_) => {
+                return Err(syn::Error::new_spanned(
+                    &input.ident,
+                    "BcsSchema cannot be derived for unions",
+                ));
+            }
+        },
+    };
+
+    for note in &type_attrs.notes {
+        for line in note.lines() {
+            definition.push_str("\n; ");
+            definition.push_str(line);
+        }
+    }
+
+    Ok(definition)
+}
+
 fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let type_attrs = parse_type_attrs(input)?;
     let ident = &input.ident;
     let schema_name = type_attrs
         .name
+        .clone()
         .unwrap_or_else(|| to_kebab_case(&ident.to_string()));
 
     {
@@ -594,19 +632,7 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
         }
     }
 
-    let definition = match type_attrs.definition {
-        Some(def) => format!("{schema_name} = {def}"),
-        None => match &input.data {
-            Data::Struct(data) => gen_struct(&schema_name, data)?,
-            Data::Enum(data) => gen_enum(&schema_name, data)?,
-            Data::Union(_) => {
-                return Err(syn::Error::new_spanned(
-                    ident,
-                    "BcsSchema cannot be derived for unions",
-                ));
-            }
-        },
-    };
+    let definition = rule_definition(input, &schema_name, &type_attrs)?;
 
     // Write the definition to the schema file only when explicitly requested via the BCS_SCHEMA env
     // var — keeps `--all-features` builds from regenerating the file during normal development.
@@ -673,6 +699,29 @@ mod tests {
             schema,
             "scheme = %d00 ed25519-signature       ; Ed25519\n\
              \x20      / %d02 passkey-authenticator   ; Passkey"
+        );
+    }
+
+    #[test]
+    fn notes_follow_the_rule() {
+        let input: DeriveInput = syn::parse_str(
+            r#"
+            #[bcs_schema(note = "first line\nsecond line", note = "third line")]
+            enum Flag {
+                Off,
+                On,
+            }
+            "#,
+        )
+        .unwrap();
+        let type_attrs = parse_type_attrs(&input).unwrap();
+        assert_eq!(
+            rule_definition(&input, "flag", &type_attrs).unwrap(),
+            "flag = %d00   ; Off\n\
+             \x20    / %d01   ; On\n\
+             ; first line\n\
+             ; second line\n\
+             ; third line"
         );
     }
 }
