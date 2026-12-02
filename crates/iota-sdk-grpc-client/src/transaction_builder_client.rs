@@ -115,12 +115,21 @@ impl TransactionBuilderLedgerClient for GrpcClient {
             query = query.object_type(struct_tag);
         }
         if let Some(limit) = limit {
-            query = query.page_size(saturating_usize_to_u32(limit));
+            // The node reads a page size of 0 as "use the default page size", so a limit of 0
+            // asks for one object and drops it below.
+            query = query.page_size(saturating_usize_to_u32(limit).max(1));
         }
-        if let Some(cursor) = cursor {
-            query = query.page_token(prost::bytes::Bytes::from(cursor));
+        if let Some(cursor) = &cursor {
+            query = query.page_token(prost::bytes::Bytes::from(cursor.clone()));
         }
         let page = query.await?.into_inner();
+        if limit == Some(0) {
+            // A page without objects does not move the cursor.
+            return Ok(ObjectsPage {
+                data: Vec::new(),
+                next_cursor: cursor,
+            });
+        }
         let data = page
             .items
             .iter()

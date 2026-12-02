@@ -201,16 +201,19 @@ pub fn saturating_usize_to_u32(value: usize) -> u32 {
 /// The page size `collect` requests: the caller's page size, capped to the items still missing
 /// when a limit is set. Never `Some(0)`, which the node reads as "use the default page size".
 ///
-/// `collected` must be lower than `limit`.
+/// When no item is missing, as for a limit of 0, it asks for one item, so the request still goes
+/// through the node's checks and gets its response metadata.
 pub(crate) fn collect_page_size(
     page_size: Option<u32>,
     limit: Option<u32>,
     collected: usize,
 ) -> Option<u32> {
     let page_size = page_size.filter(|&page_size| page_size > 0);
-    let remaining = limit
-        .map(|limit| limit.saturating_sub(saturating_usize_to_u32(collected)))
-        .filter(|&remaining| remaining > 0);
+    let remaining = limit.map(|limit| {
+        limit
+            .saturating_sub(saturating_usize_to_u32(collected))
+            .max(1)
+    });
     match (page_size, remaining) {
         (Some(page_size), Some(remaining)) => Some(page_size.min(remaining)),
         (page_size, remaining) => page_size.or(remaining),
@@ -662,18 +665,14 @@ macro_rules! define_list_query {
 
             /// Auto-paginate through all pages, collecting up to `limit` items.
             ///
-            /// If `limit` is `None`, collects all items across all pages. A limit of 0 returns an
-            /// empty list without calling the node, so the result has no response metadata:
-            /// `chain()`, `epoch()` and `checkpoint_height()` return `None`, and an invalid request
-            /// (such as a stale `page_token`) is not reported.
+            /// If `limit` is `None`, collects all items across all pages. A limit of 0 returns no
+            /// items but still sends one request, so it fails and carries response metadata like
+            /// any other limit.
             pub async fn collect(
                 self,
                 limit: impl Into<Option<u32>>,
             ) -> $crate::api::GrpcResult<$crate::api::MetadataEnvelope<Vec<$item_type>>> {
                 let limit = limit.into();
-                if limit == Some(0) {
-                    return Ok($crate::api::MetadataEnvelope::new(Vec::new(), Default::default()));
-                }
                 let mut all_items: Vec<$item_type> = Vec::new();
                 let mut next_page_token = self.page_token;
                 let mut result_metadata = None;
@@ -703,8 +702,9 @@ macro_rules! define_list_query {
                         result_metadata = Some(metadata);
                     }
 
-                    // A node may return more items than the page size asked for; the items past
-                    // the limit are dropped before they are converted, so they cannot fail it.
+                    // Drops the items past the limit before they are converted, so they cannot
+                    // fail `collect`. There are such items for a limit of 0, and when a server
+                    // ignores the page size.
                     let missing = limit.map_or(usize::MAX, |l| {
                         (l as usize).saturating_sub(all_items.len())
                     });
@@ -1053,7 +1053,12 @@ mod tests {
     fn collect_page_size_never_asks_for_zero_items() {
         assert_eq!(collect_page_size(Some(0), Some(5), 0), Some(5));
         assert_eq!(collect_page_size(Some(0), None, 0), None);
-        assert_ne!(collect_page_size(None, Some(5), 5), Some(0));
-        assert_ne!(collect_page_size(Some(10), Some(5), 7), Some(0));
+    }
+
+    #[test]
+    fn collect_page_size_asks_for_one_item_when_none_is_missing() {
+        assert_eq!(collect_page_size(None, Some(0), 0), Some(1));
+        assert_eq!(collect_page_size(Some(10), Some(0), 0), Some(1));
+        assert_eq!(collect_page_size(Some(0), Some(0), 0), Some(1));
     }
 }
