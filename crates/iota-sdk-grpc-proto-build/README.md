@@ -100,7 +100,7 @@ message ListAccountsByKeyRequest {
 }
 
 message Object {
-  optional bytes new_field = 9 [(iota.grpc.field_cfg) = 'any(feature = "unstable", feature = "serde")'];
+  optional bytes new_field = 9 [(iota.grpc.field_cfg) = 'any(feature = "unstable", test)'];
 }
 
 enum TransactionKind {
