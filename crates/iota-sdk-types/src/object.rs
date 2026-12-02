@@ -827,7 +827,7 @@ mod serialization {
         /// A record of a staked IOTA coin (i.e., `0x3::staking_pool::StakedIota`)
         StakedIota,
         /// A non-IOTA coin type (i.e., `0x2::coin::Coin<T> where T != 0x2::iota::IOTA`)
-        Coin(TypeTag),
+        Coin(#[serde(deserialize_with = "crate::move_core::deserialize_coin_type")] TypeTag),
     }
 
     /// See `MoveObjectType`
@@ -1095,6 +1095,33 @@ mod serialization {
                 assert_eq!(
                     bcs::from_bytes::<MoveObjectType>(&bytes).unwrap(),
                     object_type
+                );
+            }
+        }
+
+        // The compact `Coin` form accepts the same coin types as the full `StructTag` form.
+        #[test]
+        fn coin_type_depth_matches_struct_tag() {
+            fn nested_vectors(vectors: usize) -> TypeTag {
+                let mut type_tag = TypeTag::U8;
+                for _ in 0..vectors {
+                    type_tag = TypeTag::Vector(Box::new(type_tag));
+                }
+                type_tag
+            }
+
+            // The innermost `u8` of `Coin<vector^n<u8>>` sits n + 1 containers below the struct.
+            for (vectors, accepted) in [(254, true), (255, false)] {
+                let tag = StructTag::new_coin(nested_vectors(vectors));
+                let struct_tag = bcs::from_bytes::<StructTag>(&bcs::to_bytes(&tag).unwrap());
+                assert_eq!(struct_tag.is_ok(), accepted, "StructTag, {vectors} vectors");
+                let object_type = bcs::from_bytes::<MoveObjectType>(
+                    &bcs::to_bytes(&MoveObjectType::new(tag)).unwrap(),
+                );
+                assert_eq!(
+                    object_type.is_ok(),
+                    accepted,
+                    "MoveObjectType, {vectors} vectors"
                 );
             }
         }

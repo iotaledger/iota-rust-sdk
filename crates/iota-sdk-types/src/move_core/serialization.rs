@@ -50,6 +50,19 @@ impl<'de> DeserializeSeed<'de> for TypeTagSeed {
     }
 }
 
+/// Deserializes the `T` of a compactly encoded `0x2::coin::Coin<T>`, counting it as a type
+/// parameter of the `Coin` struct, as it would be in the full [`StructTag`] encoding.
+pub(crate) fn deserialize_coin_type<'de, D>(deserializer: D) -> Result<TypeTag, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    if deserializer.is_human_readable() {
+        TypeTag::deserialize(deserializer)
+    } else {
+        TypeTagSeed { depth: 1 }.deserialize(deserializer)
+    }
+}
+
 /// Deserializes a [`StructTag`] whose type parameters sit below `type_param_depth` BCS containers
 /// of the outermost type tag.
 struct StructTagSeed {
