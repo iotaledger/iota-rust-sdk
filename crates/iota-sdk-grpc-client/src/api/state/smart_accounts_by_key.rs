@@ -106,7 +106,7 @@ impl GrpcClient {
     ///     .collect(100)
     ///     .await?;
     /// for account in accounts.body() {
-    ///     println!("Account: {:?}", account);
+    ///     println!("Account: {account:?}");
     /// }
     /// # Ok(())
     /// # }
@@ -145,7 +145,7 @@ impl GrpcClient {
     ///     .collect(100)
     ///     .await?;
     /// for account in accounts.body() {
-    ///     println!("Account: {:?}", account);
+    ///     println!("Account: {account:?}");
     /// }
     /// # Ok(())
     /// # }
@@ -207,6 +207,25 @@ impl GrpcClient {
     /// # Errors
     ///
     /// Returns an error if `committee` cannot be BCS-encoded.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iota_sdk_grpc_client::GrpcClient;
+    /// # use iota_types::MultisigCommittee;
+    /// # async fn example(committee: MultisigCommittee) -> Result<(), Box<dyn std::error::Error>> {
+    /// let client = GrpcClient::new_localnet()?;
+    ///
+    /// let account_ids = client
+    ///     .smart_account_ids_by_multisig_committee(&committee)?
+    ///     .collect(100)
+    ///     .await?;
+    /// for id in account_ids.body() {
+    ///     println!("Account: {id}");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn smart_account_ids_by_multisig_committee(
         &self,
         committee: &MultisigCommittee,
