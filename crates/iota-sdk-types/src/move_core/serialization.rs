@@ -11,11 +11,15 @@ use serde_with::{DeserializeAs, SerializeAs};
 use super::*;
 use crate::Address;
 
-/// Maximum BCS container depth a [`TypeTag`] may use when deserialized from BCS. It is counted
-/// the way BCS counts it: a `vector<...>` level adds one container (the `TypeTag` enum) and a
-/// struct type parameter adds two (the `TypeTag` enum and the `StructTag` struct). This leaves
-/// headroom below BCS's own limit for the types that wrap a `TypeTag`, so anything that
-/// deserializes can be serialized again inside them.
+/// Maximum BCS container depth at which a nested [`TypeTag`] may start when deserialized from
+/// BCS. It is counted the way BCS counts it: a `vector<...>` level adds one container (the
+/// `TypeTag` enum) and a struct type parameter adds two (the `TypeTag` enum and the `StructTag`
+/// struct). The innermost `TypeTag` adds its own containers on top, so a struct with no type
+/// parameters ends two containers deeper. This leaves headroom below BCS's own limit for the types
+/// that wrap a `TypeTag`, so anything that deserializes can be serialized again inside them.
+///
+/// Only deserialization checks this limit: a deeper `TypeTag` still serializes, but the bytes do
+/// not deserialize again.
 const MAX_BCS_TYPE_TAG_DEPTH: usize = 256;
 
 /// Deserializes a [`TypeTag`] that sits below `depth` BCS containers of the outermost type tag.
