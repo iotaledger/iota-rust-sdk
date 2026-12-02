@@ -115,13 +115,27 @@ fn deserialize_move_authentication_error<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    let error = <Box<ExecutionError> as serde::Deserialize>::deserialize(deserializer)?;
-    if error.is_move_authentication() {
+    std::thread_local! {
+        static INSIDE_MOVE_AUTHENTICATION: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    }
+
+    struct Reset;
+
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            INSIDE_MOVE_AUTHENTICATION.with(|inside| inside.set(false));
+        }
+    }
+
+    // Reject a nested error before decoding its contents, so that formats without a depth limit
+    // don't recurse through a long chain of wrapped errors.
+    if INSIDE_MOVE_AUTHENTICATION.with(|inside| inside.replace(true)) {
         return Err(serde::de::Error::custom(
             "a Move authentication error cannot wrap another Move authentication error",
         ));
     }
-    Ok(error)
+    let _reset = Reset;
+    <Box<ExecutionError> as serde::Deserialize>::deserialize(deserializer)
 }
 
 fn display_congested_objects(objects: &[ObjectId]) -> impl core::fmt::Display + '_ {
@@ -829,5 +843,23 @@ mod tests {
         assert!(bcs::from_bytes::<ExecutionError>(&bytes).is_err());
         let json = serde_json::to_string(&nested).unwrap();
         assert!(serde_json::from_str::<ExecutionError>(&json).is_err());
+    }
+
+    #[test]
+    fn nested_move_authentication_error_is_rejected_before_its_contents() {
+        let variant =
+            bcs::to_bytes(&move_authentication(ExecutionError::InsufficientGas)).unwrap()[0];
+        // The input ends right after the second variant tag, so decoding any further would fail
+        // with an end-of-input error instead.
+        let error = bcs::from_bytes::<ExecutionError>(&[variant, variant]).unwrap_err();
+        assert!(
+            error.to_string().contains("cannot wrap"),
+            "unexpected error: {error}"
+        );
+
+        // A rejected input doesn't affect decoding the next one.
+        let error = move_authentication(ExecutionError::InsufficientGas);
+        let bytes = bcs::to_bytes(&error).unwrap();
+        assert_eq!(bcs::from_bytes::<ExecutionError>(&bytes).unwrap(), error);
     }
 }
