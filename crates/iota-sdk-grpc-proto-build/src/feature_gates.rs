@@ -490,7 +490,8 @@ impl FeatureGates {
         for (name, cfg) in &self.messages {
             let message = pool.get_message_by_name(name).unwrap();
             let has_nested_types = message.child_messages().any(|m| !m.is_map_entry())
-                || message.child_enums().next().is_some();
+                || message.child_enums().next().is_some()
+                || message.oneofs().any(|o| !o.is_synthetic());
             if !has_nested_types {
                 continue;
             }
