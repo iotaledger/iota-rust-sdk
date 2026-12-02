@@ -507,9 +507,10 @@ mod tests {
         assert!(bcs::from_bytes::<StructTag>(&bytes).is_err());
     }
 
-    fn nested_vectors(levels: usize) -> TypeTag {
+    /// `vectors` nested vectors around a `u8`.
+    fn nested_vectors(vectors: usize) -> TypeTag {
         let mut type_tag = TypeTag::U8;
-        for _ in 1..levels {
+        for _ in 0..vectors {
             type_tag = TypeTag::Vector(Box::new(type_tag));
         }
         type_tag
@@ -517,32 +518,32 @@ mod tests {
 
     #[test]
     fn bcs_type_tag_depth_limit() {
-        let deepest = nested_vectors(MAX_BCS_TYPE_TAG_DEPTH);
+        let deepest = nested_vectors(MAX_BCS_TYPE_TAG_DEPTH - 1);
         let bytes = bcs::to_bytes(&deepest).unwrap();
         assert_eq!(bcs::from_bytes::<TypeTag>(&bytes).unwrap(), deepest);
 
-        let too_deep = bcs::to_bytes(&nested_vectors(MAX_BCS_TYPE_TAG_DEPTH + 1)).unwrap();
+        let too_deep = bcs::to_bytes(&nested_vectors(MAX_BCS_TYPE_TAG_DEPTH)).unwrap();
         let err = bcs::from_bytes::<TypeTag>(&too_deep).unwrap_err();
         assert!(err.to_string().contains("containers deep"), "{err}");
 
         // A standalone `StructTag` is one container, so its type parameters sit one level down.
-        let deepest = struct_tag(nested_vectors(MAX_BCS_TYPE_TAG_DEPTH - 1));
+        let deepest = struct_tag(nested_vectors(MAX_BCS_TYPE_TAG_DEPTH - 2));
         let bytes = bcs::to_bytes(&deepest).unwrap();
         assert_eq!(bcs::from_bytes::<StructTag>(&bytes).unwrap(), deepest);
 
-        let too_deep = struct_tag(nested_vectors(MAX_BCS_TYPE_TAG_DEPTH));
+        let too_deep = struct_tag(nested_vectors(MAX_BCS_TYPE_TAG_DEPTH - 1));
         let err = bcs::from_bytes::<StructTag>(&bcs::to_bytes(&too_deep).unwrap()).unwrap_err();
         assert!(err.to_string().contains("containers deep"), "{err}");
 
         // A struct inside a `TypeTag` is two containers: the enum and the struct.
         let deepest = TypeTag::Struct(Box::new(struct_tag(nested_vectors(
-            MAX_BCS_TYPE_TAG_DEPTH - 2,
+            MAX_BCS_TYPE_TAG_DEPTH - 3,
         ))));
         let bytes = bcs::to_bytes(&deepest).unwrap();
         assert_eq!(bcs::from_bytes::<TypeTag>(&bytes).unwrap(), deepest);
 
         let too_deep = TypeTag::Struct(Box::new(struct_tag(nested_vectors(
-            MAX_BCS_TYPE_TAG_DEPTH - 1,
+            MAX_BCS_TYPE_TAG_DEPTH - 2,
         ))));
         let err = bcs::from_bytes::<TypeTag>(&bcs::to_bytes(&too_deep).unwrap()).unwrap_err();
         assert!(err.to_string().contains("containers deep"), "{err}");
