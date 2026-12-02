@@ -2396,14 +2396,9 @@ pub mod public_key {
                 }
                 iota_types::SignatureScheme::Secp256r1
                 | iota_types::SignatureScheme::PasskeyAuthenticator => {
-                    const SEC1_COMPACT_TAG: u8 = 0x05;
-                    let bytes = key_bytes(scheme, &self.raw_bytes)?;
-                    // The curve check below also accepts the SEC1 compact encoding, which has
-                    // the length of the compressed form.
-                    if bytes[0] == SEC1_COMPACT_TAG {
-                        return Err(AccountPublicKeyError::CompactEncoding { scheme });
-                    }
-                    Secp256r1VerifyingKey::new(&Secp256r1PublicKey::new(bytes)).is_ok()
+                    let key =
+                        Secp256r1PublicKey::new(secp256r1_key_bytes(scheme, &self.raw_bytes)?);
+                    Secp256r1VerifyingKey::new(&key).is_ok()
                 }
                 iota_types::SignatureScheme::Multisig => {
                     decode_committee(&self.raw_bytes)?.validate()?;
@@ -2423,7 +2418,8 @@ pub mod public_key {
         /// Derives the address of the key, which is the address a transaction signed by the
         /// corresponding private key is sent from.
         ///
-        /// Returns an error if the scheme or the length of the key bytes is invalid, or, for
+        /// Returns an error if the scheme or the length of the key bytes is invalid, if a
+        /// secp256r1 or passkey key is in the SEC1 compact encoding (first byte `0x05`), or, for
         /// MultiSig, if the bytes are not a BCS-encoded committee. The committee itself is not
         /// validated, and the key bytes are not checked to be a point on the curve;
         /// [`Self::validate`], which needs the `crypto` feature, checks both.
@@ -2475,10 +2471,11 @@ pub mod public_key {
                 Secp256k1PublicKey::new(key_bytes(scheme, raw_bytes)?).into()
             }
             iota_types::SignatureScheme::Secp256r1 => {
-                Secp256r1PublicKey::new(key_bytes(scheme, raw_bytes)?).into()
+                Secp256r1PublicKey::new(secp256r1_key_bytes(scheme, raw_bytes)?).into()
             }
             iota_types::SignatureScheme::PasskeyAuthenticator => {
-                PasskeyPublicKey::new(Secp256r1PublicKey::new(key_bytes(scheme, raw_bytes)?)).into()
+                let key = Secp256r1PublicKey::new(secp256r1_key_bytes(scheme, raw_bytes)?);
+                PasskeyPublicKey::new(key).into()
             }
             other => {
                 return Err(AccountSignatureSchemeError::Unsupported(other.to_u8()).into());
@@ -2508,6 +2505,21 @@ pub mod public_key {
                 expected: N,
                 actual: raw_bytes.len(),
             })
+    }
+
+    /// The bytes of a secp256r1 or passkey key, which must be the compressed form of the key, not
+    /// the SEC1 compact encoding (first byte `0x05`).
+    #[cfg(any(feature = "crypto", all(feature = "hash", feature = "serde")))]
+    fn secp256r1_key_bytes(
+        scheme: iota_types::SignatureScheme,
+        raw_bytes: &[u8],
+    ) -> Result<[u8; 33], AccountPublicKeyError> {
+        const SEC1_COMPACT_TAG: u8 = 0x05;
+        let bytes: [u8; 33] = key_bytes(scheme, raw_bytes)?;
+        if bytes[0] == SEC1_COMPACT_TAG {
+            return Err(AccountPublicKeyError::CompactEncoding { scheme });
+        }
+        Ok(bytes)
     }
 
     /// Error returned when the scheme and the bytes of a [`PublicKey`] do not describe a key that
@@ -2769,6 +2781,24 @@ pub mod public_key {
             }
         }
 
+        #[cfg(all(feature = "hash", feature = "serde"))]
+        #[test]
+        fn derive_address_rejects_the_sec1_compact_encoding() {
+            for scheme in [
+                iota_types::SignatureScheme::Secp256r1,
+                iota_types::SignatureScheme::PasskeyAuthenticator,
+            ] {
+                let key = PublicKey::new_unchecked(scheme, SECP256R1_G_COMPACT.to_vec());
+                assert!(
+                    matches!(
+                        key.derive_address(),
+                        Err(AccountPublicKeyError::CompactEncoding { scheme: s }) if s == scheme
+                    ),
+                    "{scheme}"
+                );
+            }
+        }
+
         // Bytes of the length of a compressed key that are not a point on the curve: no Ed25519
         // point has y = 2, no secp256k1 point has x = 0 and no secp256r1 point has x = 1. `0x02`
         // is the tag of a compressed secp256k1 or secp256r1 key.
@@ -2863,7 +2893,7 @@ pub mod public_key {
 
         /// The secp256r1 generator point in the SEC1 compact encoding (first byte `0x05`), which
         /// decodes to the generator point.
-        #[cfg(feature = "crypto")]
+        #[cfg(any(feature = "crypto", all(feature = "hash", feature = "serde")))]
         const SECP256R1_G_COMPACT: [u8; 33] = [
             0x05, 0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5, 0x63,
             0xa4, 0x40, 0xf2, 0x77, 0x03, 0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0, 0xf4, 0xa1, 0x39,
