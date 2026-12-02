@@ -27,8 +27,7 @@ rustdoc-args = [
 [features]
 default = []
 bcs-schema = ["dep:iota-bcs-schema", "serde"]
-# Check that the bytes of an account public key are a point on the curve. The
-# account public key is an unstable API, so this turns `unstable` on.
+# Check that the bytes of an account public key are a point on the curve.
 crypto = []
 hash = ["iota-types/hash"]
 serde = ["dep:bcs", "dep:serde", "dep:thiserror", "iota-types/serde"]
