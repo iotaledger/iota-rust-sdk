@@ -5,8 +5,8 @@
 use prost_types::FieldMask;
 
 use super::{
-    FIELD_PATH_SEPARATOR, FIELD_PATH_WILDCARD, FIELD_SEPARATOR, FieldMaskTree, MessageField,
-    MessageFields, is_valid_path_component,
+    FIELD_PATH_SEPARATOR, FIELD_PATH_WILDCARD, FIELD_SEPARATOR, FieldMaskTree,
+    MAX_FIELD_PATH_COMPONENTS, MessageField, MessageFields, is_valid_path_component,
 };
 
 pub trait FieldMaskUtil: sealed::Sealed {
@@ -112,7 +112,12 @@ impl FieldMaskUtil for FieldMask {
             if path == FIELD_PATH_WILDCARD {
                 continue;
             }
-            if !is_valid_path(M::FIELDS, M::ONEOFS, path) {
+            if path
+                .split(FIELD_SEPARATOR)
+                .nth(MAX_FIELD_PATH_COMPONENTS)
+                .is_some()
+                || !is_valid_path(M::FIELDS, M::ONEOFS, path)
+            {
                 return Err(path);
             }
         }
@@ -325,6 +330,33 @@ mod tests {
         // Non-existent top-level field is rejected
         let mask = FieldMask::from_str("no_such_field");
         assert_eq!(mask.validate::<Outer>(), Err("no_such_field"));
+    }
+
+    #[test]
+    fn test_validate_path_length() {
+        struct Recursive;
+
+        static CHILD: MessageField = MessageField {
+            name: "child",
+            json_name: "child",
+            number: 1,
+            is_optional: true,
+            is_map: false,
+            message_fields: Some(&[&CHILD]),
+        };
+
+        impl crate::field::sealed::Sealed for Recursive {}
+        impl MessageFields for Recursive {
+            const FIELDS: &'static [&'static MessageField] = &[&CHILD];
+        }
+
+        let longest = vec!["child"; MAX_FIELD_PATH_COMPONENTS].join(".");
+        let mask = FieldMask::from_str(&longest);
+        assert_eq!(mask.validate::<Recursive>(), Ok(()));
+
+        let too_long = format!("{longest}.child");
+        let mask = FieldMask::from_str(&too_long);
+        assert_eq!(mask.validate::<Recursive>(), Err(too_long.as_str()));
     }
 
     #[test]
