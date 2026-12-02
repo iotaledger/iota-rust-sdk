@@ -287,6 +287,7 @@ pub enum TransactionKind {
     ConsensusCommitPrologueV1 = 3,
     EndOfEpoch = 5,
     RandomnessStateUpdate = 6,
+    #[cfg(feature = "unstable")]
     ClaimAccount = 8,
 }
 impl TransactionKind {
@@ -302,6 +303,7 @@ impl TransactionKind {
             Self::ConsensusCommitPrologueV1 => "CONSENSUS_COMMIT_PROLOGUE_V1",
             Self::EndOfEpoch => "END_OF_EPOCH",
             Self::RandomnessStateUpdate => "RANDOMNESS_STATE_UPDATE",
+            #[cfg(feature = "unstable")]
             Self::ClaimAccount => "CLAIM_ACCOUNT",
         }
     }
@@ -314,6 +316,7 @@ impl TransactionKind {
             "CONSENSUS_COMMIT_PROLOGUE_V1" => Some(Self::ConsensusCommitPrologueV1),
             "END_OF_EPOCH" => Some(Self::EndOfEpoch),
             "RANDOMNESS_STATE_UPDATE" => Some(Self::RandomnessStateUpdate),
+            #[cfg(feature = "unstable")]
             "CLAIM_ACCOUNT" => Some(Self::ClaimAccount),
             _ => None,
         }
