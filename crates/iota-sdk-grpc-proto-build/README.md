@@ -86,7 +86,7 @@ Both options accept a comma-separated list of accessor types:
 
 ## Feature-Gated Definitions
 
-A message, field, enum value or RPC method can be compiled only when a `cfg` predicate holds, written as inside `#[cfg(...)]`. Use it to put definitions the node only serves on devnet behind the `unstable` feature of `iota-sdk-grpc-types`:
+A message, field, enum variant or RPC method can be compiled only when a `cfg` predicate holds, written as inside `#[cfg(...)]`. Use it to put definitions the node only serves on devnet behind the `unstable` feature of `iota-sdk-grpc-types`:
 
 ```protobuf
 service StateService {
