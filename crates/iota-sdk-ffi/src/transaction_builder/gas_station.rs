@@ -19,14 +19,12 @@ pub struct GasStation(pub(crate) iota_sdk::transaction_builder::GasStation);
 impl GasStation {
     /// Create a gas station reachable at `url`.
     ///
-    /// `reservation_duration` is how long the station holds the gas it
-    /// reserves, defaulting to 60 seconds. `headers` are sent with every
-    /// request, typically to carry an authorization token. `http_options`
-    /// describes the HTTP client the requests go out on.
+    /// `reservation_duration` is how long the station holds the gas it reserves, defaulting to 60
+    /// seconds. `headers` are sent with every request, typically to carry an authorization token.
+    /// `http_options` describes the HTTP client the requests go out on.
     ///
-    /// Request paths are appended to the path of `url`, so a station served
-    /// under a path prefix is reached through that prefix. The query of `url`
-    /// is sent with every request.
+    /// Request paths are appended to the path of `url`, so a station served under a path prefix is
+    /// reached through that prefix. The query of `url` is sent with every request.
     #[uniffi::constructor(default(reservation_duration = None, headers = None, http_options = None))]
     pub fn new(
         url: String,
@@ -54,7 +52,8 @@ impl GasStation {
         Ok(Arc::new(Self(builder.build())))
     }
 
-    /// The URL this station is reached at.
+    /// The URL this station is reached at, including any username, password and query values it
+    /// was configured with.
     pub fn url(&self) -> String {
         self.0.url().to_string()
     }
