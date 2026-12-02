@@ -240,7 +240,7 @@ impl FieldMaskTree {
         }
     }
 
-    /// Determines which entries of an inner map field should be included.
+    /// Determines which entries of a map field should be included.
     ///
     /// Call this on the subtree rooted at the message that holds the map field (e.g. the subtree
     /// at `protocol_config`) and pass the name of the **map field** (e.g. `"feature_flags"` or
@@ -255,16 +255,16 @@ impl FieldMaskTree {
     ///   → include **only those entries**.
     pub fn map_field_filter(
         &self,
-        inner_field_name: &str,
+        map_field_name: &str,
     ) -> Option<Option<std::collections::HashSet<String>>> {
         match self.map_keys() {
-            // Wildcard at the wrapper level (e.g. bare "feature_flags") → empty
+            // Wildcard at the message level (e.g. bare "protocol_config") → empty
             None => None,
-            Some(_) => match self.subtree(inner_field_name) {
-                // Inner field not among the requested children → empty
+            Some(_) => match self.subtree(map_field_name) {
+                // Map field not among the requested children → empty
                 None => None,
-                Some(inner) => match inner.map_keys() {
-                    // Inner field requested without specific keys → all entries
+                Some(map) => match map.map_keys() {
+                    // Map field requested without specific keys → all entries
                     None => Some(None),
                     // Specific keys requested
                     Some(keys) => Some(Some(keys.map(String::from).collect())),
