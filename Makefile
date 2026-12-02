@@ -36,8 +36,8 @@ semver-checks: ## Check the published crates for breaking API changes
 test: fetch-compiled-packages ## Run unit tests
 	cargo nextest run --all-features --workspace \
 		--exclude iota-sdk-graphql-client --exclude integration-tests \
-		--exclude iota-sdk-grpc-client --exclude polling-indexer --exclude capture-move-type-fixtures
-	cargo nextest run --no-default-features -p iota-sdk-grpc-client
+		--exclude polling-indexer --exclude capture-move-type-fixtures
+	cargo nextest run --no-default-features -p iota-sdk-grpc-client https_without_tls_ring
 
 .PHONY: test-docs
 test-docs: ## Run doc tests
