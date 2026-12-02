@@ -76,6 +76,7 @@ iota-bcs-schema = { workspace = true, optional = true }
 
 [dev-dependencies]
 bcs.workspace = true
+ciborium = "0.2.2"
 eyre.workspace = true
 num-bigint = "0.5.1"
 paste.workspace = true

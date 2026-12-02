@@ -305,6 +305,55 @@ impl<'de> Visitor<'de> for StructTagSeed {
             type_params,
         })
     }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: serde::de::MapAccess<'de>,
+    {
+        #[derive(serde::Deserialize)]
+        #[serde(field_identifier, rename_all = "snake_case")]
+        enum Field {
+            Address,
+            Module,
+            Name,
+            TypeParams,
+            #[serde(other)]
+            Unknown,
+        }
+
+        let mut address = None;
+        let mut module = None;
+        let mut name = None;
+        let mut type_params = None;
+        while let Some(field) = map.next_key()? {
+            match field {
+                Field::Address if address.is_none() => address = Some(map.next_value()?),
+                Field::Module if module.is_none() => module = Some(map.next_value()?),
+                Field::Name if name.is_none() => name = Some(map.next_value()?),
+                Field::TypeParams if type_params.is_none() => {
+                    type_params = Some(map.next_value_seed(TypeTagVecSeed {
+                        depth: self.type_param_depth,
+                    })?)
+                }
+                Field::Address => return Err(serde::de::Error::duplicate_field("address")),
+                Field::Module => return Err(serde::de::Error::duplicate_field("module")),
+                Field::Name => return Err(serde::de::Error::duplicate_field("name")),
+                Field::TypeParams => {
+                    return Err(serde::de::Error::duplicate_field("type_params"));
+                }
+                Field::Unknown => {
+                    map.next_value::<serde::de::IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(StructTag {
+            address: address.ok_or_else(|| serde::de::Error::missing_field("address"))?,
+            module: module.ok_or_else(|| serde::de::Error::missing_field("module"))?,
+            name: name.ok_or_else(|| serde::de::Error::missing_field("name"))?,
+            type_params: type_params
+                .ok_or_else(|| serde::de::Error::missing_field("type_params"))?,
+        })
+    }
 }
 
 impl<'de> Visitor<'de> for TypeTagVecSeed {
@@ -483,6 +532,18 @@ mod tests {
         let too_deep = bcs::to_bytes(&nested_structs(MAX_BCS_TYPE_TAG_DEPTH / 2)).unwrap();
         let err = bcs::from_bytes::<TypeTag>(&too_deep).unwrap_err();
         assert!(err.to_string().contains("max nesting depth"), "{err}");
+    }
+
+    // Formats such as CBOR encode a struct as a map of its field names.
+    #[test]
+    fn struct_tag_from_map_encoding() {
+        let tag = StructTag::from_str("0x2::iota::IOTA").unwrap();
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&tag, &mut bytes).unwrap();
+        assert_eq!(
+            ciborium::from_reader::<StructTag, _>(&bytes[..]).unwrap(),
+            tag
+        );
     }
 
     fn struct_tag(type_param: TypeTag) -> StructTag {
