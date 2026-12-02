@@ -115,7 +115,10 @@ impl<'de> Deserialize<'de> for Identifier {
 #[cfg_attr(
     feature = "bcs-schema",
     derive(iota_bcs_schema::BcsSchema),
-    bcs_schema(name = "type-tag")
+    bcs_schema(
+        name = "type-tag",
+        note = "A type-tag that starts 256 or more containers below the outermost type-tag is rejected.\nEach vector level counts as one container and each struct type parameter level as two."
+    )
 )]
 enum SerializedTypeTagVariant {
     Bool = 0,

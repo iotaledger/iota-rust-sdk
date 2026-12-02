@@ -154,7 +154,13 @@ fn display_congested_objects(objects: &[ObjectId]) -> impl core::fmt::Display + 
 #[derive(Clone, Debug, Eq, Error, PartialEq, strum::AsRefStr)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 #[cfg_attr(feature = "proptest", derive(test_strategy::Arbitrary))]
-#[cfg_attr(feature = "bcs-schema", derive(iota_bcs_schema::BcsSchema))]
+#[cfg_attr(
+    feature = "bcs-schema",
+    derive(iota_bcs_schema::BcsSchema),
+    bcs_schema(
+        note = "The execution-error wrapped by MoveAuthentication is never itself a MoveAuthentication."
+    )
+)]
 #[non_exhaustive]
 pub enum ExecutionError {
     /// Insufficient Gas

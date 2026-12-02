@@ -226,6 +226,7 @@ execution-error = %d00                               ; InsufficientGas
                 / %d42 u64 u64                       ; MoveRawValueTooBig
                 / %d43 object-id                     ; AuthenticatorFunctionNotFound
                 / %d44 object-id                     ; AccountNotSharedObject
+; The execution-error wrapped by MoveAuthentication is never itself a MoveAuthentication.
 
 execution-status = %d00                                     ; Success
                  / %d01 execution-error (%d00 / %d01 u64)   ; Failure
@@ -511,6 +512,8 @@ type-tag = %d00              ; Bool
          / %d08              ; U16
          / %d09              ; U32
          / %d10              ; U256
+; A type-tag that starts 256 or more containers below the outermost type-tag is rejected.
+; Each vector level counts as one container and each struct type parameter level as two.
 
 u128    = 16OCTET
 
