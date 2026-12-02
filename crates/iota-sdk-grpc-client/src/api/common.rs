@@ -208,7 +208,9 @@ pub(crate) fn collect_page_size(
     collected: usize,
 ) -> Option<u32> {
     let page_size = page_size.filter(|&page_size| page_size > 0);
-    let remaining = limit.map(|limit| limit.saturating_sub(saturating_usize_to_u32(collected)));
+    let remaining = limit
+        .map(|limit| limit.saturating_sub(saturating_usize_to_u32(collected)))
+        .filter(|&remaining| remaining > 0);
     match (page_size, remaining) {
         (Some(page_size), Some(remaining)) => Some(page_size.min(remaining)),
         (page_size, remaining) => page_size.or(remaining),
@@ -660,7 +662,10 @@ macro_rules! define_list_query {
 
             /// Auto-paginate through all pages, collecting up to `limit` items.
             ///
-            /// If `limit` is `None`, collects all items across all pages.
+            /// If `limit` is `None`, collects all items across all pages. A limit of 0 returns an
+            /// empty list without calling the node, so the result has no response metadata:
+            /// `chain()`, `epoch()` and `checkpoint_height()` return `None`, and an invalid request
+            /// (such as a stale `page_token`) is not reported.
             pub async fn collect(
                 self,
                 limit: impl Into<Option<u32>>,
@@ -698,8 +703,13 @@ macro_rules! define_list_query {
                         result_metadata = Some(metadata);
                     }
 
+                    // A node may return more items than the page size asked for; the items past
+                    // the limit are dropped before they are converted, so they cannot fail it.
+                    let missing = limit.map_or(usize::MAX, |l| {
+                        (l as usize).saturating_sub(all_items.len())
+                    });
                     let map_item = $map_item;
-                    for item in body.$items_field {
+                    for item in body.$items_field.into_iter().take(missing) {
                         all_items.push(map_item(item)?);
                     }
 
@@ -712,11 +722,6 @@ macro_rules! define_list_query {
                         break;
                     }
                 }
-                // A node may return more items than the page size asked for.
-                if let Some(l) = limit {
-                    all_items.truncate(l as usize);
-                }
-
                 Ok($crate::api::MetadataEnvelope::new(
                     all_items,
                     result_metadata.unwrap_or_default(),
@@ -1048,5 +1053,7 @@ mod tests {
     fn collect_page_size_never_asks_for_zero_items() {
         assert_eq!(collect_page_size(Some(0), Some(5), 0), Some(5));
         assert_eq!(collect_page_size(Some(0), None, 0), None);
+        assert_ne!(collect_page_size(None, Some(5), 5), Some(0));
+        assert_ne!(collect_page_size(Some(10), Some(5), 7), Some(0));
     }
 }
