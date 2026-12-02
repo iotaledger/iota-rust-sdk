@@ -304,7 +304,7 @@ mod tests {
         let mask = FieldMask::from_str("map_wrapper.entries");
         assert_eq!(mask.validate::<Outer>(), Ok(()));
 
-        // Any key after the map field is valid
+        // A key that is a valid field name may follow the map field
         let mask = FieldMask::from_str("map_wrapper.entries.my_key");
         assert_eq!(mask.validate::<Outer>(), Ok(()));
 
