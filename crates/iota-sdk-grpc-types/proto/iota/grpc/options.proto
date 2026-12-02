@@ -30,7 +30,8 @@ extend google.protobuf.FieldOptions {
   // Overrides message-level message_accessors option.
   optional string field_accessors = 50001;
   // Compiles the field and its accessors only when this cfg predicate holds,
-  // e.g. `feature = "unstable"`. Not supported on oneof members.
+  // e.g. `feature = "unstable"`. Not supported on oneof members or in
+  // `field_mask_transparent` messages.
   optional string field_cfg = 50003;
 }
 

@@ -290,6 +290,7 @@ impl FeatureGates {
         let field_option = pool.get_extension_by_name("iota.grpc.field_cfg");
         let enum_value_option = pool.get_extension_by_name("iota.grpc.enum_variant_cfg");
         let method_option = pool.get_extension_by_name("iota.grpc.method_cfg");
+        let transparent_option = pool.get_extension_by_name("iota.grpc.field_mask_transparent");
 
         let mut gates = Self::default();
 
@@ -332,6 +333,19 @@ impl FeatureGates {
                 {
                     panic!(
                         "`{}` sets `field_cfg`, which isn't supported on oneof members",
+                        field.full_name()
+                    );
+                }
+                if transparent_option.as_ref().is_some_and(|transparent| {
+                    message
+                        .options()
+                        .get_extension(transparent)
+                        .as_bool()
+                        .unwrap_or(false)
+                }) {
+                    panic!(
+                        "`{}` sets `field_cfg`, which isn't supported in `field_mask_transparent` \
+                         messages; set `message_cfg` on the message instead",
                         field.full_name()
                     );
                 }
