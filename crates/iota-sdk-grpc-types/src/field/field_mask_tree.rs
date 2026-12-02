@@ -258,10 +258,10 @@ impl FieldMaskTree {
         map_field_name: &str,
     ) -> Option<Option<std::collections::HashSet<String>>> {
         match self.map_keys() {
-            // Wildcard at the message level (e.g. bare "protocol_config") → empty
+            // Message is a wildcard (e.g. bare "protocol_config") → omit
             None => None,
             Some(_) => match self.subtree(map_field_name) {
-                // Map field not among the requested children → empty
+                // Map field not requested → omit
                 None => None,
                 Some(map) => match map.map_keys() {
                     // Map field requested without specific keys → all entries
@@ -436,7 +436,7 @@ mod tests {
     fn test_map_field_filter() {
         // Simulates: message "protocol_config" contains map field "feature_flags"
 
-        // Case 1: bare message (wildcard) → None (empty map)
+        // Case 1: bare message (wildcard) → None (omit the map field)
         let mut tree = FieldMaskTree::default();
         tree.add_field_path("protocol_config");
         let subtree = tree.subtree("protocol_config").unwrap();
@@ -461,7 +461,7 @@ mod tests {
         keys.sort_unstable();
         assert_eq!(keys, vec!["flag_a", "flag_c"]);
 
-        // Case 4: map field name not in the tree → None (empty map)
+        // Case 4: map field name not in the tree → None (omit the map field)
         let mut tree = FieldMaskTree::default();
         tree.add_field_path("protocol_config.other_field");
         let subtree = tree.subtree("protocol_config").unwrap();

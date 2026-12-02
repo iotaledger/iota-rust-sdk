@@ -10,6 +10,9 @@ use crate::{Address, Identifier, TypeParseError, TypeTag};
 ///
 /// The BCS serialized form of this type is specified in
 /// [`bcs-schema.abnf`](https://github.com/iotaledger/iota-rust-sdk/blob/develop/crates/iota-sdk-types/bcs-schema.abnf).
+///
+/// Deserializing from a non-human-readable format applies the [`TypeTag`] nesting limit to the type
+/// parameters, counting this struct as one BCS container.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[cfg_attr(feature = "proptest", derive(test_strategy::Arbitrary))]
 #[cfg_attr(feature = "bcs-schema", derive(iota_bcs_schema::BcsSchema))]
