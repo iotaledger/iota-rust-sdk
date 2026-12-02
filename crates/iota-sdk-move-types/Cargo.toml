@@ -29,18 +29,21 @@ default = []
 bcs-schema = ["dep:iota-bcs-schema", "serde"]
 # Check that the bytes of an account public key are a point on the curve. The
 # account public key is an unstable API, so this turns `unstable` on.
-crypto = [
+crypto = []
+hash = ["iota-types/hash"]
+serde = ["dep:bcs", "dep:serde", "dep:thiserror", "iota-types/serde"]
+# Unstable APIs that may change or be removed in any release.
+unstable = [
+  "dep:thiserror",
+  "iota-types/unstable",
+  # Move these crypto deps to the crypto feature when stabilizing
+  "crypto",
   "dep:iota-crypto",
   "iota-crypto/ed25519",
   "iota-crypto/secp256k1",
   "iota-crypto/secp256r1",
   "serde",
-  "unstable",
 ]
-hash = ["iota-types/hash"]
-serde = ["dep:bcs", "dep:serde", "dep:thiserror", "iota-types/serde"]
-# Unstable APIs that may change or be removed in any release.
-unstable = ["dep:thiserror", "iota-types/unstable"]
 
 [dependencies]
 # external dependencies
