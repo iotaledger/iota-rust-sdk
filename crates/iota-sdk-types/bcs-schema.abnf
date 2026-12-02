@@ -512,8 +512,8 @@ type-tag = %d00              ; Bool
          / %d08              ; U16
          / %d09              ; U32
          / %d10              ; U256
-; A type-tag that starts 256 or more containers below the outermost type-tag is rejected.
-; Each vector level counts as one container and each struct type parameter level as two.
+; A type-tag nested inside 256 or more type-tag and struct-tag values is rejected.
+; The type-tag of the Coin variant of compressed-struct-tag counts as nested inside one struct-tag.
 
 u128    = 16OCTET
 
