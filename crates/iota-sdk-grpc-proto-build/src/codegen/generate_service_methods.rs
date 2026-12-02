@@ -16,9 +16,35 @@ use heck::ToSnakeCase;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
+use crate::feature_gates::{Cfg, FeatureGates};
+
+/// A method path and the `cfg` it is gated behind.
+struct MethodPath {
+    path: String,
+    cfg: Cfg,
+}
+
+/// A public array constant of method paths. The paths go into a private slice first, so that the
+/// compiler, not this generator, counts the paths whose `cfg` holds for the array's length.
+fn path_array(ident: &proc_macro2::Ident, doc: &str, paths: &[MethodPath]) -> TokenStream {
+    let slice_ident = format_ident!("{ident}_SLICE");
+    let elements = paths
+        .iter()
+        .map(|MethodPath { path, cfg }| quote! { #cfg #path });
+    quote! {
+        const #slice_ident: &[&str] = &[ #( #elements ),* ];
+        #[doc = #doc]
+        pub const #ident: [&str; #slice_ident.len()] = *#slice_ident.first_chunk().unwrap();
+    }
+}
+
 /// Generate a Rust source file containing constants for all gRPC method paths discovered in the
 /// descriptor pool.
-pub fn generate_service_method_paths(pool: &prost_reflect::DescriptorPool, out_dir: &Path) {
+pub fn generate_service_method_paths(
+    pool: &prost_reflect::DescriptorPool,
+    feature_gates: &FeatureGates,
+    out_dir: &Path,
+) {
     let mut service_consts = Vec::new();
     let mut all_paths = Vec::new();
 
@@ -33,11 +59,13 @@ pub fn generate_service_method_paths(pool: &prost_reflect::DescriptorPool, out_d
             continue;
         }
 
-        let mut method_paths = Vec::new();
-        for method in service.methods() {
-            let path = format!("/{}/{}", service_full_name, method.name());
-            method_paths.push(path);
-        }
+        let method_paths: Vec<_> = service
+            .methods()
+            .map(|method| MethodPath {
+                path: format!("/{}/{}", service_full_name, method.name()),
+                cfg: feature_gates.method(service_full_name, method.name()),
+            })
+            .collect();
 
         if method_paths.is_empty() {
             continue;
@@ -47,43 +75,21 @@ pub fn generate_service_method_paths(pool: &prost_reflect::DescriptorPool, out_d
         let const_name = service_const_name(service.name());
         let const_ident = format_ident!("{const_name}");
 
-        let path_literals: Vec<TokenStream> = method_paths
-            .iter()
-            .map(|p| {
-                let s = p.as_str();
-                quote! { #s }
-            })
-            .collect();
-
-        let count = method_paths.len();
         let doc = format!(" Known gRPC method paths for `{}`.", service.name());
-
-        service_consts.push(quote! {
-            #[doc = #doc]
-            pub const #const_ident: [&str; #count] = [
-                #( #path_literals ),*
-            ];
-        });
+        service_consts.push(path_array(&const_ident, &doc, &method_paths));
 
         all_paths.extend(method_paths);
     }
 
-    let total = all_paths.len();
-    let all_literals: Vec<TokenStream> = all_paths
-        .iter()
-        .map(|p| {
-            let s = p.as_str();
-            quote! { #s }
-        })
-        .collect();
+    let all_method_paths = path_array(
+        &format_ident!("ALL_METHOD_PATHS"),
+        " All known gRPC method paths across all services.",
+        &all_paths,
+    );
 
     let tokens = quote! {
         #( #service_consts )*
-
-        /// All known gRPC method paths across all services.
-        pub const ALL_METHOD_PATHS: [&str; #total] = [
-            #( #all_literals ),*
-        ];
+        #all_method_paths
     };
 
     let code = prettyplease::unparse(&syn::parse2(tokens).unwrap());
