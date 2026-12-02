@@ -46,6 +46,7 @@ impl FieldMaskTree {
         }
     }
 
+    /// Adds `path`. An invalid path, including one with more than 64 components, is ignored.
     pub fn add_field_path(&mut self, path: &str) -> &mut Self {
         self.add_field_path_with_exceptions(path, &[])
     }
@@ -67,6 +68,8 @@ impl FieldMaskTree {
     /// selects, these names belong only to the server-rendered fields, so no ordinary field is
     /// caught. (The same-named request-side field `InputArgument.json` is never a read-mask
     /// target.)
+    ///
+    /// An invalid path, including one with more than 64 components, is ignored.
     pub fn add_field_path_with_exceptions(&mut self, path: &str, exceptions: &[&str]) -> &mut Self {
         if !is_valid_path(path) {
             return self;
@@ -371,6 +374,10 @@ mod tests {
 
         // path that matches several existing sub-paths
         tree.add_field_path("bar");
+        assert_eq!(tree.to_string(), "bar,foo");
+
+        // path with too many components
+        tree.add_field_path(&format!("baz{}", ".a".repeat(100_000)));
         assert_eq!(tree.to_string(), "bar,foo");
     }
 
