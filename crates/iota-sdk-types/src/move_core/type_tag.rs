@@ -11,8 +11,9 @@ use crate::{StructTag, TypeParseError};
 /// The BCS serialized form of this type is specified in
 /// [`bcs-schema.abnf`](https://github.com/iotaledger/iota-rust-sdk/blob/develop/crates/iota-sdk-types/bcs-schema.abnf).
 ///
-/// Deserializing from BCS rejects a type tag nested deeper than 256 BCS containers, where each
-/// `vector` level counts as one container and each struct type parameter level as two.
+/// Deserializing from a non-human-readable format such as BCS rejects a type tag nested 256 or
+/// more BCS containers deep, where each `vector` level counts as one container and each struct
+/// type parameter level as two: 255 nested `vector`s around a primitive are accepted, 256 are not.
 /// Serializing does not check this, so a deeper type tag serializes to bytes that do not
 /// deserialize again.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

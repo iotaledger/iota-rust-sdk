@@ -11,12 +11,15 @@ use serde_with::{DeserializeAs, SerializeAs};
 use super::*;
 use crate::Address;
 
-/// Maximum BCS container depth at which a nested [`TypeTag`] may start when deserialized from
-/// BCS. It is counted the way BCS counts it: a `vector<...>` level adds one container (the
-/// `TypeTag` enum) and a struct type parameter adds two (the `TypeTag` enum and the `StructTag`
-/// struct). The innermost `TypeTag` adds its own containers on top, so a struct with no type
-/// parameters ends two containers deeper. This leaves headroom below BCS's own limit for the types
-/// that wrap a `TypeTag`, so anything that deserializes can be serialized again inside them.
+/// BCS container depth at which a nested [`TypeTag`] is rejected when deserialized from a
+/// non-human-readable format such as BCS. Depth is counted from the outermost type tag, the way BCS
+/// counts containers: a `vector<...>` level adds one (the `TypeTag` enum) and a struct type
+/// parameter adds two (the `TypeTag` enum and the `StructTag` struct). So 255 nested `vector`s
+/// around a primitive are accepted and 256 are not, and 127 nested struct type parameters are
+/// accepted and 128 are not. The innermost `TypeTag` adds its own containers on top, so a struct
+/// with no type parameters ends two containers deeper. This leaves headroom below BCS's own limit
+/// for the types that wrap a `TypeTag`, so anything that deserializes can be serialized again
+/// inside them.
 ///
 /// Only deserialization checks this limit: a deeper `TypeTag` still serializes, but the bytes do
 /// not deserialize again.
