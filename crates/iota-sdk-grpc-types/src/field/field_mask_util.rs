@@ -67,7 +67,7 @@ impl FieldMaskUtil for FieldMask {
             loop {
                 let (field_name, remainder) = path
                     .split_once(FIELD_SEPARATOR)
-                    .map(|(field, remainder)| (field, (!remainder.is_empty()).then_some(remainder)))
+                    .map(|(field, remainder)| (field, Some(remainder)))
                     .unwrap_or((path, None));
 
                 if let Some(field) = fields.iter().find(|field| field.name == field_name) {
@@ -256,6 +256,12 @@ mod tests {
         assert_eq!(mask.validate::<Foo>(), Err("baz.a"));
         let mask = FieldMask::from_str("foobar");
         assert_eq!(mask.validate::<Foo>(), Err("foobar"));
+
+        // Every component must be non-empty
+        for path in ["bar.", "bar.a.", "baz.", ".bar", "bar..a"] {
+            let mask = FieldMask::from_str(path);
+            assert_eq!(mask.validate::<Foo>(), Err(path));
+        }
     }
 
     #[test]
