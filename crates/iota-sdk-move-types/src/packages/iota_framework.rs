@@ -2305,7 +2305,8 @@ pub mod public_key {
         /// the Move `public_key::create` function does.
         ///
         /// Returns an error if `scheme` is not a scheme that accounts can use, if `raw_bytes` is
-        /// not the length of a compressed key of `scheme` or not a point on its curve, or, for
+        /// not the length of a compressed key of `scheme` or not a point on its curve, if a
+        /// secp256r1 or passkey key is in the SEC1 compact encoding (first byte `0x05`), or, for
         /// MultiSig, if `raw_bytes` is not a BCS-encoded committee that passes
         /// [`MultisigCommittee::validate`].
         ///
@@ -2368,7 +2369,8 @@ pub mod public_key {
         /// Checks the key as the Move `public_key::create` function does.
         ///
         /// Returns an error if the scheme is not one that accounts can use, if the key bytes are
-        /// not the length of a compressed key of the scheme or not a point on its curve, or, for
+        /// not the length of a compressed key of the scheme or not a point on its curve, if a
+        /// secp256r1 or passkey key is in the SEC1 compact encoding (first byte `0x05`), or, for
         /// MultiSig, if the bytes are not a BCS-encoded committee that passes
         /// [`MultisigCommittee::validate`]. As in Move, the keys of the committee members are not
         /// checked against their curves.
@@ -2394,8 +2396,14 @@ pub mod public_key {
                 }
                 iota_types::SignatureScheme::Secp256r1
                 | iota_types::SignatureScheme::PasskeyAuthenticator => {
-                    let key = Secp256r1PublicKey::new(key_bytes(scheme, &self.raw_bytes)?);
-                    Secp256r1VerifyingKey::new(&key).is_ok()
+                    const SEC1_COMPACT_TAG: u8 = 0x05;
+                    let bytes = key_bytes(scheme, &self.raw_bytes)?;
+                    // The curve check below also accepts the SEC1 compact encoding, which has
+                    // the length of the compressed form.
+                    if bytes[0] == SEC1_COMPACT_TAG {
+                        return Err(AccountPublicKeyError::CompactEncoding { scheme });
+                    }
+                    Secp256r1VerifyingKey::new(&Secp256r1PublicKey::new(bytes)).is_ok()
                 }
                 iota_types::SignatureScheme::Multisig => {
                     decode_committee(&self.raw_bytes)?.validate()?;
@@ -2521,6 +2529,10 @@ pub mod public_key {
         /// The key bytes are not a point on the curve of the scheme.
         #[error("{scheme} public key is not a point on the curve")]
         InvalidCurvePoint { scheme: iota_types::SignatureScheme },
+        /// The secp256r1 or passkey key bytes are in the SEC1 compact encoding (first byte
+        /// `0x05`) instead of the compressed form.
+        #[error("{scheme} public key is in the SEC1 compact encoding")]
+        CompactEncoding { scheme: iota_types::SignatureScheme },
         /// The MultiSig key bytes are not a BCS-encoded committee.
         #[error("invalid MultiSig committee encoding: {0}")]
         MultisigCommitteeEncoding(iota_types::BcsError),
@@ -2849,6 +2861,49 @@ pub mod public_key {
             }
         }
 
+        /// The secp256r1 generator point in the SEC1 compact encoding (first byte `0x05`), which
+        /// decodes to the generator point.
+        #[cfg(feature = "crypto")]
+        const SECP256R1_G_COMPACT: [u8; 33] = [
+            0x05, 0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5, 0x63,
+            0xa4, 0x40, 0xf2, 0x77, 0x03, 0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0, 0xf4, 0xa1, 0x39,
+            0x45, 0xd8, 0x98, 0xc2, 0x96,
+        ];
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn new_and_validate_reject_the_sec1_compact_encoding() {
+            use iota_crypto::secp256r1::Secp256r1VerifyingKey;
+
+            // The curve check alone accepts this form.
+            assert!(
+                Secp256r1VerifyingKey::new(&iota_types::Secp256r1PublicKey::new(
+                    SECP256R1_G_COMPACT
+                ))
+                .is_ok()
+            );
+            for scheme in [
+                iota_types::SignatureScheme::Secp256r1,
+                iota_types::SignatureScheme::PasskeyAuthenticator,
+            ] {
+                let key = PublicKey::new_unchecked(scheme, SECP256R1_G_COMPACT.to_vec());
+                assert!(
+                    matches!(
+                        key.validate(),
+                        Err(AccountPublicKeyError::CompactEncoding { scheme: s }) if s == scheme
+                    ),
+                    "{scheme}"
+                );
+                assert!(
+                    matches!(
+                        PublicKey::new(scheme, SECP256R1_G_COMPACT.to_vec()),
+                        Err(AccountPublicKeyError::CompactEncoding { scheme: s }) if s == scheme
+                    ),
+                    "{scheme}"
+                );
+            }
+        }
+
         #[cfg(feature = "crypto")]
         #[test]
         fn validate_rejects_what_new_rejects() {
@@ -2910,8 +2965,9 @@ pub mod public_key {
                 vec![
                     MultisigMember::new(Secp256k1PublicKey::new(SECP256K1_OFF_CURVE), 1),
                     MultisigMember::new(Secp256r1PublicKey::new(SECP256R1_OFF_CURVE), 1),
+                    MultisigMember::new(Secp256r1PublicKey::new(SECP256R1_G_COMPACT), 1),
                 ],
-                2,
+                3,
             );
             let key = PublicKey::new_multisig(&committee).unwrap();
             assert!(key.validate().is_ok());
