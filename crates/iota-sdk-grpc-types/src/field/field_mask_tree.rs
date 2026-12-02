@@ -242,18 +242,17 @@ impl FieldMaskTree {
 
     /// Determines which entries of an inner map field should be included.
     ///
-    /// Call this on the subtree rooted at a **map-wrapper message field** (e.g. the subtree at
-    /// `feature_flags` or `attributes` inside `ProtocolConfig`) and pass the name of the **inner
-    /// map field** (e.g. `"flags"` or `"attributes"`).  The return value tells the caller what to
-    /// put in the resulting map:
+    /// Call this on the subtree rooted at the message that holds the map field (e.g. the subtree
+    /// at `protocol_config`) and pass the name of the **map field** (e.g. `"feature_flags"` or
+    /// `"attributes"`).  The return value tells the caller what to put in the resulting map:
     ///
-    /// - `None` — the wrapper itself was a wildcard *or* the inner field was not explicitly
-    ///   requested → **omit the wrapper field entirely** (leave it as `None` in the response so
-    ///   clients can distinguish "not requested" from "empty").
-    /// - `Some(None)` — the inner field was requested without specific keys (e.g.
-    ///   `feature_flags.flags`) → include **all entries**.
-    /// - `Some(Some(keys))` — only these specific keys were requested (e.g.
-    ///   `feature_flags.flags.flag_a`) → include **only those entries**.
+    /// - `None` — the message itself was a wildcard *or* the map field was not explicitly requested
+    ///   → **omit the map field entirely** (leave it as `None` in the response so clients can
+    ///   distinguish "not requested" from "empty").
+    /// - `Some(None)` — the map field was requested without specific keys (e.g. `feature_flags`) →
+    ///   include **all entries**.
+    /// - `Some(Some(keys))` — only these specific keys were requested (e.g. `feature_flags.flag_a`)
+    ///   → include **only those entries**.
     pub fn map_field_filter(
         &self,
         inner_field_name: &str,
@@ -435,35 +434,38 @@ mod tests {
 
     #[test]
     fn test_map_field_filter() {
-        // Simulates: wrapper "feature_flags" contains inner map field "flags"
+        // Simulates: message "protocol_config" contains map field "feature_flags"
 
-        // Case 1: bare wrapper (wildcard) → None (empty map)
+        // Case 1: bare message (wildcard) → None (empty map)
         let mut tree = FieldMaskTree::default();
-        tree.add_field_path("feature_flags");
-        let subtree = tree.subtree("feature_flags").unwrap();
-        assert!(subtree.map_field_filter("flags").is_none());
+        tree.add_field_path("protocol_config");
+        let subtree = tree.subtree("protocol_config").unwrap();
+        assert!(subtree.map_field_filter("feature_flags").is_none());
 
-        // Case 2: inner map field requested without keys → Some(None) (all entries)
+        // Case 2: map field requested without keys → Some(None) (all entries)
         let mut tree = FieldMaskTree::default();
-        tree.add_field_path("feature_flags.flags");
-        let subtree = tree.subtree("feature_flags").unwrap();
-        assert!(matches!(subtree.map_field_filter("flags"), Some(None)));
+        tree.add_field_path("protocol_config.feature_flags");
+        let subtree = tree.subtree("protocol_config").unwrap();
+        assert!(matches!(
+            subtree.map_field_filter("feature_flags"),
+            Some(None)
+        ));
 
         // Case 3: specific keys → Some(Some(keys))
         let mut tree = FieldMaskTree::default();
-        tree.add_field_path("feature_flags.flags.flag_a");
-        tree.add_field_path("feature_flags.flags.flag_c");
-        let subtree = tree.subtree("feature_flags").unwrap();
-        let filter = subtree.map_field_filter("flags");
+        tree.add_field_path("protocol_config.feature_flags.flag_a");
+        tree.add_field_path("protocol_config.feature_flags.flag_c");
+        let subtree = tree.subtree("protocol_config").unwrap();
+        let filter = subtree.map_field_filter("feature_flags");
         let mut keys: Vec<String> = filter.unwrap().unwrap().into_iter().collect();
         keys.sort_unstable();
         assert_eq!(keys, vec!["flag_a", "flag_c"]);
 
-        // Case 4: inner field name not in the tree → None (empty map)
+        // Case 4: map field name not in the tree → None (empty map)
         let mut tree = FieldMaskTree::default();
-        tree.add_field_path("feature_flags.other_field");
-        let subtree = tree.subtree("feature_flags").unwrap();
-        assert!(subtree.map_field_filter("flags").is_none());
+        tree.add_field_path("protocol_config.other_field");
+        let subtree = tree.subtree("protocol_config").unwrap();
+        assert!(subtree.map_field_filter("feature_flags").is_none());
     }
 
     const EXC: &[&str] = &["json", "display"];
