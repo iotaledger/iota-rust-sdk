@@ -6,7 +6,7 @@ use prost_types::FieldMask;
 
 use super::{
     FIELD_PATH_SEPARATOR, FIELD_PATH_WILDCARD, FIELD_SEPARATOR, FieldMaskTree, MessageField,
-    MessageFields,
+    MessageFields, is_valid_path_component,
 };
 
 pub trait FieldMaskUtil: sealed::Sealed {
@@ -75,7 +75,7 @@ impl FieldMaskUtil for FieldMask {
                         (None, None) | (Some(_), None) => return true,
                         // If the matched field is a map, exactly one key name may follow it
                         (None, Some(key)) if field.is_map => {
-                            return !key.contains(FIELD_SEPARATOR);
+                            return is_valid_path_component(key);
                         }
                         (None, Some(_)) => return false,
                         (Some(sub_message_fields), Some(remainder)) => {
@@ -307,6 +307,12 @@ mod tests {
             mask.validate::<Outer>(),
             Err("map_wrapper.entries.my_key.extra")
         );
+
+        // The map key must be a valid field name
+        for path in ["map_wrapper.entries.*", "map_wrapper.entries.1x"] {
+            let mask = FieldMask::from_str(path);
+            assert_eq!(mask.validate::<Outer>(), Err(path));
+        }
 
         let deep = format!("map_wrapper.entries{}", ".a".repeat(100_000));
         let mask = FieldMask::from_str(&deep);
