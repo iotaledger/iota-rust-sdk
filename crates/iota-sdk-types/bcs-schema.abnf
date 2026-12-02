@@ -226,7 +226,7 @@ execution-error = %d00                               ; InsufficientGas
                 / %d42 u64 u64                       ; MoveRawValueTooBig
                 / %d43 object-id                     ; AuthenticatorFunctionNotFound
                 / %d44 object-id                     ; AccountNotSharedObject
-; The execution-error wrapped by MoveAuthentication is never itself a MoveAuthentication.
+; A MoveAuthentication never wraps another MoveAuthentication execution-error.
 
 execution-status = %d00                                     ; Success
                  / %d01 execution-error (%d00 / %d01 u64)   ; Failure
