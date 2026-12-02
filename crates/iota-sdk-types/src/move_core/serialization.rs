@@ -39,7 +39,7 @@ impl<'de> DeserializeSeed<'de> for TypeTagSeed {
     {
         if self.depth >= MAX_BCS_TYPE_TAG_DEPTH {
             return Err(serde::de::Error::custom(format!(
-                "type tag exceeds max nesting depth of {MAX_BCS_TYPE_TAG_DEPTH}"
+                "type tag is nested {MAX_BCS_TYPE_TAG_DEPTH} or more containers deep"
             )));
         }
         let variants = &[
@@ -523,7 +523,7 @@ mod tests {
 
         let too_deep = bcs::to_bytes(&nested_vectors(MAX_BCS_TYPE_TAG_DEPTH + 1)).unwrap();
         let err = bcs::from_bytes::<TypeTag>(&too_deep).unwrap_err();
-        assert!(err.to_string().contains("max nesting depth"), "{err}");
+        assert!(err.to_string().contains("containers deep"), "{err}");
 
         // A standalone `StructTag` is one container, so its type parameters sit one level down.
         let deepest = struct_tag(nested_vectors(MAX_BCS_TYPE_TAG_DEPTH - 1));
@@ -532,7 +532,7 @@ mod tests {
 
         let too_deep = struct_tag(nested_vectors(MAX_BCS_TYPE_TAG_DEPTH));
         let err = bcs::from_bytes::<StructTag>(&bcs::to_bytes(&too_deep).unwrap()).unwrap_err();
-        assert!(err.to_string().contains("max nesting depth"), "{err}");
+        assert!(err.to_string().contains("containers deep"), "{err}");
 
         // A struct inside a `TypeTag` is two containers: the enum and the struct.
         let deepest = TypeTag::Struct(Box::new(struct_tag(nested_vectors(
@@ -545,7 +545,7 @@ mod tests {
             MAX_BCS_TYPE_TAG_DEPTH - 1,
         ))));
         let err = bcs::from_bytes::<TypeTag>(&bcs::to_bytes(&too_deep).unwrap()).unwrap_err();
-        assert!(err.to_string().contains("max nesting depth"), "{err}");
+        assert!(err.to_string().contains("containers deep"), "{err}");
 
         // So nested structs reach the limit after half as many levels as nested vectors.
         let deepest = nested_structs(MAX_BCS_TYPE_TAG_DEPTH / 2 - 1);
@@ -554,7 +554,7 @@ mod tests {
 
         let too_deep = bcs::to_bytes(&nested_structs(MAX_BCS_TYPE_TAG_DEPTH / 2)).unwrap();
         let err = bcs::from_bytes::<TypeTag>(&too_deep).unwrap_err();
-        assert!(err.to_string().contains("max nesting depth"), "{err}");
+        assert!(err.to_string().contains("containers deep"), "{err}");
     }
 
     // Formats such as CBOR encode a struct as a map of its field names.
