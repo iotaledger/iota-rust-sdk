@@ -90,12 +90,12 @@ A message, field, enum variant or RPC method can be compiled only when a `cfg` p
 
 ```protobuf
 service StateService {
-  rpc ListAccountsByKey(ListAccountsByKeyRequest) returns (ListAccountsByKeyResponse) {
+  rpc ListSmartAccountsByKey(ListSmartAccountsByKeyRequest) returns (ListSmartAccountsByKeyResponse) {
     option (iota.grpc.method_cfg) = 'feature = "unstable"';
   }
 }
 
-message ListAccountsByKeyRequest {
+message ListSmartAccountsByKeyRequest {
   option (iota.grpc.message_cfg) = 'feature = "unstable"';
 }
 
