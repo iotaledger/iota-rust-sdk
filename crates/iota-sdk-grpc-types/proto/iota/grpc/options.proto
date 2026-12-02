@@ -37,7 +37,7 @@ extend google.protobuf.FieldOptions {
 extend google.protobuf.EnumValueOptions {
   // Compiles the enum variant only when this cfg predicate holds, e.g.
   // `feature = "unstable"`.
-  optional string enum_value_cfg = 50003;
+  optional string enum_variant_cfg = 50003;
 }
 
 extend google.protobuf.MethodOptions {

@@ -4,7 +4,7 @@
 //! Gating of proto definitions behind a `cfg` predicate.
 //!
 //! A message, field, enum value or RPC method sets the predicate in the `iota.grpc.message_cfg`,
-//! `field_cfg`, `enum_value_cfg` or `method_cfg` option, written as inside `#[cfg(...)]`, e.g.
+//! `field_cfg`, `enum_variant_cfg` or `method_cfg` option, written as inside `#[cfg(...)]`, e.g.
 //! `feature = "unstable"`. Everything generated for it is then compiled only when the predicate
 //! holds. A definition nested in a gated message is also gated by that message's predicate.
 
@@ -220,7 +220,7 @@ pub struct FeatureGates {
     effective_messages: BTreeMap<String, Cfg>,
     /// Fields with a `field_cfg`, by `<message full name>.<field name>`.
     fields: BTreeMap<String, Cfg>,
-    /// Enum values with an `enum_value_cfg`.
+    /// Enum values with an `enum_variant_cfg`.
     enum_values: Vec<GatedEnumValue>,
     /// Methods with a `method_cfg`.
     methods: Vec<GatedMethod>,
@@ -288,7 +288,7 @@ impl FeatureGates {
     pub fn build(pool: &DescriptorPool) -> Self {
         let message_option = pool.get_extension_by_name("iota.grpc.message_cfg");
         let field_option = pool.get_extension_by_name("iota.grpc.field_cfg");
-        let enum_value_option = pool.get_extension_by_name("iota.grpc.enum_value_cfg");
+        let enum_value_option = pool.get_extension_by_name("iota.grpc.enum_variant_cfg");
         let method_option = pool.get_extension_by_name("iota.grpc.method_cfg");
 
         let mut gates = Self::default();

@@ -104,7 +104,7 @@ message Object {
 }
 
 enum TransactionKind {
-  CLAIM_ACCOUNT = 8 [(iota.grpc.enum_value_cfg) = 'feature = "unstable"'];
+  CLAIM_ACCOUNT = 8 [(iota.grpc.enum_variant_cfg) = 'feature = "unstable"'];
 }
 ```
 
