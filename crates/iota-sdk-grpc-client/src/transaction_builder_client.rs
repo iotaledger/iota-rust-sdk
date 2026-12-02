@@ -110,9 +110,6 @@ impl TransactionBuilderLedgerClient for GrpcClient {
         cursor: Option<Vec<u8>>,
         limit: Option<usize>,
     ) -> Result<ObjectsPage, Self::Error> {
-        if limit == Some(0) {
-            return Err(GrpcError::ZeroLimit("limit"));
-        }
         let mut query = self.owned_objects(owner);
         if let Some(struct_tag) = struct_tag {
             query = query.object_type(struct_tag);

@@ -13,6 +13,7 @@ pub struct ListDynamicFieldsRequest {
     pub parent: ::core::option::Option<super::types::ObjectId>,
     /// The maximum number of dynamic fields to return. The service may return fewer than this value.
     /// If unspecified, at most `50` entries will be returned.
+    /// A value of `0` is invalid.
     /// The maximum value is `1000`; values above `1000` will be coerced to `1000`.
     #[prost(uint32, optional, tag = "2")]
     pub page_size: ::core::option::Option<u32>,
@@ -54,6 +55,7 @@ pub struct ListOwnedObjectsRequest {
     pub owner: ::core::option::Option<super::types::Address>,
     /// The maximum number of entries return. The service may return fewer than this value.
     /// If unspecified, at most `50` entries will be returned.
+    /// A value of `0` is invalid.
     /// The maximum value is `1000`; values above `1000` will be coerced to `1000`.
     #[prost(uint32, optional, tag = "2")]
     pub page_size: ::core::option::Option<u32>,

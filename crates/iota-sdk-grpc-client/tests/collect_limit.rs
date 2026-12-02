@@ -1,8 +1,9 @@
 // Copyright (c) 2026 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-//! Page sizes and limits on list calls against local services that ignore the page size: every
-//! call returns a full page and a next page token, and records the page size it was asked for.
+//! Page sizes and limits on list calls against local services that send more items than the page
+//! size asks for: every call returns a full page and a next page token, and records the page size
+//! it was asked for.
 
 use std::sync::{Arc, Mutex};
 
@@ -21,12 +22,11 @@ use iota_grpc_types::v1::{
     versioned::VersionedObject,
 };
 use iota_sdk_grpc_client::{GrpcClient, GrpcError};
-use iota_transaction_builder::TransactionBuilderLedgerClient;
 use iota_types::{
     Address, MoveStruct, ObjectData, ObjectId, Owner, StructTag, TransactionDigest, Version,
 };
 use tonic::{
-    Request, Response, Status,
+    Code, Request, Response, Status,
     codegen::async_trait,
     server::NamedService,
     transport::{Server, server::TcpIncoming},
@@ -55,6 +55,7 @@ fn next_page_token(page: u64) -> Option<prost::bytes::Bytes> {
     Some(page.to_be_bytes().to_vec().into())
 }
 
+/// Rejects a page size of 0, as the node does.
 #[derive(Clone, Default)]
 struct FullPackagePages(PageSizes);
 
@@ -64,7 +65,11 @@ impl MovePackageService for FullPackagePages {
         &self,
         request: Request<ListPackageVersionsRequest>,
     ) -> Result<Response<ListPackageVersionsResponse>, Status> {
-        let page = self.0.record(request.into_inner().page_size);
+        let page_size = request.into_inner().page_size;
+        let page = self.0.record(page_size);
+        if page_size == Some(0) {
+            return Err(Status::invalid_argument("page_size must be greater than 0"));
+        }
         let mut response = ListPackageVersionsResponse::default();
         response.versions = (0..PAGE_LEN)
             .map(|i| {
@@ -82,6 +87,7 @@ impl MovePackageService for FullPackagePages {
 const COINS_PER_PAGE: usize = 3;
 
 /// Sends pages of [`COINS_PER_PAGE`] gas coins followed by empty objects, which fail to convert.
+/// Accepts a page size of 0, as nodes released before it was rejected do.
 #[derive(Clone, Default)]
 struct FullObjectPages(PageSizes);
 
@@ -185,9 +191,9 @@ fn object_service() -> (GrpcClient, PageSizes) {
     (client_for(StateServiceServer::new(service)), page_sizes)
 }
 
-fn assert_zero_limit(error: GrpcError, name: &str) {
+fn assert_invalid_argument(error: GrpcError) {
     assert!(
-        matches!(error, GrpcError::ZeroLimit(n) if n == name),
+        matches!(&error, GrpcError::Grpc(status) if status.code() == Code::InvalidArgument),
         "unexpected error: {error:?}"
     );
 }
@@ -239,7 +245,7 @@ async fn collect_does_not_convert_items_past_the_limit() {
 }
 
 #[tokio::test]
-async fn collect_with_a_zero_limit_fails_without_a_request() {
+async fn collect_sends_a_zero_limit_to_the_node() {
     let (client, page_sizes) = package_service();
 
     let error = client
@@ -248,12 +254,12 @@ async fn collect_with_a_zero_limit_fails_without_a_request() {
         .await
         .unwrap_err();
 
-    assert_zero_limit(error, "limit");
-    assert!(page_sizes.get().is_empty());
+    assert_invalid_argument(error);
+    assert_eq!(page_sizes.get(), [Some(0)]);
 }
 
 #[tokio::test]
-async fn collect_with_a_zero_page_size_fails_without_a_request() {
+async fn collect_sends_a_zero_page_size_to_the_node() {
     let (client, page_sizes) = package_service();
 
     let error = client
@@ -263,12 +269,12 @@ async fn collect_with_a_zero_page_size_fails_without_a_request() {
         .await
         .unwrap_err();
 
-    assert_zero_limit(error, "page size");
-    assert!(page_sizes.get().is_empty());
+    assert_invalid_argument(error);
+    assert_eq!(page_sizes.get(), [Some(0)]);
 }
 
 #[tokio::test]
-async fn a_page_with_a_zero_page_size_fails_without_a_request() {
+async fn a_single_page_sends_a_zero_page_size_to_the_node() {
     let (client, page_sizes) = package_service();
 
     let error = client
@@ -277,19 +283,21 @@ async fn a_page_with_a_zero_page_size_fails_without_a_request() {
         .await
         .unwrap_err();
 
-    assert_zero_limit(error, "page size");
-    assert!(page_sizes.get().is_empty());
+    assert_invalid_argument(error);
+    assert_eq!(page_sizes.get(), [Some(0)]);
 }
 
 #[tokio::test]
-async fn ledger_objects_with_a_zero_limit_fails_without_a_request() {
+async fn collect_with_a_zero_limit_returns_nothing_from_a_node_that_accepts_it() {
     let (client, page_sizes) = object_service();
 
-    let error =
-        TransactionBuilderLedgerClient::objects(&client, None, Address::ZERO, None, Some(0))
-            .await
-            .unwrap_err();
+    let coins = client
+        .coins(Address::ZERO)
+        .collect(0)
+        .await
+        .unwrap()
+        .into_inner();
 
-    assert_zero_limit(error, "limit");
-    assert!(page_sizes.get().is_empty());
+    assert!(coins.is_empty());
+    assert_eq!(page_sizes.get(), [Some(0)]);
 }

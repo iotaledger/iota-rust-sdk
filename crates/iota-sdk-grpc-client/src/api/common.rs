@@ -49,11 +49,6 @@ pub enum GrpcError {
     #[error("empty request: at least one item must be provided")]
     EmptyRequest,
 
-    /// A page size or a `collect` limit of 0 was given. Leave the page size unset to get the
-    /// node's default page size, and the limit unset to collect all items.
-    #[error("{0} must be greater than 0")]
-    ZeroLimit(&'static str),
-
     /// The server stream ended unexpectedly while `has_next` was still true.
     #[error("stream ended unexpectedly: server indicated more results with has_next=true")]
     UnexpectedEndOfStream,
@@ -120,9 +115,6 @@ impl From<GrpcError> for tonic::Status {
             }
             GrpcError::EmptyRequest => {
                 tonic::Status::invalid_argument("empty request: at least one item must be provided")
-            }
-            GrpcError::ZeroLimit(name) => {
-                tonic::Status::invalid_argument(format!("{name} must be greater than 0"))
             }
             GrpcError::UnexpectedEndOfStream => {
                 tonic::Status::internal("stream ended unexpectedly: has_next was true")
@@ -209,7 +201,8 @@ pub fn saturating_usize_to_u32(value: usize) -> u32 {
 /// The page size `collect` requests: the caller's page size, capped to the items still missing
 /// when a limit is set.
 ///
-/// `page_size` and `limit` must not be 0, and `collected` must be lower than `limit`.
+/// A page size or limit of 0 gives `Some(0)`, so the node rejects the request as it would any
+/// other page size of 0. Otherwise `collected` must be lower than `limit`.
 pub(crate) fn collect_page_size(
     page_size: Option<u32>,
     limit: Option<u32>,
@@ -650,11 +643,8 @@ macro_rules! define_list_query {
                 }
             }
 
-            /// Set the maximum number of items per page.
-            ///
-            /// A page size of 0 fails the call with
-            /// [`GrpcError::ZeroLimit`]($crate::api::GrpcError::ZeroLimit). Leave it unset to get
-            /// the node's default page size.
+            /// Set the maximum number of items per page. Must be greater than 0; leave it unset to
+            /// get the node's default page size.
             pub fn page_size(mut self, page_size: u32) -> Self {
                 self.page_size = Some(page_size);
                 self
@@ -671,19 +661,13 @@ macro_rules! define_list_query {
 
             /// Auto-paginate through all pages, collecting up to `limit` items.
             ///
-            /// If `limit` is `None`, collects all items across all pages. A limit of 0 fails with
-            /// [`GrpcError::ZeroLimit`]($crate::api::GrpcError::ZeroLimit).
+            /// If `limit` is `None`, collects all items across all pages. A limit of 0 is sent to
+            /// the node as a page size of 0, which the node rejects.
             pub async fn collect(
                 self,
                 limit: impl Into<Option<u32>>,
             ) -> $crate::api::GrpcResult<$crate::api::MetadataEnvelope<Vec<$item_type>>> {
                 let limit = limit.into();
-                if self.page_size == Some(0) {
-                    return Err($crate::api::GrpcError::ZeroLimit("page size"));
-                }
-                if limit == Some(0) {
-                    return Err($crate::api::GrpcError::ZeroLimit("limit"));
-                }
                 let mut all_items: Vec<$item_type> = Vec::new();
                 let mut next_page_token = self.page_token;
                 let mut result_metadata = None;
@@ -761,9 +745,6 @@ macro_rules! define_list_query {
             ) -> $crate::api::GrpcResult<
                 $crate::api::MetadataEnvelope<$crate::api::Page<$item_type>>,
             > {
-                if self.page_size == Some(0) {
-                    return Err($crate::api::GrpcError::ZeroLimit("page size"));
-                }
                 let (mut service_client, request) = self.into_request();
                 let response = service_client.$rpc_method(request).await?;
                 let (body, metadata) =
@@ -1060,5 +1041,13 @@ mod tests {
         assert_eq!(collect_page_size(None, Some(120), 100), Some(20));
         assert_eq!(collect_page_size(Some(10), None, 100), Some(10));
         assert_eq!(collect_page_size(None, None, 100), None);
+    }
+
+    #[test]
+    fn collect_page_size_passes_a_zero_page_size_or_limit_to_the_node() {
+        assert_eq!(collect_page_size(Some(0), Some(5), 0), Some(0));
+        assert_eq!(collect_page_size(Some(0), None, 0), Some(0));
+        assert_eq!(collect_page_size(None, Some(0), 0), Some(0));
+        assert_eq!(collect_page_size(Some(10), Some(0), 0), Some(0));
     }
 }

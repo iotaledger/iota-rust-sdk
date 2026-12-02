@@ -29,6 +29,7 @@ message ListDynamicFieldsRequest {
 
   // The maximum number of dynamic fields to return. The service may return fewer than this value.
   // If unspecified, at most `50` entries will be returned.
+  // A value of `0` is invalid.
   // The maximum value is `1000`; values above `1000` will be coerced to `1000`.
   optional uint32 page_size = 2;
 
@@ -68,6 +69,7 @@ message ListOwnedObjectsRequest {
 
   // The maximum number of entries return. The service may return fewer than this value.
   // If unspecified, at most `50` entries will be returned.
+  // A value of `0` is invalid.
   // The maximum value is `1000`; values above `1000` will be coerced to `1000`.
   optional uint32 page_size = 2;
 
