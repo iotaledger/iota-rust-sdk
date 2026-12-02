@@ -1,12 +1,13 @@
 // Copyright (c) 2026 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-//! Limits on list calls against local services that ignore the page size: every call returns a
-//! full page and a next page token, and records the page size it was asked for.
+//! Page sizes and limits on list calls against local services that ignore the page size: every
+//! call returns a full page and a next page token, and records the page size it was asked for.
 
 use std::sync::{Arc, Mutex};
 
 use iota_grpc_types::v1::{
+    bcs::BcsData,
     move_package_service::{
         ListPackageVersionsRequest, ListPackageVersionsResponse, PackageVersion,
         move_package_service_server::{MovePackageService, MovePackageServiceServer},
@@ -17,10 +18,13 @@ use iota_grpc_types::v1::{
         ListDynamicFieldsResponse, ListOwnedObjectsRequest, ListOwnedObjectsResponse,
         state_service_server::{StateService, StateServiceServer},
     },
+    versioned::VersionedObject,
 };
-use iota_sdk_grpc_client::GrpcClient;
+use iota_sdk_grpc_client::{GrpcClient, GrpcError};
 use iota_transaction_builder::TransactionBuilderLedgerClient;
-use iota_types::{Address, ObjectId};
+use iota_types::{
+    Address, MoveStruct, ObjectData, ObjectId, Owner, StructTag, TransactionDigest, Version,
+};
 use tonic::{
     Request, Response, Status,
     codegen::async_trait,
@@ -74,7 +78,10 @@ impl MovePackageService for FullPackagePages {
     }
 }
 
-/// Sends owned objects that are empty, so converting any of them fails.
+/// The number of gas coins at the start of each page of [`FullObjectPages`].
+const COINS_PER_PAGE: usize = 3;
+
+/// Sends pages of [`COINS_PER_PAGE`] gas coins followed by empty objects, which fail to convert.
 #[derive(Clone, Default)]
 struct FullObjectPages(PageSizes);
 
@@ -93,7 +100,15 @@ impl StateService for FullObjectPages {
     ) -> Result<Response<ListOwnedObjectsResponse>, Status> {
         let page = self.0.record(request.into_inner().page_size);
         let mut response = ListOwnedObjectsResponse::default();
-        response.objects = vec![Object::default(); PAGE_LEN as usize];
+        response.objects = (0..PAGE_LEN as usize)
+            .map(|i| {
+                if i < COINS_PER_PAGE {
+                    gas_coin(page as u8 * PAGE_LEN as u8 + i as u8)
+                } else {
+                    Object::default()
+                }
+            })
+            .collect();
         response.next_page_token = next_page_token(page);
         Ok(Response::new(response))
     }
@@ -104,6 +119,29 @@ impl StateService for FullObjectPages {
     ) -> Result<Response<GetCoinInfoResponse>, Status> {
         Err(Status::unimplemented("fake"))
     }
+}
+
+/// A gas coin object whose ID ends in `id`, carrying only its BCS.
+fn gas_coin(id: u8) -> Object {
+    let mut id_bytes = [0; ObjectId::LENGTH];
+    id_bytes[ObjectId::LENGTH - 1] = id;
+    let mut contents = id_bytes.to_vec();
+    contents.extend_from_slice(&0u64.to_le_bytes());
+    let move_struct = MoveStruct::new(
+        StructTag::new_gas_coin().into(),
+        Version::from_u64(1),
+        contents,
+    )
+    .unwrap();
+    let object = iota_types::Object::new(
+        ObjectData::Struct(move_struct),
+        Owner::Address(Address::ZERO),
+        TransactionDigest::ZERO,
+        0,
+    );
+    let mut proto = Object::default();
+    proto.bcs = Some(BcsData::serialize(&VersionedObject::V1(object)).unwrap());
+    proto
 }
 
 /// Starts `service` and returns a client for it.
@@ -130,12 +168,34 @@ where
     GrpcClient::new(format!("http://{address}")).unwrap()
 }
 
+/// Starts a [`FullPackagePages`] service and returns a client for it and its page sizes.
+fn package_service() -> (GrpcClient, PageSizes) {
+    let service = FullPackagePages::default();
+    let page_sizes = service.0.clone();
+    (
+        client_for(MovePackageServiceServer::new(service)),
+        page_sizes,
+    )
+}
+
+/// Starts a [`FullObjectPages`] service and returns a client for it and its page sizes.
+fn object_service() -> (GrpcClient, PageSizes) {
+    let service = FullObjectPages::default();
+    let page_sizes = service.0.clone();
+    (client_for(StateServiceServer::new(service)), page_sizes)
+}
+
+fn assert_zero_limit(error: GrpcError, name: &str) {
+    assert!(
+        matches!(error, GrpcError::ZeroLimit(n) if n == name),
+        "unexpected error: {error:?}"
+    );
+}
+
 /// Collects up to `limit` package versions, with `page_size` if set, and returns their numbers and
 /// the page sizes the service was asked for.
 async fn collect_versions(page_size: Option<u32>, limit: u32) -> (Vec<u64>, Vec<Option<u32>>) {
-    let service = FullPackagePages::default();
-    let page_sizes = service.0.clone();
-    let client = client_for(MovePackageServiceServer::new(service));
+    let (client, page_sizes) = package_service();
 
     let mut query = client.package_versions(ObjectId::ZERO);
     if let Some(page_size) = page_size {
@@ -164,56 +224,72 @@ async fn collect_caps_the_page_size_to_the_missing_items() {
 }
 
 #[tokio::test]
-async fn collect_replaces_a_zero_page_size() {
-    let (numbers, page_sizes) = collect_versions(Some(0), 7).await;
-
-    assert_eq!(numbers, (0..7).collect::<Vec<_>>());
-    assert_eq!(page_sizes, [Some(7), Some(2)]);
-}
-
-#[tokio::test]
-async fn collect_with_a_zero_limit_asks_for_one_item_and_returns_none() {
-    let (numbers, page_sizes) = collect_versions(None, 0).await;
-
-    assert!(numbers.is_empty());
-    assert_eq!(page_sizes, [Some(1)]);
-}
-
-#[tokio::test]
 async fn collect_does_not_convert_items_past_the_limit() {
-    let service = FullObjectPages::default();
-    let page_sizes = service.0.clone();
-    let client = client_for(StateServiceServer::new(service));
+    let (client, page_sizes) = object_service();
 
     let coins = client
         .coins(Address::ZERO)
-        .collect(0)
+        .collect(COINS_PER_PAGE as u32)
         .await
         .unwrap()
         .into_inner();
 
-    assert!(coins.is_empty());
-    assert_eq!(page_sizes.get(), [Some(1)]);
+    assert_eq!(coins.len(), COINS_PER_PAGE);
+    assert_eq!(page_sizes.get(), [Some(COINS_PER_PAGE as u32)]);
 }
 
 #[tokio::test]
-async fn ledger_objects_with_a_zero_limit_returns_none_and_keeps_the_cursor() {
-    let service = FullObjectPages::default();
-    let page_sizes = service.0.clone();
-    let client = client_for(StateServiceServer::new(service));
-    let cursor = vec![1, 2, 3];
+async fn collect_with_a_zero_limit_fails_without_a_request() {
+    let (client, page_sizes) = package_service();
 
-    let page = TransactionBuilderLedgerClient::objects(
-        &client,
-        None,
-        Address::ZERO,
-        Some(cursor.clone()),
-        Some(0),
-    )
-    .await
-    .unwrap();
+    let error = client
+        .package_versions(ObjectId::ZERO)
+        .collect(0)
+        .await
+        .unwrap_err();
 
-    assert!(page.data.is_empty());
-    assert_eq!(page.next_cursor, Some(cursor));
-    assert_eq!(page_sizes.get(), [Some(1)]);
+    assert_zero_limit(error, "limit");
+    assert!(page_sizes.get().is_empty());
+}
+
+#[tokio::test]
+async fn collect_with_a_zero_page_size_fails_without_a_request() {
+    let (client, page_sizes) = package_service();
+
+    let error = client
+        .package_versions(ObjectId::ZERO)
+        .page_size(0)
+        .collect(7)
+        .await
+        .unwrap_err();
+
+    assert_zero_limit(error, "page size");
+    assert!(page_sizes.get().is_empty());
+}
+
+#[tokio::test]
+async fn a_page_with_a_zero_page_size_fails_without_a_request() {
+    let (client, page_sizes) = package_service();
+
+    let error = client
+        .package_versions(ObjectId::ZERO)
+        .page_size(0)
+        .await
+        .unwrap_err();
+
+    assert_zero_limit(error, "page size");
+    assert!(page_sizes.get().is_empty());
+}
+
+#[tokio::test]
+async fn ledger_objects_with_a_zero_limit_fails_without_a_request() {
+    let (client, page_sizes) = object_service();
+
+    let error =
+        TransactionBuilderLedgerClient::objects(&client, None, Address::ZERO, None, Some(0))
+            .await
+            .unwrap_err();
+
+    assert_zero_limit(error, "limit");
+    assert!(page_sizes.get().is_empty());
 }
