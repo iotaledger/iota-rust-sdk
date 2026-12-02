@@ -19,9 +19,9 @@
 //! 6. [`feature_gates::FeatureGates::gate_generated`] — gate the rest of the prost/tonic output for
 //!    those definitions.
 //! 7. Accessor generation — `with_`/`set_`/getter methods driven by the `iota.grpc.*_accessors`
-//!    proto options.
+//!    proto options, gated like the types they belong to.
 //! 8. Service method paths, then field constants and `MessageFields` impls, which together back
-//!    read masks and field path builders.
+//!    read masks and field path builders, gated like the methods and types they belong to.
 //! 9. [`verify_generated_files_committed`] — fail if the output drifted from what is committed.
 
 mod codegen;
