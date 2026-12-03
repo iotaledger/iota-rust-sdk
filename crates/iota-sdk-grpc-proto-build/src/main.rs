@@ -16,19 +16,22 @@
 //!    just wrote.
 //! 5. [`remove_eq_hash_derives`] — drop prost's automatic `Eq`/`Hash` from the messages listed in
 //!    [`STRIP_EQ_HASH_MESSAGES`].
-//! 6. [`feature_gates::FeatureGates::gate_generated`] — gate the rest of the prost/tonic output for
+//! 6. [`server_method_defaults::add_default_bodies`] — give the server trait methods of unary RPCs
+//!    a default body, so that adding one is not a breaking change.
+//! 7. [`feature_gates::FeatureGates::gate_generated`] — gate the rest of the prost/tonic output for
 //!    those definitions.
-//! 7. Accessor generation — `with_`/`set_`/getter methods driven by the `iota.grpc.*_accessors`
+//! 8. Accessor generation — `with_`/`set_`/getter methods driven by the `iota.grpc.*_accessors`
 //!    proto options, gated like the types they belong to.
-//! 8. Service method paths, then field constants and `MessageFields` impls, which together back
+//! 9. Service method paths, then field constants and `MessageFields` impls, which together back
 //!    read masks and field path builders, gated like the methods and types they belong to.
-//! 9. [`verify_generated_files_committed`] — fail if the output drifted from what is committed.
+//! 10. [`verify_generated_files_committed`] — fail if the output drifted from what is committed.
 
 mod codegen;
 mod context;
 mod extern_paths;
 mod feature_gates;
 mod ident;
+mod server_method_defaults;
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -129,6 +132,7 @@ fn main() {
         &descriptor_pool,
         &eq_hash_strip_closure(&descriptor_pool, STRIP_EQ_HASH_MESSAGES),
     );
+    server_method_defaults::add_default_bodies(&descriptor_pool, &out_dir);
     feature_gates.gate_generated(&descriptor_pool, &out_dir);
 
     codegen::generate_service_methods::generate_service_method_paths(
