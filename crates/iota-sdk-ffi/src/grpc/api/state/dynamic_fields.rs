@@ -133,6 +133,8 @@ impl GrpcClient {
     ///
     /// Pass the returned `next_page_token` back in to retrieve the next page.
     ///
+    /// `page_size` must be greater than 0; leave it unset to get the node's default page size.
+    ///
     /// The optional `read_mask` controls which fields the server returns.
     /// If `None`, the parent and field id are returned.
     #[uniffi::method(default(page_size = None, page_token = None, read_mask = None))]
@@ -167,6 +169,7 @@ impl GrpcClient {
 
     /// List all dynamic fields of an object, auto-paginating up to `limit` fields. If `limit` is
     /// `None`, all fields are returned.
+    /// A `limit` of 0 is sent to the node as a page size of 0, which the node rejects.
     ///
     /// The optional `read_mask` controls which fields the server returns.
     /// If `None`, the parent and field id are returned.
