@@ -51,9 +51,9 @@ impl<'de> DeserializeSeed<'de> for TypeTagSeed {
     }
 }
 
-/// Deserializes the `T` of a compactly encoded `0x2::coin::Coin<T>`, counting it as a type
-/// parameter of the `Coin` struct, as it would be in the full [`StructTag`] encoding.
-pub(crate) fn deserialize_coin_type<'de, D>(deserializer: D) -> Result<TypeTag, D::Error>
+/// Deserializes a [`TypeTag`] that is a type parameter of a struct encoded without its
+/// [`StructTag`], counting its nesting as in the full [`StructTag`] encoding.
+pub(crate) fn deserialize_struct_type_param<'de, D>(deserializer: D) -> Result<TypeTag, D::Error>
 where
     D: Deserializer<'de>,
 {

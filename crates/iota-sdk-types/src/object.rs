@@ -827,7 +827,9 @@ mod serialization {
         /// A record of a staked IOTA coin (i.e., `0x3::staking_pool::StakedIota`)
         StakedIota,
         /// A non-IOTA coin type (i.e., `0x2::coin::Coin<T> where T != 0x2::iota::IOTA`)
-        Coin(#[serde(deserialize_with = "crate::move_core::deserialize_coin_type")] TypeTag),
+        Coin(
+            #[serde(deserialize_with = "crate::move_core::deserialize_struct_type_param")] TypeTag,
+        ),
     }
 
     /// See `MoveObjectType`
