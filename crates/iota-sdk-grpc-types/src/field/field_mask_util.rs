@@ -5,8 +5,8 @@
 use prost_types::FieldMask;
 
 use super::{
-    FIELD_PATH_SEPARATOR, FIELD_PATH_WILDCARD, FIELD_SEPARATOR, FieldMaskTree,
-    MAX_FIELD_PATH_COMPONENTS, MessageField, MessageFields, is_valid_path_component,
+    FIELD_PATH_SEPARATOR, FIELD_PATH_WILDCARD, FIELD_SEPARATOR, FieldMaskTree, MessageField,
+    MessageFields, is_valid_path_component,
 };
 
 pub trait FieldMaskUtil: sealed::Sealed {
@@ -112,12 +112,7 @@ impl FieldMaskUtil for FieldMask {
             if path == FIELD_PATH_WILDCARD {
                 continue;
             }
-            if path
-                .split(FIELD_SEPARATOR)
-                .nth(MAX_FIELD_PATH_COMPONENTS)
-                .is_some()
-                || !is_valid_path(M::FIELDS, M::ONEOFS, path)
-            {
+            if !super::is_valid_path(path) || !is_valid_path(M::FIELDS, M::ONEOFS, path) {
                 return Err(path);
             }
         }
@@ -163,6 +158,7 @@ mod sealed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::field::MAX_FIELD_PATH_COMPONENTS;
 
     #[test]
     fn test_to_string() {
