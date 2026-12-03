@@ -7,13 +7,14 @@
 mod api;
 mod transaction_builder_client;
 
-// Re-export all read mask constants (per-method fields)
+// Re-export feature-gated query builders
 #[cfg(feature = "move-types")]
 pub use api::state::move_objects::{ListOwnedMoveObjectsQuery, OwnedMoveObject};
 #[cfg(feature = "unstable")]
 pub use api::state::smart_accounts_by_key::{
     ListSmartAccountIdsByKeyQuery, ListSmartAccountsByKeyQuery,
 };
+// Re-export all read mask constants (per-method fields)
 pub use api::{
     // CheckpointResponse per-method masks
     CHECKPOINT_CONTENTS_BCS,
