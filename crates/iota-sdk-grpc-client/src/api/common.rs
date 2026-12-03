@@ -255,6 +255,23 @@ pub fn saturating_usize_to_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
+/// The page size `collect` requests: the caller's page size, capped to the items still missing
+/// when a limit is set.
+///
+/// A page size or limit of 0 gives `Some(0)`, so the node rejects the request as it would any
+/// other page size of 0. Otherwise `collected` must be lower than `limit`.
+pub(crate) fn collect_page_size(
+    page_size: Option<u32>,
+    limit: Option<u32>,
+    collected: usize,
+) -> Option<u32> {
+    let remaining = limit.map(|limit| limit.saturating_sub(saturating_usize_to_u32(collected)));
+    match (page_size, remaining) {
+        (Some(page_size), Some(remaining)) => Some(page_size.min(remaining)),
+        (page_size, remaining) => page_size.or(remaining),
+    }
+}
+
 /// A trait for proto result types that follow the pattern of having `Some(Result::Value)`,
 /// `Some(Result::Error)`, or `None`.
 ///
@@ -683,7 +700,8 @@ macro_rules! define_list_query {
                 }
             }
 
-            /// Set the maximum number of items per page.
+            /// Set the maximum number of items per page. Must be greater than 0; leave it unset to
+            /// get the node's default page size.
             pub fn page_size(mut self, page_size: u32) -> Self {
                 self.page_size = Some(page_size);
                 self
@@ -700,7 +718,8 @@ macro_rules! define_list_query {
 
             /// Auto-paginate through all pages, collecting up to `limit` items.
             ///
-            /// If `limit` is `None`, collects all items across all pages.
+            /// If `limit` is `None`, collects all items across all pages. A limit of 0 is sent to
+            /// the node as a page size of 0, which the node rejects.
             pub async fn collect(
                 self,
                 limit: impl Into<Option<u32>>,
@@ -714,21 +733,9 @@ macro_rules! define_list_query {
                 loop {
                     let mut request = self.base_request.clone();
 
-                    // Cap page_size to the remaining items needed when a limit is set, so we don't
-                    // over-fetch from the server.
-                    let effective_page_size = match (self.page_size, limit) {
-                        (Some(ps), Some(l)) => {
-                            let remaining = (l as usize).saturating_sub(all_items.len());
-                            Some(ps.min(remaining as u32))
-                        }
-                        (Some(ps), None) => Some(ps),
-                        (None, Some(l)) => {
-                            let remaining = (l as usize).saturating_sub(all_items.len());
-                            Some(remaining as u32)
-                        }
-                        (None, None) => None,
-                    };
-                    if let Some(ps) = effective_page_size {
+                    if let Some(ps) =
+                        $crate::api::collect_page_size(self.page_size, limit, all_items.len())
+                    {
                         request = request.with_page_size(ps);
                     }
                     if let Some(token) = next_page_token.take() {
@@ -750,8 +757,13 @@ macro_rules! define_list_query {
                         result_metadata = Some(metadata);
                     }
 
+                    // Items past the limit must not be able to fail `collect`: a server may ignore
+                    // the page size.
+                    let missing = limit.map_or(usize::MAX, |l| {
+                        (l as usize).saturating_sub(all_items.len())
+                    });
                     let map_item = $map_item;
-                    for item in body.$items_field {
+                    for item in body.$items_field.into_iter().take(missing) {
                         all_items.push(map_item(item)?);
                     }
 
@@ -764,7 +776,6 @@ macro_rules! define_list_query {
                         break;
                     }
                 }
-
                 Ok($crate::api::MetadataEnvelope::new(
                     all_items,
                     result_metadata.unwrap_or_default(),
@@ -856,7 +867,7 @@ mod tests {
     use super::{
         BcsData, ExecutedTransaction, GrpcError, GrpcResult, ObjectResult, ProtoTransaction,
         ProtocolError, ViewFunctionCallOutputs, ViewFunctionCallResult, check_object_identity,
-        check_transaction_identity, into_item_results, proto_object_id,
+        check_transaction_identity, collect_page_size, into_item_results, proto_object_id,
     };
 
     #[test]
@@ -1081,5 +1092,22 @@ mod tests {
         assert!(call_level.is_not_found());
         assert!(!other.is_not_found());
         assert!(!GrpcError::EmptyRequest.is_not_found());
+    }
+
+    #[test]
+    fn collect_page_size_caps_the_page_size_to_the_missing_items() {
+        assert_eq!(collect_page_size(Some(50), Some(120), 100), Some(20));
+        assert_eq!(collect_page_size(Some(10), Some(120), 100), Some(10));
+        assert_eq!(collect_page_size(None, Some(120), 100), Some(20));
+        assert_eq!(collect_page_size(Some(10), None, 100), Some(10));
+        assert_eq!(collect_page_size(None, None, 100), None);
+    }
+
+    #[test]
+    fn collect_page_size_passes_a_zero_page_size_or_limit_to_the_node() {
+        assert_eq!(collect_page_size(Some(0), Some(5), 0), Some(0));
+        assert_eq!(collect_page_size(Some(0), None, 0), Some(0));
+        assert_eq!(collect_page_size(None, Some(0), 0), Some(0));
+        assert_eq!(collect_page_size(Some(10), Some(0), 0), Some(0));
     }
 }

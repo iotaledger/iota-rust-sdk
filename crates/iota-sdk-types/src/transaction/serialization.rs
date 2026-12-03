@@ -293,12 +293,35 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     use crate::{
-        Address, ObjectDigest, ObjectId, ObjectReference, Version,
+        Address, Identifier, ObjectDigest, ObjectId, ObjectReference, Version,
         transaction::{
-            Argument, EndOfEpochTransactionKind, Input, SharedObjectReference, Transaction,
-            TransactionDenyRulesUpdate, TransactionKind,
+            Argument, EndOfEpochTransactionKind, Input, MoveCall, SharedObjectReference,
+            Transaction, TransactionDenyRulesUpdate, TransactionKind,
         },
     };
+
+    #[test]
+    fn move_call_module_is_not_validated_in_bcs() {
+        let call = |module: &str, function: &str| MoveCall {
+            package: ObjectId::ZERO,
+            module: Identifier::new_unchecked(module),
+            function: Identifier::new_unchecked(function),
+            type_arguments: vec![],
+            arguments: vec![],
+        };
+
+        for module in ["<SELF>", "1abc", ""] {
+            let bytes = bcs::to_bytes(&call(module, "f")).unwrap();
+            let decoded: MoveCall = bcs::from_bytes(&bytes).unwrap();
+            assert_eq!(decoded.module.as_str(), module);
+
+            let json = serde_json::to_value(call(module, "f")).unwrap();
+            assert!(serde_json::from_value::<MoveCall>(json).is_err());
+        }
+
+        let bytes = bcs::to_bytes(&call("m", "<SELF>")).unwrap();
+        assert!(bcs::from_bytes::<MoveCall>(&bytes).is_err());
+    }
 
     #[test]
     fn argument() {

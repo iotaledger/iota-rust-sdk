@@ -86,7 +86,7 @@ gas-station = ["transaction-builder", "iota-transaction-builder/gas-station"]
 types = ["dep:iota-types"]
 serde = ["types", "iota-types/serde", "iota-move-types?/serde"]
 rand = ["types", "iota-types/rand", "iota-crypto?/rand"]
-hash = ["types", "iota-types/hash"]
+hash = ["types", "iota-types/hash", "iota-move-types?/hash"]
 proptest = ["types", "iota-types/proptest"]
 # Unstable APIs that may change or be removed in any release.
 unstable = [

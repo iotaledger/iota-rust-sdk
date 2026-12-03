@@ -29,6 +29,8 @@ impl GrpcClient {
     /// type `T` of `Coin<T>`). If `coin_type` is `None`, coins of all types are returned.
     ///
     /// Pass the returned `next_page_token` back in to retrieve the next page.
+    ///
+    /// `page_size` must be greater than 0; leave it unset to get the node's default page size.
     #[uniffi::method(default(coin_type = None, page_size = None, page_token = None))]
     pub async fn coins(
         &self,
@@ -61,6 +63,7 @@ impl GrpcClient {
     /// List all coins owned by an address, optionally filtered by coin type (the inner type `T` of
     /// `Coin<T>`), auto-paginating up to `limit` coins. If `coin_type` is `None`, coins of all
     /// types are returned. If `limit` is `None`, all coins are returned.
+    /// A `limit` of 0 is sent to the node as a page size of 0, which the node rejects.
     #[uniffi::method(default(coin_type = None, limit = None))]
     pub async fn all_coins(
         &self,
