@@ -3,15 +3,6 @@
 ### ⚙️ Miscellaneous Tasks
 
 - Wrap comments at 100 columns (#1836)
-## [iota-sdk-bcs-schema-v1.0.0] - 2026-11-20
-
-### 🚀 Features
-
-- Add a non-default `unstable` feature to every published crate (#1816)
-
-### 💼 Other
-
-- Iota-sdk-bcs-schema v1.0.0 (#1826)
 
 ## [1.0.0] - 2026-11-20
 

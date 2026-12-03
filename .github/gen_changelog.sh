@@ -10,7 +10,8 @@ git fetch --tags
 
 echo "Generating changelog for package: $PACKAGE version $VERSION at $PACKAGE_ROOT" 1>&2
 
-LATEST_TAG=$(git tag -l "$PACKAGE-v*" --sort=-v:refname | head -n 1)
+# versionsort.suffix makes a pre-release sort before its final release, e.g. v1.0.0-rc.2 before v1.0.0
+LATEST_TAG=$(git -c versionsort.suffix=- tag -l "$PACKAGE-v*" --sort=-v:refname | head -n 1)
 echo "Latest tag: $LATEST_TAG" 1>&2
 
 if [ -n "$LATEST_TAG" ]; then
