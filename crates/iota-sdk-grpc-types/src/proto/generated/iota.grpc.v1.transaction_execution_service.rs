@@ -493,21 +493,27 @@ pub mod transaction_execution_service_server {
         ) -> std::result::Result<
             tonic::Response<super::ExecuteTransactionsResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
         async fn simulate_transactions(
             &self,
             request: tonic::Request<super::SimulateTransactionsRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SimulateTransactionsResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
         async fn view_function_calls(
             &self,
             request: tonic::Request<super::ViewFunctionCallsRequest>,
         ) -> std::result::Result<
             tonic::Response<super::ViewFunctionCallsResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
     }
     #[derive(Debug)]
     pub struct TransactionExecutionServiceServer<T> {

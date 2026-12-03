@@ -410,21 +410,27 @@ pub mod state_service_server {
         ) -> std::result::Result<
             tonic::Response<super::ListDynamicFieldsResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
         async fn list_owned_objects(
             &self,
             request: tonic::Request<super::ListOwnedObjectsRequest>,
         ) -> std::result::Result<
             tonic::Response<super::ListOwnedObjectsResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
         async fn get_coin_info(
             &self,
             request: tonic::Request<super::GetCoinInfoRequest>,
         ) -> std::result::Result<
             tonic::Response<super::GetCoinInfoResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
         #[cfg(feature = "unstable")]
         async fn list_smart_accounts_by_key(
             &self,
@@ -432,7 +438,9 @@ pub mod state_service_server {
         ) -> std::result::Result<
             tonic::Response<super::ListSmartAccountsByKeyResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
     }
     #[derive(Debug)]
     pub struct StateServiceServer<T> {
