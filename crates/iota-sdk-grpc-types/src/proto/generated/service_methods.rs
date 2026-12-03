@@ -29,6 +29,8 @@ const STATE_SERVICE_SLICE: &[&str] = &[
     "/iota.grpc.v1.state_service.StateService/ListDynamicFields",
     "/iota.grpc.v1.state_service.StateService/ListOwnedObjects",
     "/iota.grpc.v1.state_service.StateService/GetCoinInfo",
+    #[cfg(feature = "unstable")]
+    "/iota.grpc.v1.state_service.StateService/ListSmartAccountsByKey",
 ];
 /// Known gRPC method paths for `StateService`.
 pub const STATE_SERVICE: [&str; STATE_SERVICE_SLICE.len()] = *STATE_SERVICE_SLICE
@@ -54,6 +56,8 @@ const ALL_METHOD_PATHS_SLICE: &[&str] = &[
     "/iota.grpc.v1.state_service.StateService/ListDynamicFields",
     "/iota.grpc.v1.state_service.StateService/ListOwnedObjects",
     "/iota.grpc.v1.state_service.StateService/GetCoinInfo",
+    #[cfg(feature = "unstable")]
+    "/iota.grpc.v1.state_service.StateService/ListSmartAccountsByKey",
     "/iota.grpc.v1.transaction_execution_service.TransactionExecutionService/ExecuteTransactions",
     "/iota.grpc.v1.transaction_execution_service.TransactionExecutionService/SimulateTransactions",
     "/iota.grpc.v1.transaction_execution_service.TransactionExecutionService/ViewFunctionCalls",
