@@ -129,10 +129,7 @@ impl<'de> Deserialize<'de> for Identifier {
 #[cfg_attr(
     feature = "bcs-schema",
     derive(iota_bcs_schema::BcsSchema),
-    bcs_schema(
-        name = "type-tag",
-        note = "A type-tag nested inside 256 or more type-tag and struct-tag values is rejected.\nThe type-tag of the Coin variant of compressed-struct-tag counts as nested inside one struct-tag."
-    )
+    bcs_schema(name = "type-tag")
 )]
 enum SerializedTypeTagVariant {
     Bool = 0,

@@ -226,7 +226,6 @@ execution-error = %d00                               ; InsufficientGas
                 / %d42 u64 u64                       ; MoveRawValueTooBig
                 / %d43 object-id                     ; AuthenticatorFunctionNotFound
                 / %d44 object-id                     ; AccountNotSharedObject
-; A MoveAuthentication never wraps another MoveAuthentication execution-error.
 
 execution-status = %d00                                     ; Success
                  / %d01 execution-error (%d00 / %d01 u64)   ; Failure
@@ -512,8 +511,6 @@ type-tag = %d00              ; Bool
          / %d08              ; U16
          / %d09              ; U32
          / %d10              ; U256
-; A type-tag nested inside 256 or more type-tag and struct-tag values is rejected.
-; The type-tag of the Coin variant of compressed-struct-tag counts as nested inside one struct-tag.
 
 u128    = 16OCTET
 
