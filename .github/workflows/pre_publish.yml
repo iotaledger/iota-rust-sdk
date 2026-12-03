@@ -88,7 +88,7 @@ jobs:
           fi
 
       - name: Install libudev for hidapi
-        if: inputs.package == 'iota-sdk-ledger'
+        if: inputs.package == 'iota-sdk-ledger' || inputs.package == 'iota-sdk'
         run: sudo apt-get update && sudo apt-get install -y libudev-dev
 
       - name: Verify the package can be published
