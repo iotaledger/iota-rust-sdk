@@ -1,3 +1,21 @@
+## [1.1.0] - 2026-12-03
+
+### 🚀 Features
+
+- Sign with a Ledger through the transaction builder (#1705)
+
+### 🐛 Bug Fixes
+
+- *(transaction-builder)* Count a gas coin served on several pages once (#1801)
+- *(transaction-builder)* Reject a client gas price or budget above the protocol limits (#1848)
+- Keep endpoint credentials out of Debug, error and log output (#1748)
+- *(transaction-builder)* Reject gas coins not owned by the gas owner (#1799)
+
+### ⚙️ Miscellaneous Tasks
+
+- Wrap comments at 100 columns (#1836)
+- Wrap the Ledger comments at 100 columns (#1852)
+
 ## [1.0.0] - 2026-11-20
 
 ### 🚀 Features
