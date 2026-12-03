@@ -1,3 +1,44 @@
+## [1.1.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(iota-sdk-types, iota-sdk-ffi)* Add the ClaimAccount transaction, transaction nonce and key proof message behind unstable (#1489)
+- *(iota-sdk-move-types)* Add the Move types of the Default IOTA Account behind unstable (#1853)
+- *(iota-sdk-move-types)* Add the account public key and built-in authenticator helpers of the node (#1877)
+
+### 🐛 Bug Fixes
+
+- *(types)* Make the multisig proptest strategies produce valid committees (#1807)
+- *(iota-sdk-types)* [**breaking**] Reject `<SELF>` as an identifier (#1727)
+- Tighten read mask paths and BCS nesting depth checks (#1879)
+
+### ⚙️ Miscellaneous Tasks
+
+- Wrap comments at 100 columns (#1836)
+- Document when the gas cost summary helpers panic (#1874)
+- Fuzz every BCS schema rule (#1819)
+## [iota-sdk-types-v1.0.0] - 2026-11-20
+
+### 🚀 Features
+
+- Add a non-default `unstable` feature to every published crate (#1816)
+- *(iota-sdk-types,iota-sdk-transaction-builder)* Add the transaction dependency input and execution error (#1777)
+
+### 🐛 Bug Fixes
+
+- *(iota-sdk-types)* Format a name without an AT form as DOT (#1745)
+- *(move-types)* [**breaking**] Write u64 and u128 fields as strings in human-readable formats (#1766)
+- [**breaking**] Replace primitive_types::U256 with iota_sdk_types::U256 (#1820)
+- *(types)* Stop early when parsing invalid type strings and digests (#1810)
+
+### 💼 Other
+
+- Iota-sdk-types v1.0.0 (#1827)
+
+### ⚙️ Miscellaneous Tasks
+
+- Replace deprecated filetime::set_file_mtime with std::fs::set_times (#1808)
+
 ## [1.0.0] - 2026-11-20
 
 ### 🚀 Features
