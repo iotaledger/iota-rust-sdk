@@ -309,7 +309,7 @@ define_scoped_read_mask! {
 // =============================================================================
 
 define_field_paths! {
-    /// Field paths for `list_owned_objects` and `coins`.
+    /// Field paths for `list_owned_objects`, `list_smart_accounts_by_key` and `coins`.
     pub struct OwnedObjectField {
         /// Wildcard — request all fields except the server-rendered ones this message has, which
         /// must be named explicitly (see the module docs).
@@ -332,7 +332,7 @@ define_field_paths! {
 }
 
 define_scoped_read_mask! {
-    /// Scoped read mask for `list_owned_objects` and `coins`.
+    /// Scoped read mask for `list_owned_objects`, `list_smart_accounts_by_key` and `coins`.
     pub struct OwnedObjectReadMask from OwnedObjectField default LIST_OWNED_OBJECTS_READ_MASK;
 }
 
