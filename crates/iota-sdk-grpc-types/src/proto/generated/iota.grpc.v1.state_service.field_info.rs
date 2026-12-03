@@ -451,9 +451,9 @@ mod _field_impls {
             is_map: false,
             message_fields: None,
         };
-        pub const PUBLIC_KEY_FIELD: &'static MessageField = &MessageField {
-            name: "public_key",
-            json_name: "publicKey",
+        pub const RAW_BYTES_FIELD: &'static MessageField = &MessageField {
+            name: "raw_bytes",
+            json_name: "rawBytes",
             number: 2i32,
             is_optional: true,
             is_map: false,
@@ -498,7 +498,7 @@ mod _field_impls {
     impl MessageFields for ListSmartAccountsByKeyRequest {
         const FIELDS: &'static [&'static MessageField] = &[
             Self::SCHEME_FIELD,
-            Self::PUBLIC_KEY_FIELD,
+            Self::RAW_BYTES_FIELD,
             Self::PAGE_SIZE_FIELD,
             Self::PAGE_TOKEN_FIELD,
             Self::READ_MASK_FIELD,
@@ -532,8 +532,8 @@ mod _field_impls {
             self.path.push(ListSmartAccountsByKeyRequest::SCHEME_FIELD.name);
             self.finish()
         }
-        pub fn public_key(mut self) -> String {
-            self.path.push(ListSmartAccountsByKeyRequest::PUBLIC_KEY_FIELD.name);
+        pub fn raw_bytes(mut self) -> String {
+            self.path.push(ListSmartAccountsByKeyRequest::RAW_BYTES_FIELD.name);
             self.finish()
         }
         pub fn page_size(mut self) -> String {

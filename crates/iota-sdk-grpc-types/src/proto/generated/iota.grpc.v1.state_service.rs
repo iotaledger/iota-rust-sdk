@@ -140,10 +140,10 @@ pub struct ListSmartAccountsByKeyRequest {
     /// `0x01` Secp256k1, `0x02` Secp256r1, `0x03` MultiSig or `0x06` Passkey.
     #[prost(uint32, optional, tag = "1")]
     pub scheme: ::core::option::Option<u32>,
-    /// Required. The public key bytes, without the scheme flag. For MultiSig, the
+    /// Required. The key material, without the scheme flag. For MultiSig, the
     /// BCS-encoded committee.
     #[prost(bytes = "bytes", optional, tag = "2")]
-    pub public_key: ::core::option::Option<::prost::bytes::Bytes>,
+    pub raw_bytes: ::core::option::Option<::prost::bytes::Bytes>,
     /// The maximum number of `SmartAccount`s to return. The service may return fewer than this value.
     /// If unspecified, at most `50` entries will be returned.
     /// The maximum value is `1000`; values above `1000` will be coerced to `1000`.

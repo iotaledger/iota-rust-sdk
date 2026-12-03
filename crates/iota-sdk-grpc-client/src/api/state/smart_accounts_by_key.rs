@@ -252,10 +252,10 @@ fn committee_request(committee: &MultisigCommittee) -> GrpcResult<ListSmartAccou
     Ok(request(SignatureScheme::Multisig, committee.into()))
 }
 
-fn request(scheme: SignatureScheme, public_key: Vec<u8>) -> ListSmartAccountsByKeyRequest {
+fn request(scheme: SignatureScheme, raw_bytes: Vec<u8>) -> ListSmartAccountsByKeyRequest {
     ListSmartAccountsByKeyRequest::default()
         .with_scheme(scheme.to_u8().into())
-        .with_public_key(public_key)
+        .with_raw_bytes(raw_bytes)
 }
 
 #[cfg(test)]
@@ -291,7 +291,7 @@ mod tests {
             request.scheme,
             Some(SignatureScheme::Ed25519.to_u8().into())
         );
-        assert_eq!(request.public_key.as_deref(), Some(&[7; 32][..]));
+        assert_eq!(request.raw_bytes.as_deref(), Some(&[7; 32][..]));
         assert_eq!(
             request.read_mask,
             Some(OwnedObjectReadMask::from(OwnedObjectField::BCS).into())
@@ -327,7 +327,7 @@ mod tests {
             Some(SignatureScheme::Multisig.to_u8().into())
         );
         assert_eq!(
-            request.public_key.map(Vec::from),
+            request.raw_bytes.map(Vec::from),
             Some(BcsData::serialize(&committee).unwrap().into())
         );
         assert_eq!(
@@ -351,7 +351,7 @@ mod tests {
             request.scheme,
             Some(SignatureScheme::Ed25519.to_u8().into())
         );
-        assert_eq!(request.public_key.as_deref(), Some(&[7; 32][..]));
+        assert_eq!(request.raw_bytes.as_deref(), Some(&[7; 32][..]));
         assert_eq!(
             request.read_mask,
             Some(OwnedObjectReadMask::from(OwnedObjectField::REFERENCE_OBJECT_ID).into())
@@ -374,7 +374,7 @@ mod tests {
             Some(SignatureScheme::Multisig.to_u8().into())
         );
         assert_eq!(
-            request.public_key.map(Vec::from),
+            request.raw_bytes.map(Vec::from),
             Some(BcsData::serialize(&committee).unwrap().into())
         );
         assert_eq!(

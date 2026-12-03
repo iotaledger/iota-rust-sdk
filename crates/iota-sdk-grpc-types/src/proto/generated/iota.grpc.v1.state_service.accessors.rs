@@ -158,12 +158,12 @@ mod _accessor_impls {
             self.scheme = Some(field);
             self
         }
-        /// Sets `public_key` with the provided value.
-        pub fn with_public_key<T: Into<::prost::bytes::Bytes>>(
+        /// Sets `raw_bytes` with the provided value.
+        pub fn with_raw_bytes<T: Into<::prost::bytes::Bytes>>(
             mut self,
             field: T,
         ) -> Self {
-            self.public_key = Some(field.into());
+            self.raw_bytes = Some(field.into());
             self
         }
         /// Sets `page_size` with the provided value.

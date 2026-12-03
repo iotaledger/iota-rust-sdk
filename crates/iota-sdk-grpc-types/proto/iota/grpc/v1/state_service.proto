@@ -153,9 +153,9 @@ message ListSmartAccountsByKeyRequest {
   // `0x01` Secp256k1, `0x02` Secp256r1, `0x03` MultiSig or `0x06` Passkey.
   optional uint32 scheme = 1;
 
-  // Required. The public key bytes, without the scheme flag. For MultiSig, the
+  // Required. The key material, without the scheme flag. For MultiSig, the
   // BCS-encoded committee.
-  optional bytes public_key = 2;
+  optional bytes raw_bytes = 2;
 
   // The maximum number of `SmartAccount`s to return. The service may return fewer than this value.
   // If unspecified, at most `50` entries will be returned.
