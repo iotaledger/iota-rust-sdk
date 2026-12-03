@@ -276,6 +276,7 @@ jobs:
           echo "PR_NUM=$(echo "${{ steps.pr-create-rust.outputs.pr-url }}" | sed -nr 's|.*/pull/(.*)|\1|p')" >> $GITHUB_ENV
           echo "PKG_ROOT=crates/${{ inputs.package }}" >> $GITHUB_ENV
           echo "VERSION_TAG=v${{ steps.pr-create-rust.outputs.version }}" >> $GITHUB_ENV
+          echo "NEW_VERSION=${{ steps.pr-create-rust.outputs.version }}" >> $GITHUB_ENV
 
       - name: Set release notes env vars (Go)
         if: inputs.package == 'iota-go-sdk'
