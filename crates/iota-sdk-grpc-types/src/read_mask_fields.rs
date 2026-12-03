@@ -519,7 +519,8 @@ define_field_paths! {
         END = "end",
         /// The reference gas price during the epoch (in NANOS).
         REFERENCE_GAS_PRICE = "reference_gas_price",
-        /// All protocol configuration fields.
+        /// All protocol configuration fields except the feature flags and attributes, which are
+        /// returned only when requested explicitly.
         PROTOCOL_CONFIG = "protocol_config",
         /// The protocol version.
         PROTOCOL_CONFIG_PROTOCOL_VERSION = "protocol_config.protocol_version",

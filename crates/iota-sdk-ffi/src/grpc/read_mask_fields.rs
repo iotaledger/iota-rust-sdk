@@ -253,7 +253,8 @@ read_mask_fields! {
         END,
         /// The reference gas price during the epoch (in NANOS).
         REFERENCE_GAS_PRICE,
-        /// All protocol configuration fields.
+        /// All protocol configuration fields except the feature flags and attributes, which are
+        /// returned only when requested explicitly.
         PROTOCOL_CONFIG,
         /// The protocol version.
         PROTOCOL_CONFIG_PROTOCOL_VERSION,
