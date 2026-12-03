@@ -377,7 +377,10 @@ impl StructTag {
     add_struct_tag_ctor!(
         FRAMEWORK,
         smart_account::SmartAccount,
-        builtin_authenticator_functions::PublicKeyFieldName
+        builtin_authenticator_functions::PublicKeyFieldName,
+        builtin_authenticator_functions::PublicKeyAttached,
+        builtin_authenticator_functions::PublicKeyDetached,
+        builtin_authenticator_functions::PublicKeyRotated
     );
     add_struct_tag_ctor!(
         SYSTEM,
@@ -524,6 +527,31 @@ mod tests {
         let recv_no_params: StructTag = "0x2::transfer::Receiving".parse().unwrap();
         assert!(recv_ok.is_transfer_receiving());
         assert!(!recv_no_params.is_transfer_receiving());
+    }
+
+    #[cfg(feature = "unstable")]
+    #[test]
+    fn builtin_authenticator_event_tags() {
+        for (tag, expected) in [
+            (
+                StructTag::new_public_key_attached(),
+                "0x2::builtin_authenticator_functions::PublicKeyAttached",
+            ),
+            (
+                StructTag::new_public_key_detached(),
+                "0x2::builtin_authenticator_functions::PublicKeyDetached",
+            ),
+            (
+                StructTag::new_public_key_rotated(),
+                "0x2::builtin_authenticator_functions::PublicKeyRotated",
+            ),
+        ] {
+            assert_eq!(tag, expected.parse().unwrap());
+        }
+        assert!(StructTag::new_public_key_attached().is_public_key_attached());
+        assert!(!StructTag::new_public_key_detached().is_public_key_attached());
+        assert!(StructTag::new_public_key_detached().is_public_key_detached());
+        assert!(StructTag::new_public_key_rotated().is_public_key_rotated());
     }
 
     /// The generic constructors fill in `type_params` with the supplied inner type — they don't

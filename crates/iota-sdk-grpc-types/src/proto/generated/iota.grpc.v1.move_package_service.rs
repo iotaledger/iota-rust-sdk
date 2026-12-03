@@ -196,7 +196,9 @@ pub mod move_package_service_server {
         ) -> std::result::Result<
             tonic::Response<super::ListPackageVersionsResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
     }
     #[derive(Debug)]
     pub struct MovePackageServiceServer<T> {
