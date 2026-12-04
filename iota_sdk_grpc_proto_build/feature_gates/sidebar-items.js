@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_CHECKED_OPTIONS"],"enum":["Predicate"],"fn":["edit_file","gate_enum_value_arms","gate_impl_items","gate_items","gate_unique","insert_cfg","read_option"],"struct":["Cfg","FeatureGates","GatedEnumValue","GatedMethod"]};

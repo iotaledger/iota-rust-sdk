@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["add_default_bodies","add_default_body"]};
