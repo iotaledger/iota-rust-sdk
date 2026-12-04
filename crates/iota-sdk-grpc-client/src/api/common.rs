@@ -162,6 +162,11 @@ pub enum ProtocolError {
         expected: TransactionDigest,
         actual: TransactionDigest,
     },
+
+    /// A list call answered a page request with the same next page token it was sent, so the next
+    /// request would ask for that page again.
+    #[error("the server returned the page token it was sent as the next page token")]
+    RepeatedPageToken,
 }
 
 /// Errors during checkpoint data stream reassembly.
@@ -663,6 +668,10 @@ macro_rules! define_list_query {
             ///
             /// If `limit` is `None`, collects all items across all pages. A limit of 0 is sent to
             /// the node as a page size of 0, which the node rejects.
+            ///
+            /// Fails with [`ProtocolError::RepeatedPageToken`](crate::ProtocolError::RepeatedPageToken)
+            /// if the server answers a request with the page token it was sent, which would
+            /// otherwise make this loop forever.
             pub async fn collect(
                 self,
                 limit: impl Into<Option<u32>>,
@@ -681,8 +690,9 @@ macro_rules! define_list_query {
                     {
                         request = request.with_page_size(ps);
                     }
-                    if let Some(token) = next_page_token.take() {
-                        request = request.with_page_token(token);
+                    let sent_page_token = next_page_token.take();
+                    if let Some(token) = &sent_page_token {
+                        request = request.with_page_token(token.clone());
                     }
                     if let Some(max_size) = self.max_message_size {
                         request = request.with_max_message_size_bytes(
@@ -708,6 +718,11 @@ macro_rules! define_list_query {
                     }
 
                     match body.next_page_token {
+                        Some(token) if sent_page_token.as_ref() == Some(&token) => {
+                            return Err($crate::api::GrpcError::Protocol(
+                                $crate::api::ProtocolError::RepeatedPageToken,
+                            ));
+                        }
                         Some(token) => next_page_token = Some(token),
                         None => break,
                     }
