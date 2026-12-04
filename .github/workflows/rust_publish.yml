@@ -37,8 +37,17 @@ jobs:
           echo "Setting owners of $pkg"
           cargo release owner -p "$pkg" --allow-branch "*" --no-confirm --execute
 
+  update-iota:
+    needs: publish
+    runs-on: ubuntu-latest
+    concurrency:
+      group: update-iota
+      cancel-in-progress: true
+    steps:
+      - name: Wait for further crates to be published
+        run: sleep 1800
+
       - name: Start the Rust SDK update in iota
-        if: startsWith(github.event.release.tag_name, 'iota-sdk-v')
         env:
           GH_TOKEN: ${{ secrets.IOTA_UPDATE_RUST_SDK_TOKEN }}
         run: gh workflow run update_rust_sdk.yml --repo iotaledger/iota --ref develop
