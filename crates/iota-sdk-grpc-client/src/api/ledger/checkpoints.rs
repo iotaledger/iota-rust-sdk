@@ -31,7 +31,8 @@ use crate::{
     GrpcClient, GrpcError, InterceptedChannel,
     api::{
         CheckpointResponse, CheckpointStreamError, CheckpointStreamItem, GrpcResult,
-        MetadataEnvelope, ProtocolError, TryFromProtoError, define_query, saturating_usize_to_u32,
+        MetadataEnvelope, ProtocolError, TryFromProtoError, define_query, rpc_span,
+        saturating_usize_to_u32, status_code,
     },
 };
 
@@ -107,7 +108,7 @@ impl GetCheckpointQuery {
         let response = service_client.get_checkpoint(request).await?;
         let (stream, metadata) = MetadataEnvelope::from(response).into_parts();
 
-        let reassembled = GrpcClient::reassemble_checkpoint_data_stream(stream);
+        let reassembled = GrpcClient::reassemble_checkpoint_data_stream(stream, rpc_span());
         futures::pin_mut!(reassembled);
 
         // Skip any progress messages and find the first checkpoint
@@ -150,10 +151,22 @@ impl CheckpointStreamOptions {
         let response = service_client.stream_checkpoints(request).await?;
         let (stream, metadata) = MetadataEnvelope::from(response).into_parts();
 
-        Ok(MetadataEnvelope::new(
-            Box::pin(GrpcClient::reassemble_checkpoint_data_stream(stream)),
-            metadata,
-        ))
+        let span = rpc_span();
+        let stream = GrpcClient::reassemble_checkpoint_data_stream(stream, span.clone()).inspect(
+            move |item| {
+                if let Err(error) = item {
+                    span.in_scope(|| {
+                        tracing::debug!(
+                            status_code = status_code(error),
+                            %error,
+                            "checkpoint stream failed"
+                        )
+                    });
+                }
+            },
+        );
+
+        Ok(MetadataEnvelope::new(Box::pin(stream), metadata))
     }
 
     fn into_request(
@@ -554,6 +567,7 @@ impl GrpcClient {
     /// [`CheckpointStreamItem::Progress`] when a progress message arrives.
     fn reassemble_checkpoint_data_stream<S, E>(
         stream: S,
+        span: tracing::Span,
     ) -> impl Stream<Item = GrpcResult<CheckpointStreamItem>>
     where
         S: Stream<
@@ -636,6 +650,12 @@ impl GrpcClient {
                             }.into()))?;
                         }
 
+                        span.in_scope(|| tracing::trace!(
+                            sequence_number,
+                            transactions = current_transactions.len(),
+                            events = current_events.len(),
+                            "checkpoint reassembled"
+                        ));
                         let response = CheckpointResponse {
                             sequence_number,
                             summary: current_summary.take(),
@@ -649,6 +669,10 @@ impl GrpcClient {
                     }
 
                     Some(checkpoint_data::Payload::Progress(progress)) => {
+                        span.in_scope(|| tracing::trace!(
+                            latest_scanned_sequence_number = progress.latest_scanned_sequence_number,
+                            "checkpoint stream progress"
+                        ));
                         yield CheckpointStreamItem::Progress {
                             latest_scanned_sequence_number: progress.latest_scanned_sequence_number,
                         };
