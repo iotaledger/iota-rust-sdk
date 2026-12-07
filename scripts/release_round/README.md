@@ -28,28 +28,30 @@ requirement in the root `Cargo.toml`.
 
 ## After the merge
 
-- `release.yml` creates a draft release for every package whose version the PR
-  changed.
-- Publishing a crate's draft publishes, in dependency order, every crate whose
-  release is published, skipping versions already on crates.io. A crate waits
-  until its in-workspace dependencies are on crates.io, so the drafts can be
-  published in any order.
-- Publishing a binding's draft runs its `*_publish.yml`, as for a single
-  release.
+`release.yml` releases every package whose version the PR changed, for a round
+as for a single-package release PR:
+
+1. It publishes the crates with `cargo release publish`, which goes in
+   dependency order and skips versions already on crates.io.
+2. It creates a GitHub release and tag for every crate on crates.io, also after
+   a failed publish.
+3. It creates the binding releases with the GitHub App token, so that each runs
+   its `*_publish.yml`. The bindings build from the merged commit, not from
+   crates.io, so a failed crate publish doesn't hold them back.
 
 ## If something fails
 
 - **CI red on the round PR:** fix on `develop` and run the round again; it
   replaces the PR.
-- **Draft release creation fails:** re-run `release.yml`; it skips the packages
-  that already have a release.
-- **A publish fails, no code fix needed** (e.g. a registry timeout): re-run the
-  failed workflow. For crates, that publishes the ones still missing from
-  crates.io; each binding has its own `*_publish.yml`.
-- **A publish fails and needs a code fix:** leave the tags, fix on `develop` and
-  run a new round; the packages that didn't publish get the next version.
-  `make release-status` counts a tag as released, so add the failed packages
-  the fix didn't touch as overrides.
+- **`release.yml` fails, no code fix needed** (e.g. a registry timeout): re-run
+  it; it skips the crates already on crates.io and the packages that already
+  have a release.
+- **A binding's publish fails, no code fix needed:** re-run its
+  `*_publish.yml`.
+- **A publish fails and needs a code fix:** fix on `develop` and run a new
+  round. A crate that didn't publish has no tag, so `make release-status`
+  reports it as due and the round gives it the next version. A binding that
+  failed has its tag; add it as an override if no crate is due.
 
 ## Running the script
 
@@ -61,8 +63,8 @@ python3 scripts/release_round/release_round.py bump --level minor --overrides "i
 # The packages whose version changed since a revision, as `<package> <version>`.
 python3 scripts/release_round/release_round.py pending --base origin/develop
 
-# The crates the publish workflow would publish from this checkout.
-python3 scripts/release_round/release_round.py publishable
+# The crates among those packages that aren't on crates.io yet.
+python3 scripts/release_round/release_round.py pending --base origin/develop | python3 scripts/release_round/release_round.py unpublished
 ```
 
 Requires Python 3.11+.

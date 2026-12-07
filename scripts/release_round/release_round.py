@@ -5,11 +5,10 @@
   named in overrides and, when any crate is released, the bindings, and
   writes their changelog entries. It prints the PR body.
 - `pending` lists the packages whose version changed between two revisions,
-  as `<package> <version>` lines: `release.yml` creates a draft release for
-  each once a round is merged, and the release check packages the crates.
-- `publishable` lists, in publish order, the crates whose version is not on
-  crates.io yet, whose release is published and whose in-workspace
-  dependencies are on crates.io or publishable too.
+  as `<package> <version>` lines: `release.yml` releases each once a round is
+  merged, and the release check packages the crates.
+- `unpublished` reads `<package> <version>` lines and lists the crates among
+  them whose version is not on crates.io yet.
 """
 
 from __future__ import annotations
@@ -203,8 +202,7 @@ def bump(level: str, overrides_text: str, bindings_text: str) -> None:
                 *rows,
                 "",
                 "To change a version, edit it and the matching `CHANGELOG.md` header in this PR."
-                " Once merged, a draft release is created for every package whose version this"
-                " PR changed.",
+                " Merging it publishes every package whose version it changed.",
             ]
         )
     )
@@ -225,25 +223,10 @@ def pending(base: str, head: str, crates_only: bool) -> None:
             print(f"{name} {new}")
 
 
-def publishable() -> None:
-    crates = release_status.load_crates()
-    # Whether the crate's version is on crates.io, or gets published in this run.
-    available: dict[str, bool] = {}
-    for name in release_status.publish_order(crates):
-        crate = crates[name]
-        if on_crates_io(name, crate.version):
-            available[name] = True
-            continue
-        released = bool(release_status.git("tag", "-l", f"{name}-v{crate.version}").strip())
-        waiting = [dep for dep in sorted(crate.deps) if not available[dep]]
-        available[name] = released and not waiting
-        if available[name]:
+def unpublished(lines: list[str]) -> None:
+    for name, version in (line.split() for line in lines if line.strip()):
+        if name.startswith("iota-sdk") and not on_crates_io(name, version):
             print(name)
-        elif released:
-            print(
-                f"{name} {crate.version}: waits for {', '.join(waiting)} to be published",
-                file=sys.stderr,
-            )
 
 
 def main() -> None:
@@ -272,7 +255,10 @@ def main() -> None:
     pending_parser.add_argument("--head", default="HEAD", help="revision to compare (default: HEAD)")
     pending_parser.add_argument("--crates", action="store_true", help="list the crates only")
 
-    commands.add_parser("publishable", help="list the crates to publish to crates.io")
+    commands.add_parser(
+        "unpublished",
+        help="list the crates of the `<package> <version>` lines on stdin that aren't on crates.io",
+    )
 
     args = parser.parse_args()
     if args.command == "bump":
@@ -280,7 +266,7 @@ def main() -> None:
     elif args.command == "pending":
         pending(args.base, args.head, args.crates)
     else:
-        publishable()
+        unpublished(sys.stdin.read().splitlines())
 
 
 if __name__ == "__main__":
