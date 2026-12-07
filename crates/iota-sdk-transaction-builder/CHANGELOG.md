@@ -1,3 +1,9 @@
+## [1.2.0] - 2026-12-07
+
+### ⚙️ Miscellaneous Tasks
+
+- Allow deprecated rustls ring default_provider (#1905)
+
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features

@@ -1,3 +1,9 @@
+## [1.2.0] - 2026-12-07
+
+### ⚙️ Miscellaneous Tasks
+
+- *(graphql)* Sync the schema and gate the smartAccounts query behind unstable (#1908)
+
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features
