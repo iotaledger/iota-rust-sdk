@@ -7,6 +7,8 @@
 - `pending` lists the packages whose version changed between two revisions,
   as `<package> <version>` lines: `release.yml` releases each once a round is
   merged, and the release check packages the crates.
+- `versions` prints the version of each package given at a revision, as
+  `<package> <version>` lines.
 - `unpublished` reads `<package> <version>` lines and lists the crates among
   them whose version is not on crates.io yet.
 """
@@ -236,6 +238,20 @@ def pending(base: str, head: str, crates_only: bool) -> None:
             print(f"{name} {new}")
 
 
+def versions(names: list[str], rev: str) -> None:
+    crates = release_status.load_crates()
+    for name in names:
+        if name in crates:
+            version = crate_version(rev, crates[name])
+        elif name in BINDINGS:
+            version = binding_version(rev, name)
+        else:
+            sys.exit(f"unknown package `{name}`")
+        if version is None:
+            sys.exit(f"`{name}` has no version at {rev}")
+        print(f"{name} {version}")
+
+
 def unpublished(lines: list[str]) -> None:
     for name, version in (line.split() for line in lines if line.strip()):
         if name.startswith("iota-sdk") and not on_crates_io(name, version):
@@ -268,6 +284,10 @@ def main() -> None:
     pending_parser.add_argument("--head", default="HEAD", help="revision to compare (default: HEAD)")
     pending_parser.add_argument("--crates", action="store_true", help="list the crates only")
 
+    versions_parser = commands.add_parser("versions", help="print the version of packages")
+    versions_parser.add_argument("packages", nargs="*", help="crate or binding names")
+    versions_parser.add_argument("--rev", default="HEAD", help="revision to read (default: HEAD)")
+
     commands.add_parser(
         "unpublished",
         help="list the crates of the `<package> <version>` lines on stdin that aren't on crates.io",
@@ -278,6 +298,8 @@ def main() -> None:
         bump(args.level, args.overrides, args.bindings)
     elif args.command == "pending":
         pending(args.base, args.head, args.crates)
+    elif args.command == "versions":
+        versions(args.packages, args.rev)
     else:
         unpublished(sys.stdin.read().splitlines())
 

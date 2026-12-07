@@ -28,8 +28,9 @@ requirement in the root `Cargo.toml`.
 
 ## After the merge
 
-`release.yml` releases every package whose version the PR changed, for a round
-as for a single-package release PR:
+`release.yml` releases every package whose version the round's branch changed,
+or the package a single-package release PR's branch names, at its version in the
+merged commit:
 
 1. It publishes the crates with `cargo release publish`, which goes in
    dependency order and skips versions already on crates.io.
