@@ -1,0 +1,110 @@
+name: Release round
+
+on:
+  workflow_dispatch:
+    inputs:
+      level:
+        type: choice
+        description: |
+          The version bump of every package in the round, unless overridden.
+          A crate that `make release-status` marks `RELEASE (minor)` gets at least a minor bump.
+
+          Possible values:
+          - major:   Increase the major version (x.0.0)
+          - minor:   Increase the minor version (x.y.0)
+          - patch:   Increase the patch version (x.y.z)
+          - release: Remove the pre-version (x.y.z)
+          - rc:      Increase the rc pre-version (x.y.z-rc.M)
+          - beta:    Increase the beta pre-version (x.y.z-beta.M)
+          - alpha:   Increase the alpha pre-version (x.y.z-alpha.M)
+        default: minor
+        options:
+          - major
+          - minor
+          - patch
+          - release
+          - rc
+          - beta
+          - alpha
+      overrides:
+        type: string
+        required: false
+        description: |
+          Space-separated `<package>=<level or version>`, e.g. `iota-sdk-move-types=major iota-python-sdk=3.0.0`.
+          An override also adds a package that isn't due.
+      bindings:
+        type: string
+        required: false
+        default: go kotlin python swift wasm
+        description: The bindings to release when any crate is released, space-separated, or `none`.
+
+permissions:
+  contents: read
+
+jobs:
+  release-round:
+    name: Open the release round PR
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    steps:
+      # A PR opened with the default token doesn't trigger CI
+      - name: Generate a GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.IOTA_GH_APP_ID }}
+          private-key: ${{ secrets.IOTA_GH_APP_PRIVATE_KEY }}
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # release-status and git-cliff walk the history since each release tag
+          fetch-depth: 0
+
+      - name: Install cargo-release
+        uses: taiki-e/install-action@5b4d68e2e660441203ab128a23676f1e4faf1532 # v2.86.3
+        with:
+          tool: cargo-release@0.25.20
+
+      - name: Install git-cliff
+        uses: taiki-e/install-action@5b4d68e2e660441203ab128a23676f1e4faf1532 # v2.86.3
+        with:
+          tool: git-cliff
+
+      - name: Bump the versions and write the changelogs
+        env:
+          LEVEL: ${{ inputs.level }}
+          OVERRIDES: ${{ inputs.overrides }}
+          BINDINGS: ${{ inputs.bindings }}
+        run: |
+          python3 scripts/release_round/release_round.py bump --level "$LEVEL" --overrides "$OVERRIDES" --bindings "$BINDINGS" > "$RUNNER_TEMP/body.md"
+          echo "DATE=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
+
+      - name: Open the PR
+        id: pr
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          # develop requires signed commits, which a merge commit or a rebase
+          # merge would bring in as they are
+          sign-commits: true
+          commit-message: "release: release round ${{ env.DATE }}"
+          title: "release: release round ${{ env.DATE }}"
+          body-path: ${{ runner.temp }}/body.md
+          branch: release/round/${{ env.DATE }}
+          base: develop
+          delete-branch: true
+
+      - name: Close the previous round PRs
+        if: steps.pr.outputs.pull-request-number
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR: ${{ steps.pr.outputs.pull-request-number }}
+        run: |
+          gh pr list --base develop --state open --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("release/round/")) | .number' |
+            while read -r number; do
+              if [ "$number" != "$PR" ]; then
+                gh pr close "$number" --delete-branch --comment "Superseded by #$PR."
+              fi
+            done
