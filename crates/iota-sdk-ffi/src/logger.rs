@@ -90,12 +90,13 @@ pub trait Logger: ThreadSafety + Debug {
 
 /// Forwards the SDK's log events at `max_level` and more severe to `logger`,
 /// replacing any logger installed before. Passing no logger stops forwarding.
+///
+/// If the process already has a global `tracing` subscriber, this does
+/// nothing: that subscriber keeps receiving the events and `logger` gets none.
 #[uniffi::export]
 pub fn set_logger(logger: Option<Arc<dyn Logger>>, max_level: LogLevel) {
     static INSTALL: Once = Once::new();
     INSTALL.call_once(|| {
-        // Fails only when the host process already installed a global subscriber, in which
-        // case that subscriber receives the events instead.
         let _ = tracing_subscriber::registry().with(ForwardLayer).try_init();
     });
 
