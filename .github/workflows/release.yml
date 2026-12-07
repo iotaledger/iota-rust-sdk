@@ -131,16 +131,16 @@ jobs:
       # the binding releases need this token to run their `*_publish.yml`.
       - name: Generate a GitHub App token
         id: app-token
-        if: ${{ !cancelled() && steps.packages.outputs.bindings == 'true' }}
+        if: steps.packages.outputs.bindings == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.IOTA_GH_APP_ID }}
           private-key: ${{ secrets.IOTA_GH_APP_PRIVATE_KEY }}
 
-      # The bindings build from this commit, not from crates.io, so a failed
-      # crate publish doesn't hold them back.
+      # Only once every crate is published and released, in case the crates
+      # need adjusting. A re-run releases the bindings along with the crates.
       - name: Create the binding releases
-        if: ${{ !cancelled() && steps.packages.outputs.bindings == 'true' }}
+        if: steps.packages.outputs.bindings == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
