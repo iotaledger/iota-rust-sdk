@@ -23,7 +23,7 @@ use tracing_subscriber::{Layer, layer::Context, prelude::*, registry::LookupSpan
 use crate::helpers::ThreadSafety;
 
 /// The severity of a log event.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum LogLevel {
     Error,
     Warn,
