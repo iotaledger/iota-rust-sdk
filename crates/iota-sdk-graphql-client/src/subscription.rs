@@ -19,7 +19,7 @@ use reqwest::Url;
 
 use crate::{
     GraphQLClient,
-    client::response_to_result,
+    client::{mask_credentials, response_to_result},
     error::{GraphQLError, GraphQLResult, query_error},
     query_types::{
         Event, EventSubscriptionPayload, EventsSubscription, EventsSubscriptionArgs,
@@ -90,8 +90,10 @@ impl EventsSubscriptionBuilder {
             filter,
             start_after,
         } = self;
+        let url = client.ws_url().ok().map(|url| mask_credentials(&url));
         reconnecting_subscription(
             "EventsSubscription",
+            url,
             move |cursor| {
                 let filter = filter.clone().map(Into::into);
                 let client = client.clone();
@@ -171,8 +173,10 @@ impl TransactionsSubscriptionBuilder {
             filter,
             start_after,
         } = self;
+        let url = client.ws_url().ok().map(|url| mask_credentials(&url));
         reconnecting_subscription(
             "TransactionsSubscription",
+            url,
             move |cursor| {
                 let filter = filter.clone().map(Into::into);
                 let client = client.clone();
@@ -334,6 +338,7 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
 /// [`GraphQLError::OutdatedClient`].
 fn reconnecting_subscription<'a, T, C, Fut, S>(
     operation: &'static str,
+    url: Option<Url>,
     connect: C,
     initial_cursor: Option<String>,
 ) -> impl Stream<Item = GraphQLResult<T>> + Unpin + 'a
@@ -344,7 +349,11 @@ where
     S: Stream<Item = GraphQLResult<Outcome<T>>> + Unpin + 'a,
 {
     Box::pin(async_stream::stream! {
-        let span = tracing::debug_span!("subscription", "graphql.operation.name" = operation);
+        let span = tracing::debug_span!(
+            "subscription",
+            "graphql.operation.name" = operation,
+            "url.full" = url.map(tracing::field::display),
+        );
         let mut cursor = initial_cursor;
         let mut backoff = INITIAL_BACKOFF;
         loop {
@@ -604,6 +613,7 @@ mod tests {
         let attempts = std::cell::Cell::new(0);
         let stream = reconnecting_subscription(
             "Test",
+            None,
             |_| {
                 attempts.set(attempts.get() + 1);
                 async move { Err::<futures::stream::Empty<GraphQLResult<Outcome<()>>>, _>(error()) }
