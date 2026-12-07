@@ -75,8 +75,8 @@ pub struct LogEvent {
     pub message: String,
     /// The event's fields other than the message, formatted as strings.
     pub fields: HashMap<String, String>,
-    /// The innermost span the event was emitted in, if any.
-    pub span: Option<LogSpan>,
+    /// The spans the event was emitted in, outermost first.
+    pub spans: Vec<LogSpan>,
 }
 
 /// Receives the SDK's log events. Install one with `set_logger`.
@@ -273,20 +273,28 @@ where
         let metadata = event.metadata();
         let mut visitor = FieldVisitor::default();
         event.record(&mut visitor);
-        let span = ctx.event_span(event).map(|span| LogSpan {
-            name: span.name().to_owned(),
-            fields: span
-                .extensions()
-                .get::<SpanFields>()
-                .map(|SpanFields(fields)| fields.clone())
-                .unwrap_or_default(),
-        });
+        let spans = ctx
+            .event_scope(event)
+            .map(|scope| {
+                scope
+                    .from_root()
+                    .map(|span| LogSpan {
+                        name: span.name().to_owned(),
+                        fields: span
+                            .extensions()
+                            .get::<SpanFields>()
+                            .map(|SpanFields(fields)| fields.clone())
+                            .unwrap_or_default(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let event = LogEvent {
             level: metadata.level().into(),
             target: metadata.target().to_owned(),
             message: visitor.message.unwrap_or_default(),
             fields: visitor.fields,
-            span,
+            spans,
         };
 
         let _guard = InLoggerGuard::enter();
@@ -331,8 +339,9 @@ mod tests {
         let recorder = Arc::new(Recorder::default());
         set_logger(Some(recorder.clone()), LogLevel::Debug);
 
-        let span = tracing::debug_span!("request", rpc.method = "GetObject");
-        span.in_scope(|| {
+        let outer = tracing::debug_span!("wait", digest = "abc");
+        let inner = tracing::debug_span!(parent: &outer, "request", rpc.method = "GetObject");
+        inner.in_scope(|| {
             tracing::debug!(elapsed_ms = 3, "done");
             tracing::trace!("dropped");
         });
@@ -344,9 +353,11 @@ mod tests {
             assert_eq!(event.level, LogLevel::Debug);
             assert_eq!(event.message, "done");
             assert_eq!(event.fields["elapsed_ms"], "3");
-            let span = event.span.as_ref().unwrap();
-            assert_eq!(span.name, "request");
-            assert_eq!(span.fields["rpc.method"], "GetObject");
+            assert_eq!(event.spans.len(), 2);
+            assert_eq!(event.spans[0].name, "wait");
+            assert_eq!(event.spans[0].fields["digest"], "abc");
+            assert_eq!(event.spans[1].name, "request");
+            assert_eq!(event.spans[1].fields["rpc.method"], "GetObject");
         }
 
         set_logger(None, LogLevel::Trace);
