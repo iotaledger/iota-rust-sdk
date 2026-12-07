@@ -157,7 +157,7 @@ impl CheckpointStreamOptions {
                 if let Err(error) = item {
                     span.in_scope(|| {
                         tracing::debug!(
-                            status_code = status_code(error),
+                            "rpc.grpc.status_code" = status_code(error),
                             %error,
                             "checkpoint stream failed"
                         )

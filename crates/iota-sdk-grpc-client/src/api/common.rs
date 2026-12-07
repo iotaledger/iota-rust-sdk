@@ -33,8 +33,8 @@ const RPC_SPAN: &str = "grpc_request";
 pub(crate) async fn in_rpc_span<T>(rpc: impl Future<Output = GrpcResult<T>>) -> GrpcResult<T> {
     let span = tracing::debug_span!(
         RPC_SPAN,
-        method = tracing::field::Empty,
-        status_code = tracing::field::Empty,
+        "rpc.method" = tracing::field::Empty,
+        "rpc.grpc.status_code" = tracing::field::Empty,
     );
     async {
         let start = std::time::Instant::now();
@@ -42,11 +42,11 @@ pub(crate) async fn in_rpc_span<T>(rpc: impl Future<Output = GrpcResult<T>>) -> 
         let elapsed_ms = start.elapsed().as_millis() as u64;
         match &result {
             Ok(_) => {
-                span.record("status_code", tonic::Code::Ok as i32);
+                span.record("rpc.grpc.status_code", tonic::Code::Ok as i32);
                 tracing::debug!(elapsed_ms, "ok");
             }
             Err(error) => {
-                span.record("status_code", status_code(error));
+                span.record("rpc.grpc.status_code", status_code(error));
                 tracing::debug!(elapsed_ms, %error, "failed");
             }
         }
@@ -71,7 +71,7 @@ pub(crate) fn rpc_span() -> tracing::Span {
 
 /// Record the RPC being sent on the span [`in_rpc_span`] opened.
 pub(crate) fn record_rpc(method: &tonic::GrpcMethod<'_>) {
-    rpc_span().record("method", method.method());
+    rpc_span().record("rpc.method", method.method());
 }
 
 /// The status the server sent with `error`, if it sent one.

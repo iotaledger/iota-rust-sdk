@@ -271,6 +271,11 @@ impl TransactionBuilderExecutionClient for GrpcClient {
             .instrument(tracing::debug_span!("wait_for_transaction", %digest))
             .await
             .map_err(|_| {
+                tracing::debug!(
+                    %digest,
+                    timeout_ms = WAIT_FOR_TRANSACTION_TIMEOUT.as_millis() as u64,
+                    "wait for transaction timed out"
+                );
                 GrpcError::from(tonic::Status::deadline_exceeded(format!(
                     "timed out waiting for transaction {digest} after {}s",
                     WAIT_FOR_TRANSACTION_TIMEOUT.as_secs()
