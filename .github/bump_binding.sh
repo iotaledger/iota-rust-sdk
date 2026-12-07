@@ -40,9 +40,16 @@ new_version() {
     fi
 }
 
-# Replaces <old> by <new> in <file>; BSD and GNU sed take different `-i` arguments.
+# Replaces <old> by <new> in <file>, failing when <old> isn't there, so that a
+# version line that can't be read fails the bump instead of leaving the file as is.
+# BSD and GNU sed take different `-i` arguments.
 replace() {
     sed -i.bak "s/$2/$3/" "$1"
+    if [ "${2#^}" != "$3" ] && cmp -s "$1" "$1.bak"; then
+        rm "$1.bak"
+        echo "No match for \`$2\` in $1" >&2
+        exit 1
+    fi
     rm "$1.bak"
 }
 
@@ -66,7 +73,7 @@ case "$PACKAGE" in
         CONFIG="$ROOT/build.gradle.kts"
         CURRENT=$(sed -nr 's|^version = "(.*)"|\1|p' "$CONFIG")
         NEW_VERSION=$(new_version "$CURRENT")
-        replace "$CONFIG" "version = \"$CURRENT\"" "version = \"$NEW_VERSION\""
+        replace "$CONFIG" "^version = \"$CURRENT\"" "version = \"$NEW_VERSION\""
         ;;
     iota-python-sdk)
         ROOT=bindings/python
@@ -75,7 +82,7 @@ case "$PACKAGE" in
         CURRENT=$(pep440_to_semver "$CURRENT_PEP440")
         NEW_VERSION=$(new_version "$CURRENT")
         NEW_PEP440=$(semver_to_pep440 "$NEW_VERSION")
-        replace "$CONFIG" "version = \"$CURRENT_PEP440\"" "version = \"$NEW_PEP440\""
+        replace "$CONFIG" "^version = \"$CURRENT_PEP440\"" "version = \"$NEW_PEP440\""
         ;;
     iota-swift-sdk)
         # The version lives in the changelog only
