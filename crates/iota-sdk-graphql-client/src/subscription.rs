@@ -360,23 +360,30 @@ where
             match connect(cursor.clone()).await {
                 Ok(mut subscription) => {
                     span.in_scope(|| tracing::debug!(cursor = cursor.as_deref(), "connected"));
-                    while let Some(item) = subscription.next().await {
-                        match item {
-                            Ok(Outcome::Item { value, cursor: next }) => {
+                    loop {
+                        match subscription.next().await {
+                            Some(Ok(Outcome::Item { value, cursor: next })) => {
                                 if next.is_some() {
                                     cursor = next;
                                 }
                                 backoff = INITIAL_BACKOFF;
                                 yield Ok(value);
                             }
-                            // A negative count cannot happen; report 0 rather than its magnitude.
-                            Ok(Outcome::Lagged(count)) => yield Err(GraphQLError::Lagged {
-                                count: u32::try_from(count).unwrap_or(0),
-                            }),
-                            Ok(Outcome::Skip) => {}
-                            Err(error) => {
+                            Some(Ok(Outcome::Lagged(count))) => {
+                                span.in_scope(|| tracing::debug!(count, "lagged"));
+                                // A negative count cannot happen; report 0 rather than its magnitude.
+                                yield Err(GraphQLError::Lagged {
+                                    count: u32::try_from(count).unwrap_or(0),
+                                });
+                            }
+                            Some(Ok(Outcome::Skip)) => {}
+                            Some(Err(error)) => {
                                 span.in_scope(|| tracing::debug!(%error, "failed"));
                                 yield Err(error);
+                                break;
+                            }
+                            None => {
+                                span.in_scope(|| tracing::debug!("closed by server"));
                                 break;
                             }
                         }
