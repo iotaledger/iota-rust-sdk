@@ -184,12 +184,25 @@ def bump(level: str, overrides_text: str, bindings_text: str) -> None:
 
     commit = release_status.git("rev-parse", "HEAD").strip()
     rows = []
+    # `release.yml` releases the packages whose version changed, so a bump that
+    # lands on the current version would leave its package unreleased.
+    unchanged = []
     for name, value, reasons in planned:
         if name in crates:
+            current = crate_version("HEAD", crates[name])
             version = bump_crate(crates[name], value, commit)
         else:
+            current = binding_version("HEAD", name)
             version = bump_binding(name, value, commit)
+        if version == current:
+            unchanged.append(f"  {name} {version}")
         rows.append(f"| `{name}` | {value} | {version} | {', '.join(reasons)} |")
+    if unchanged:
+        sys.exit(
+            "The bump leaves these packages at their current version, so merging the round"
+            " wouldn't release them. If an earlier release of that version failed, re-run it;"
+            " otherwise override the package with another version:\n" + "\n".join(unchanged)
+        )
 
     print(
         "\n".join(
