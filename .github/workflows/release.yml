@@ -7,17 +7,30 @@ on:
 
 permissions:
   contents: write
+  # To wait for the earlier runs
+  actions: read
 
 jobs:
   release:
     name: Publish the released packages
     if: github.event.pull_request.merged == true && startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
-    # One release at a time, so that a run sees the releases of the one before
-    concurrency:
-      group: release
-      cancel-in-progress: false
     steps:
+      # One release at a time, so that a run sees the releases of the ones
+      # before. A concurrency group would cancel all but one waiting run.
+      - name: Wait for the earlier runs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          while true; do
+            count=$(gh run list --workflow release.yml --limit 100 --json databaseId,status \
+              --jq "[.[] | select(.databaseId < $GITHUB_RUN_ID and .status != \"completed\")] | length")
+            [ "$count" = 0 ] && break
+            echo "Waiting for $count earlier run(s) to complete"
+            sleep 30
+          done
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
