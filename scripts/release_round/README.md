@@ -10,9 +10,8 @@ through one PR. Run the **Release round** workflow
   `iota-sdk-move-types=major iota-python-sdk=3.0.0`. An override also adds a
   package that isn't due.
 - `bindings`: the bindings released along with the crates,
-  `go kotlin python swift wasm` by default, or `none`. C# is released only when
-  listed here or overridden, and no binding is released when no crate is,
-  unless overridden.
+  `go kotlin python swift wasm` by default, or `none`. No binding is released
+  when no crate is, unless overridden.
 
 The workflow bumps each package the way the pre-publish workflow does
 (`cargo release version` for crates, `.github/bump_binding.sh` for bindings),
