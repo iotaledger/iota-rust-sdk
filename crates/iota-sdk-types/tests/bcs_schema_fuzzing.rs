@@ -726,10 +726,28 @@ impl TestHarness {
     ///
     /// The deserializer rejects a `MoveAuthentication` error that wraps another one. The variant
     /// tag is a single byte followed by the wrapped error, so dropping repeated leading tags keeps
-    /// one level of wrapping.
+    /// one level of wrapping. That only holds while `MoveAuthentication` is the one variant that
+    /// contains an `execution-error`, which is asserted here.
     fn gen_execution_error(&mut self) -> Vec<u8> {
         const MOVE_AUTHENTICATION: u8 = 39;
         let expr = self.rule("execution-error");
+        let Expr::Alt(variants) = &expr else {
+            panic!("expected `execution-error` to be an enum, found {expr:?}");
+        };
+        let wrapping: Vec<&Expr> = variants
+            .iter()
+            .filter(|variant| self.reaches(variant, "execution-error", &mut HashSet::new()))
+            .collect();
+        assert!(
+            matches!(
+                wrapping.as_slice(),
+                [Expr::Concat(fields)]
+                    if matches!(fields.as_slice(), [Expr::Literal(MOVE_AUTHENTICATION), _])
+            ),
+            "`gen_execution_error` only keeps a `MoveAuthentication` error from wrapping another one \
+             when it is the only `execution-error` variant that contains an `execution-error`, but \
+             these variants do: {wrapping:?}; extend the generator to cover them"
+        );
         let mut out = self.gen_expr(expr, 0);
         let repeated = out
             .iter()
@@ -779,6 +797,33 @@ impl TestHarness {
             .expect("roaring serialize");
         out.extend(encode_bytes(&bitmap, &bitmap_bytes));
         out
+    }
+
+    /// Whether `expr` contains the rule `target`, directly or through the rules it refers to.
+    /// `seen` holds the rules already looked into.
+    fn reaches(&self, expr: &Expr, target: &str, seen: &mut HashSet<String>) -> bool {
+        match expr {
+            Expr::RuleRef(name) => {
+                name == target
+                    || (seen.insert(name.clone())
+                        && self
+                            .grammar
+                            .get(name)
+                            .is_some_and(|rule| self.reaches(rule, target, seen)))
+            }
+            Expr::Concat(exprs) | Expr::Alt(exprs) => {
+                exprs.iter().any(|expr| self.reaches(expr, target, seen))
+            }
+            Expr::Vector(inner) | Expr::Opt(inner) => self.reaches(inner, target, seen),
+            Expr::Map(key, value) => {
+                self.reaches(key, target, seen) || self.reaches(value, target, seen)
+            }
+            Expr::Empty
+            | Expr::Literal(_)
+            | Expr::ByteRange(..)
+            | Expr::Prim(_)
+            | Expr::FixedBytes(_) => false,
+        }
     }
 
     fn gen_expr(&mut self, expr: Expr, depth: usize) -> Vec<u8> {
