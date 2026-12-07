@@ -24,54 +24,45 @@ jobs:
         with:
           tool: git-cliff
 
-      - name: Extract tag/package/version from branch name
+      - name: List the packages to release
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          tag=$(echo "${{ github.head_ref }}" | sed -nr 's|release/(.*)/(.*)|\1-v\2|p')
-          echo "Tag: $tag"
-          echo "TAG=$tag" >> $GITHUB_ENV
-
-          package=$(echo "${{ github.head_ref }}" | sed -nr 's|release/(.*)/.*|\1|p')
-          echo "Package: $package"
-          echo "PACKAGE=$package" >> $GITHUB_ENV
-
-          version=$(echo "${{ github.head_ref }}" | sed -nr 's|release/.*/(.*)|\1|p')
-          echo "Version: $version"
-          echo "VERSION=$version" >> $GITHUB_ENV
-
-      - name: Create changelog
-        run: |
-          if [[ "$PACKAGE" == iota-sdk* ]]; then
-            PACKAGE_ROOT="crates/$PACKAGE"
-          elif [[ "$PACKAGE" == "iota-csharp-sdk" ]]; then
-            PACKAGE_ROOT="bindings/csharp"
-          elif [[ "$PACKAGE" == "iota-go-sdk" ]]; then
-            PACKAGE_ROOT="bindings/go"
-          elif [[ "$PACKAGE" == "iota-kotlin-sdk" ]]; then
-            PACKAGE_ROOT="bindings/kotlin"
-          elif [[ "$PACKAGE" == "iota-python-sdk" ]]; then
-            PACKAGE_ROOT="bindings/python"
-          elif [[ "$PACKAGE" == "iota-swift-sdk" ]]; then
-            PACKAGE_ROOT="bindings/swift"
-          elif [[ "$PACKAGE" == "iota-wasm-sdk" ]]; then
-            PACKAGE_ROOT="bindings/wasm"
+          if [[ "$HEAD_REF" == release/round/* ]]; then
+            # Every package whose version the round changed
+            python3 scripts/release_round/release_round.py pending --base "$BASE_SHA" > "$RUNNER_TEMP/releases.txt"
+          else
+            # release/<package>/<version>
+            echo "$HEAD_REF" | sed -nr 's|release/(.*)/(.*)|\1 \2|p' > "$RUNNER_TEMP/releases.txt"
           fi
-          CHANGELOG=$(./.github/gen_changelog.sh "$PACKAGE" "$PACKAGE_ROOT" ${{ github.sha }} "$VERSION")
-          {
-            echo "CHANGELOG<<CHANGELOG_EOF"
-            echo "$CHANGELOG"
-            echo "CHANGELOG_EOF"
-          } >> $GITHUB_ENV
+          cat "$RUNNER_TEMP/releases.txt"
 
-      - name: Create GitHub release
+      # A draft release has no tag until it is published, so look for the
+      # releases, drafts included, to skip what a previous run created.
+      - name: Create the draft releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ env.TAG }}
-          PACKAGE: ${{ env.PACKAGE }}
-          VERSION: ${{ env.VERSION }}
-          CHANGELOG: ${{ env.CHANGELOG }}
         run: |
-          if [[ "$VERSION" =~ .*-alpha\..*  ]] || [[ "$VERSION" =~ .*-beta\..*  ]] || [[ "$VERSION" =~ .*-rc\..*  ]]; then
-            gh release create "$TAG" --title "$TAG" --target ${{ github.sha }} --draft --prerelease --notes "$CHANGELOG"
-          else
-            gh release create "$TAG" --title "$TAG" --target ${{ github.sha }} --draft --notes "$CHANGELOG"
-          fi
+          existing=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          while read -r package version; do
+            tag="$package-v$version"
+            if grep -qx "$tag" <<< "$existing"; then
+              echo "$tag already has a release, skipping"
+              continue
+            fi
+
+            if [[ "$package" == iota-sdk* ]]; then
+              package_root="crates/$package"
+            else
+              # iota-<language>-sdk
+              package_root="bindings/$(echo "$package" | sed -nr 's|iota-(.*)-sdk|\1|p')"
+            fi
+            changelog=$(./.github/gen_changelog.sh "$package" "$package_root" "$GITHUB_SHA" "$version")
+
+            flags=(--title "$tag" --target "$GITHUB_SHA" --draft --notes "$changelog")
+            if [[ "$version" =~ -(alpha|beta|rc)\. ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$tag" "${flags[@]}" < /dev/null
+          done < "$RUNNER_TEMP/releases.txt"

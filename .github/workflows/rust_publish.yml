@@ -6,33 +6,58 @@ on:
 
 jobs:
   publish:
-    name: Publish ${{github.event.release.tag_name}} to crates.io
+    name: Publish the released crates to crates.io
     runs-on: ubuntu-latest
     if: startsWith(github.event.release.tag_name, 'iota-sdk')
+    # Every run publishes all the crates that are ready, so the run that waits
+    # covers the ones GitHub cancels while it waits. On the job, so that the
+    # binding releases, which skip it, don't cancel a waiting run.
+    concurrency:
+      group: rust-publish
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.release.tag_name }}
+          # The release tags tell which crates are released
+          fetch-depth: 0
+
+      # A release round tags every crate at the same commit, and its crates
+      # depend on each other, so publish every crate whose release is
+      # published, once its dependencies are on crates.io or publishable too.
+      - name: List the crates to publish
+        id: crates
+        run: |
+          crates=$(python3 scripts/release_round/release_round.py publishable)
+          echo "Crates to publish: ${crates:-none}"
+          echo "crates=$(echo $crates)" >> "$GITHUB_OUTPUT"
 
       - name: Install libudev for hidapi
-        if: startsWith(github.event.release.tag_name, 'iota-sdk-ledger-v') || startsWith(github.event.release.tag_name, 'iota-sdk-v')
+        if: steps.crates.outputs.crates != ''
         run: sudo apt-get update && sudo apt-get install -y libudev-dev
 
       - name: Install cargo-release
+        if: steps.crates.outputs.crates != ''
         uses: taiki-e/install-action@5b4d68e2e660441203ab128a23676f1e4faf1532 # v2.86.3
         with:
           tool: cargo-release@0.25.20
 
       - name: Cargo release publish
+        if: steps.crates.outputs.crates != ''
+        env:
+          CRATES: ${{ steps.crates.outputs.crates }}
         run: |
-          pkg=$(echo "${{github.event.release.tag_name}}" | sed -nr 's|(.*)-v.*|\1|p')
-          version=$(echo "${{github.event.release.tag_name}}" | sed -nr 's|.*-v(.*)|\1|p')
+          args=()
+          for crate in $CRATES; do
+            args+=(-p "$crate")
+          done
 
           cargo login ${{ secrets.CRATES_IO_TOKEN }}
 
-          echo "Publishing $pkg at version $version"
-          cargo release publish -p "$pkg" --all-features --allow-branch "*" --no-confirm --execute
+          # cargo-release publishes in dependency order and waits for each crate to be on crates.io
+          echo "Publishing $CRATES"
+          cargo release publish "${args[@]}" --all-features --allow-branch "*" --no-confirm --execute
 
-          echo "Setting owners of $pkg"
-          cargo release owner -p "$pkg" --allow-branch "*" --no-confirm --execute
+          echo "Setting owners of $CRATES"
+          cargo release owner "${args[@]}" --allow-branch "*" --no-confirm --execute
