@@ -108,8 +108,11 @@ pub fn set_logger(logger: Option<Arc<dyn Logger>>, max_level: LogLevel) {
     tracing::callsite::rebuild_interest_cache();
 }
 
+/// The most verbose level forwarded to the logger, encoded by `level_filter_to_u8`; 0 forwards
+/// nothing.
 static MAX_LEVEL: AtomicU8 = AtomicU8::new(0);
 
+/// Encodes a level filter for `MAX_LEVEL`, from 0 for `OFF` up to 5 for `TRACE`.
 fn level_filter_to_u8(filter: LevelFilter) -> u8 {
     match filter.into_level() {
         None => 0,
@@ -121,6 +124,7 @@ fn level_filter_to_u8(filter: LevelFilter) -> u8 {
     }
 }
 
+/// Decodes the level filter stored in `MAX_LEVEL`.
 fn max_level() -> LevelFilter {
     match MAX_LEVEL.load(Ordering::Relaxed) {
         0 => LevelFilter::OFF,
@@ -132,14 +136,17 @@ fn max_level() -> LevelFilter {
     }
 }
 
+/// The installed logger, shared by all threads.
 #[cfg(not(target_arch = "wasm32"))]
 static LOGGER: std::sync::RwLock<Option<Arc<dyn Logger>>> = std::sync::RwLock::new(None);
 
+/// Replaces the installed logger.
 #[cfg(not(target_arch = "wasm32"))]
 fn store_logger(logger: Option<Arc<dyn Logger>>) {
     *LOGGER.write().unwrap_or_else(|e| e.into_inner()) = logger;
 }
 
+/// Returns the installed logger, if any.
 #[cfg(not(target_arch = "wasm32"))]
 fn current_logger() -> Option<Arc<dyn Logger>> {
     LOGGER.read().unwrap_or_else(|e| e.into_inner()).clone()
@@ -147,28 +154,33 @@ fn current_logger() -> Option<Arc<dyn Logger>> {
 
 #[cfg(target_arch = "wasm32")]
 thread_local! {
+    /// The installed logger. wasm32 has a single thread, so a thread local holds it.
     static LOGGER: std::cell::RefCell<Option<Arc<dyn Logger>>> = const { std::cell::RefCell::new(None) };
 }
 
+/// Replaces the installed logger.
 #[cfg(target_arch = "wasm32")]
 fn store_logger(logger: Option<Arc<dyn Logger>>) {
     LOGGER.with(|cell| *cell.borrow_mut() = logger);
 }
 
+/// Returns the installed logger, if any.
 #[cfg(target_arch = "wasm32")]
 fn current_logger() -> Option<Arc<dyn Logger>> {
     LOGGER.with(|cell| cell.borrow().clone())
 }
 
 thread_local! {
-    // Set while a logger runs, so events the logger itself causes are dropped
-    // instead of recursing.
+    /// Set while a logger runs, so events the logger itself causes are dropped
+    /// instead of recursing.
     static IN_LOGGER: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Fields of a span, stored in its extensions.
 struct SpanFields(HashMap<String, String>);
 
+/// Collects the fields of an event or span as strings, keeping the event's
+/// `message` field apart.
 #[derive(Default)]
 struct FieldVisitor {
     message: Option<String>,
@@ -176,6 +188,7 @@ struct FieldVisitor {
 }
 
 impl FieldVisitor {
+    /// Stores `value` as the message or as a field, depending on the field's name.
     fn insert(&mut self, field: &Field, value: String) {
         if field.name() == "message" {
             self.message = Some(value);
@@ -195,9 +208,13 @@ impl Visit for FieldVisitor {
     }
 }
 
+/// A `tracing-subscriber` layer that turns each event at or above `MAX_LEVEL`
+/// into a `LogEvent` and passes it to the installed logger. It stores each
+/// span's fields in the span's extensions so events can carry them.
 struct ForwardLayer;
 
 impl ForwardLayer {
+    /// Whether a span or event with this metadata passes `MAX_LEVEL`.
     fn is_enabled(metadata: &Metadata<'_>) -> bool {
         *metadata.level() <= max_level()
     }
@@ -276,6 +293,8 @@ where
     }
 }
 
+/// Sets `IN_LOGGER` while alive and clears it on drop, including when the
+/// logger panics.
 struct InLoggerGuard;
 
 impl InLoggerGuard {
