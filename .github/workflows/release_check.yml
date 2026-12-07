@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   package:
-    name: Package the released crates
+    name: Check the released packages
     if: startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
     steps:
@@ -23,6 +23,27 @@ jobs:
         with:
           # The PR's merge commit and the develop commit it merges into
           fetch-depth: 2
+
+      # After the merge, `release.yml` would skip a package whose version already
+      # has a release, and tag this commit for a crate version crates.io already has.
+      - name: Check that the new versions aren't released yet
+        run: |
+          python3 scripts/release_round/release_round.py pending --base HEAD^1 > "$RUNNER_TEMP/pending.txt"
+          unpublished=$(python3 scripts/release_round/release_round.py unpublished < "$RUNNER_TEMP/pending.txt")
+          # The checkout has no tags
+          tags=$(git ls-remote --tags --refs origin | sed 's|.*refs/tags/||')
+          released=()
+          while read -r package version; do
+            if grep -qxF "$package-v$version" <<< "$tags"; then
+              released+=("$package $version: the tag exists")
+            elif [[ "$package" == iota-sdk* ]] && ! grep -qxF "$package" <<< "$unpublished"; then
+              released+=("$package $version: on crates.io")
+            fi
+          done < "$RUNNER_TEMP/pending.txt"
+          if [ ${#released[@]} -gt 0 ]; then
+            printf '%s\n' "Already released:" "${released[@]}" >&2
+            exit 1
+          fi
 
       - name: Install libudev for hidapi
         run: sudo apt-get update && sudo apt-get install -y libudev-dev

@@ -18,10 +18,11 @@ The workflow bumps each package the way the pre-publish workflow does
 writes its changelog entry, and opens a PR from `release/round/<date>`. A new
 run replaces the PR of an earlier one.
 
-On that PR, the **Release check** workflow runs `cargo package` on all the
-crates whose version changed at once, which verifies each against the others'
-unpublished versions through a local registry. To change a version, edit it and
-the matching `CHANGELOG.md` header; for a crate,
+On that PR, the **Release check** workflow fails if a version the PR sets is
+already released: it has a tag, or the crate has it on crates.io. It then runs
+`cargo package` once on all the crates whose version changed, which verifies
+each against the others' unpublished versions through a local registry. To
+change a version, edit it and the matching `CHANGELOG.md` header; for a crate,
 `cargo release version <version> -p <crate> --execute` also updates its
 requirement in the root `Cargo.toml`.
 
