@@ -48,7 +48,7 @@ jobs:
             echo "$HEAD_REF" | sed -nr 's|release/(.*)/(.*)|\1 \2|p' > "$RUNNER_TEMP/candidates.txt"
           fi
 
-          existing=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          existing=$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName')
           : > "$RUNNER_TEMP/crates.txt"
           : > "$RUNNER_TEMP/bindings.txt"
           while read -r package version; do
