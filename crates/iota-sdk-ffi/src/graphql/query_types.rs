@@ -1610,8 +1610,7 @@ pub struct GraphQLServiceConfig {
     /// Maximum number of type arguments passed into a generic instantiation of a Move Type
     /// resolved by this service.
     pub max_type_argument_width: i32,
-    /// Maximum number of structs that need to be processed when calculating the layout of a single
-    /// Move Type.
+    /// Maximum number of datatypes processed and nodes in each type tag during resolution.
     pub max_type_nodes: i32,
     /// Maximum time in milliseconds spent waiting for a response from fullnode after issuing a
     /// transaction to execute. Note that the transaction may still succeed even in the case of a
