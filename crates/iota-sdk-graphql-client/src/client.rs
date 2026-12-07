@@ -316,9 +316,9 @@ impl GraphQLClient {
     {
         let span = tracing::debug_span!(
             "graphql_request",
-            operation = operation_name,
-            url = %mask_credentials(self.rpc_server()),
-            status_code = tracing::field::Empty,
+            "graphql.operation.name" = operation_name,
+            "url.full" = %mask_credentials(self.rpc_server()),
+            "http.response.status_code" = tracing::field::Empty,
         );
         let request = async {
             tracing::trace!(
@@ -332,7 +332,7 @@ impl GraphQLClient {
                 .send()
                 .await?;
             let status = resp.status();
-            span.record("status_code", status.as_u16());
+            span.record("http.response.status_code", status.as_u16());
             check_client_version(resp.headers())?;
             let url = mask_credentials(resp.url());
             let bytes = resp.bytes().await?;

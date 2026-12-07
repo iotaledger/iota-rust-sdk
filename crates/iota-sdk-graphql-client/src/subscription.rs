@@ -344,7 +344,7 @@ where
     S: Stream<Item = GraphQLResult<Outcome<T>>> + Unpin + 'a,
 {
     Box::pin(async_stream::stream! {
-        let span = tracing::debug_span!("subscription", operation);
+        let span = tracing::debug_span!("subscription", "graphql.operation.name" = operation);
         let mut cursor = initial_cursor;
         let mut backoff = INITIAL_BACKOFF;
         loop {

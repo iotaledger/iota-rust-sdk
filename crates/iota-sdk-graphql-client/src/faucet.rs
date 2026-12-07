@@ -159,7 +159,7 @@ impl FaucetClient {
             }
         }];
         let url = self.faucet_url.join("v1/gas")?;
-        debug!(address, url = %mask_credentials(&url), "requesting gas from faucet");
+        debug!(address, "url.full" = %mask_credentials(&url), "requesting gas from faucet");
         let resp = self
             .inner
             .post(url)
@@ -169,7 +169,7 @@ impl FaucetClient {
             .await?;
         if !matches!(resp.status(), StatusCode::ACCEPTED | StatusCode::CREATED) {
             debug!(
-                status_code = resp.status().as_u16(),
+                "http.response.status_code" = resp.status().as_u16(),
                 "faucet request failed"
             );
         }
@@ -285,7 +285,7 @@ impl FaucetClient {
     /// UUID forms the faucet accepts.
     pub async fn request_status(&self, id: String) -> Result<Option<BatchSendStatus>, FaucetError> {
         let status_url = self.status_url(&id)?;
-        tracing::trace!(url = %mask_credentials(&status_url), "checking faucet request status");
+        tracing::trace!("url.full" = %mask_credentials(&status_url), "checking faucet request status");
         let response = self.inner.get(status_url).send().await?;
 
         if response.status() == StatusCode::TOO_MANY_REQUESTS {

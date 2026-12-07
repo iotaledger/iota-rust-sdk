@@ -405,30 +405,39 @@ impl WaitForTransactionQuery {
     async fn send(self) -> GraphQLResult<()> {
         let client = &self.client;
         let digest = self.digest;
-        crate::wait::timeout(
-            self.timeout.unwrap_or_else(|| Duration::from_secs(60)),
-            async {
-                let mut attempt = 0u32;
-                loop {
-                    attempt += 1;
-                    let ready = match self.wait_for {
-                        WaitForTransaction::IndexedOnNode => client.is_transaction_indexed_on_node(digest).await?,
-                        WaitForTransaction::Finalized => client.is_transaction_finalized(digest).await?,
-                        _ => unimplemented!(
-                            "a new WaitForTransaction enum variant was added and needs to be handled"
-                        ),
-                    };
-                    tracing::trace!(attempt, ready, "checked transaction status");
-                    if ready {
-                        break Ok(());
+        let timeout = self.timeout.unwrap_or_else(|| Duration::from_secs(60));
+        crate::wait::timeout(timeout, async {
+            let mut attempt = 0u32;
+            loop {
+                attempt += 1;
+                let ready = match self.wait_for {
+                    WaitForTransaction::IndexedOnNode => {
+                        client.is_transaction_indexed_on_node(digest).await?
                     }
-                    crate::wait::sleep(Duration::from_millis(100)).await;
+                    WaitForTransaction::Finalized => {
+                        client.is_transaction_finalized(digest).await?
+                    }
+                    _ => unimplemented!(
+                        "a new WaitForTransaction enum variant was added and needs to be handled"
+                    ),
+                };
+                tracing::trace!(attempt, ready, "checked transaction status");
+                if ready {
+                    break Ok(());
                 }
-            },
-        )
+                crate::wait::sleep(Duration::from_millis(100)).await;
+            }
+        })
         .instrument(tracing::debug_span!("wait_for_transaction", %digest))
         .await
-        .map_err(|_| GraphQLError::Timeout)?
+        .map_err(|_| {
+            tracing::debug!(
+                %digest,
+                timeout_ms = timeout.as_millis() as u64,
+                "wait for transaction timed out"
+            );
+            GraphQLError::Timeout
+        })?
     }
 }
 
