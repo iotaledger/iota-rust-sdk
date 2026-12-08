@@ -406,7 +406,7 @@ impl WaitForTransactionQuery {
         let client = &self.client;
         let digest = self.digest;
         let timeout = self.timeout.unwrap_or_else(|| Duration::from_secs(60));
-        crate::wait::timeout(timeout, async {
+        let wait = crate::wait::timeout(timeout, async {
             let mut attempt = 0u32;
             loop {
                 attempt += 1;
@@ -427,17 +427,18 @@ impl WaitForTransactionQuery {
                 }
                 crate::wait::sleep(Duration::from_millis(100)).await;
             }
-        })
+        });
+        async {
+            wait.await.map_err(|_| {
+                tracing::debug!(
+                    timeout_ms = timeout.as_millis() as u64,
+                    "wait for transaction timed out"
+                );
+                GraphQLError::Timeout
+            })?
+        }
         .instrument(tracing::debug_span!("wait_for_transaction", %digest))
         .await
-        .map_err(|_| {
-            tracing::debug!(
-                %digest,
-                timeout_ms = timeout.as_millis() as u64,
-                "wait for transaction timed out"
-            );
-            GraphQLError::Timeout
-        })?
     }
 }
 

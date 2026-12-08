@@ -8,7 +8,7 @@ use iota_types::{Address, ObjectId, TransactionDigest};
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tracing::debug;
+use tracing::{debug, trace};
 
 use crate::{WaitForTransaction, client::mask_credentials};
 
@@ -181,7 +181,7 @@ impl FaucetClient {
                     debug!(error = %err, "faucet request rejected");
                     Err(FaucetError::Request(err))
                 } else {
-                    debug!(task = faucet_resp.task, "faucet request accepted");
+                    debug!(request_id = faucet_resp.task, "faucet request accepted");
                     Ok(faucet_resp.task)
                 }
             }
@@ -234,7 +234,7 @@ impl FaucetClient {
             .map_err(|_| {
                 debug!(
                     request_id,
-                    timeout_s = FAUCET_REQUEST_TIMEOUT.as_secs(),
+                    timeout_ms = FAUCET_REQUEST_TIMEOUT.as_millis() as u64,
                     "faucet request timed out"
                 );
                 FaucetError::TimedOut
@@ -285,7 +285,7 @@ impl FaucetClient {
     /// UUID forms the faucet accepts.
     pub async fn request_status(&self, id: String) -> Result<Option<BatchSendStatus>, FaucetError> {
         let status_url = self.status_url(&id)?;
-        tracing::trace!("url.full" = %mask_credentials(&status_url), "checking faucet request status");
+        trace!("url.full" = %mask_credentials(&status_url), "checking faucet request status");
         let response = self.inner.get(status_url).send().await?;
 
         if response.status() == StatusCode::TOO_MANY_REQUESTS {
