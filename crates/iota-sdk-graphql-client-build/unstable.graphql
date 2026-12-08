@@ -58,3 +58,24 @@ type TransactionDependencyInput {
 }
 
 extend union TransactionInput = TransactionDependencyInput
+
+# Listing the smart accounts of a public key, iotaledger/iota#13946.
+extend type Query {
+	"""
+	The live `SmartAccount` objects that can be controlled by the public key
+	whose hash is given in `filter`. Pages are not a snapshot, every page
+	serves the current live data.
+	"""
+	smartAccounts(first: Int, after: String, last: Int, before: String, filter: SmartAccountFilter!): MoveObjectConnection!
+}
+
+"""
+Selects the `SmartAccount`s by the public key attached to them.
+"""
+input SmartAccountFilter {
+	"""
+	The hash of the public key, Base58 encoded:
+	blake2b256(scheme flag || raw public key bytes).
+	"""
+	keyId: String!
+}

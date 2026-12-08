@@ -368,6 +368,8 @@ mod tests {
             "SmartAccountClaim",
             "CLAIM_ACCOUNT",
             "TransactionDependencyInput",
+            "smartAccounts",
+            "SmartAccountFilter",
         ] {
             assert!(!schema.contains(name), "`{name}` is still in the schema");
         }
