@@ -90,6 +90,7 @@ pub trait Logger: ThreadSafety + Debug {
 
 /// Forwards the SDK's log events at `max_level` and more severe to `logger`,
 /// replacing any logger installed before. Passing no logger stops forwarding.
+/// Events from the SDK's dependencies are not forwarded.
 ///
 /// If the process already has a global `tracing` subscriber, this does
 /// nothing: that subscriber keeps receiving the events and `logger` gets none.
@@ -217,9 +218,10 @@ impl Visit for FieldVisitor {
 struct ForwardLayer;
 
 impl ForwardLayer {
-    /// Whether a span or event with this metadata passes `MAX_LEVEL`.
+    /// Whether a span or event with this metadata comes from the SDK and passes
+    /// `MAX_LEVEL`.
     fn is_enabled(metadata: &Metadata<'_>) -> bool {
-        *metadata.level() <= max_level()
+        metadata.target().starts_with("iota_sdk") && *metadata.level() <= max_level()
     }
 }
 
@@ -342,10 +344,15 @@ mod tests {
         set_logger(Some(recorder.clone()), LogLevel::Debug);
 
         let outer = tracing::debug_span!("wait", digest = "abc");
-        let inner = tracing::debug_span!(parent: &outer, "request", rpc.method = "GetObject");
+        let inner = tracing::debug_span!(
+            parent: &outer,
+            "request",
+            rpc.method = "GetObject"
+        );
         inner.in_scope(|| {
             tracing::debug!(elapsed_ms = 3, "done");
             tracing::trace!("dropped");
+            tracing::error!(target: "h2::proto", "not from the sdk");
         });
 
         {
