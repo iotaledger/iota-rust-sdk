@@ -97,7 +97,9 @@ pub trait Logger: ThreadSafety + Debug {
 pub fn set_logger(logger: Option<Arc<dyn Logger>>, max_level: LogLevel) {
     static INSTALL: Once = Once::new();
     INSTALL.call_once(|| {
-        let _ = tracing_subscriber::registry().with(ForwardLayer).try_init();
+        let _ = tracing::subscriber::set_global_default(
+            tracing_subscriber::registry().with(ForwardLayer),
+        );
     });
 
     let max_level = match &logger {
