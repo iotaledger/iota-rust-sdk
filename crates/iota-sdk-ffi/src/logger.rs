@@ -202,6 +202,16 @@ impl FieldVisitor {
     }
 }
 
+impl FieldVisitor {
+    /// Returns the fields of a span, where `message` is an ordinary field.
+    fn into_span_fields(mut self) -> HashMap<String, String> {
+        if let Some(message) = self.message {
+            self.fields.insert("message".to_owned(), message);
+        }
+        self.fields
+    }
+}
+
 impl Visit for FieldVisitor {
     fn record_str(&mut self, field: &Field, value: &str) {
         self.insert(field, value.to_owned());
@@ -251,7 +261,8 @@ where
         };
         let mut visitor = FieldVisitor::default();
         attrs.record(&mut visitor);
-        span.extensions_mut().insert(SpanFields(visitor.fields));
+        span.extensions_mut()
+            .insert(SpanFields(visitor.into_span_fields()));
     }
 
     fn on_record(&self, id: &span::Id, values: &span::Record<'_>, ctx: Context<'_, S>) {
@@ -262,7 +273,7 @@ where
         values.record(&mut visitor);
         let mut extensions = span.extensions_mut();
         if let Some(SpanFields(fields)) = extensions.get_mut::<SpanFields>() {
-            fields.extend(visitor.fields);
+            fields.extend(visitor.into_span_fields());
         }
     }
 
@@ -347,7 +358,8 @@ mod tests {
         let inner = tracing::debug_span!(
             parent: &outer,
             "request",
-            rpc.method = "GetObject"
+            rpc.method = "GetObject",
+            message = "hello"
         );
         inner.in_scope(|| {
             tracing::debug!(elapsed_ms = 3, "done");
@@ -367,6 +379,7 @@ mod tests {
             assert_eq!(event.spans[0].fields["digest"], "abc");
             assert_eq!(event.spans[1].name, "request");
             assert_eq!(event.spans[1].fields["rpc.method"], "GetObject");
+            assert_eq!(event.spans[1].fields["message"], "hello");
         }
 
         set_logger(None, LogLevel::Trace);
