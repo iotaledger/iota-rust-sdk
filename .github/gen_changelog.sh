@@ -1,4 +1,5 @@
 #!/bin/bash
+set -e
 
 PACKAGE=$1
 PACKAGE_ROOT=$2
@@ -21,7 +22,8 @@ echo "Commit from: $COMMIT_FROM" 1>&2
 
 echo "Commit to: $COMMIT_TO" 1>&2
 
-ENTRY=$(git-cliff "$COMMIT_FROM..$COMMIT_TO" --tag "$VERSION" --include-path "$PACKAGE_ROOT/**")
+# A commit that only edits the changelog corrects past entries, so it gets no entry of its own
+ENTRY=$(git-cliff "$COMMIT_FROM..$COMMIT_TO" --tag "$VERSION" --include-path "$PACKAGE_ROOT/**" --exclude-path "$PACKAGE_ROOT/CHANGELOG.md")
 echo "$ENTRY"
 
 if [ "$ADD" = "true" ]; then
