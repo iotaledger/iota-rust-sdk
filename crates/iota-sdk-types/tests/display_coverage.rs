@@ -46,6 +46,8 @@ fn every_public_type_implements_display() {
     assert_display::<iota_sdk_types::ConsensusCommitPrologueV1>();
     assert_display::<iota_sdk_types::ConsensusDeterminedVersionAssignments>();
     assert_display::<iota_sdk_types::DenyRuleSet>();
+    #[cfg(feature = "unstable")]
+    assert_display::<iota_sdk_types::DenyRuleSetV2>();
     assert_display::<iota_sdk_types::DeriveChangesError>();
     assert_display::<iota_sdk_types::Digest>();
     assert_display::<iota_sdk_types::DigestParseError>();
@@ -142,6 +144,9 @@ fn every_public_type_implements_display() {
     assert_display::<iota_sdk_types::iota_names::registry::Table>();
     assert_display::<iota_sdk_types::Transaction>();
     assert_display::<iota_sdk_types::TransactionDenyRulesUpdate>();
+    #[cfg(feature = "unstable")]
+    assert_display::<iota_sdk_types::TransactionDenyRulesUpdateV2>();
+    assert_display::<iota_sdk_types::TransactionDenyRulesUpdateV2Kind>();
     assert_display::<iota_sdk_types::TransactionEffects>();
     assert_display::<iota_sdk_types::TransactionEffectsV1>();
     assert_display::<iota_sdk_types::TransactionEvents>();

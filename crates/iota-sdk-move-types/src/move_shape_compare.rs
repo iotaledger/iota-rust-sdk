@@ -1157,6 +1157,18 @@ fn unstable_entries() -> Vec<Entry> {
     vec![
         entry!(
             IotaFramework,
+            "transaction_deny_rules",
+            "TransactionDenyRulesInnerV2",
+            iota_framework::transaction_deny_rules::TransactionDenyRulesInnerV2
+        ),
+        entry!(
+            IotaFramework,
+            "transaction_deny_rules",
+            "TransactionDenyRulesUpdatedV2",
+            iota_framework::transaction_deny_rules::TransactionDenyRulesUpdatedV2
+        ),
+        entry!(
+            IotaFramework,
             "signature_scheme",
             "SignatureScheme",
             iota_framework::signature_scheme::SignatureScheme
