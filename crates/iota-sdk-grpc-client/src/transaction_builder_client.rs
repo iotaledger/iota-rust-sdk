@@ -267,20 +267,22 @@ impl TransactionBuilderExecutionClient for GrpcClient {
             }
         };
 
-        tokio::time::timeout(WAIT_FOR_TRANSACTION_TIMEOUT, poll)
-            .instrument(tracing::debug_span!("wait_for_transaction", %digest))
-            .await
-            .map_err(|_| {
-                tracing::debug!(
-                    %digest,
-                    timeout_ms = WAIT_FOR_TRANSACTION_TIMEOUT.as_millis() as u64,
-                    "wait for transaction timed out"
-                );
-                GrpcError::from(tonic::Status::deadline_exceeded(format!(
-                    "timed out waiting for transaction {digest} after {}s",
-                    WAIT_FOR_TRANSACTION_TIMEOUT.as_secs()
-                )))
-            })?
+        async {
+            tokio::time::timeout(WAIT_FOR_TRANSACTION_TIMEOUT, poll)
+                .await
+                .map_err(|_| {
+                    tracing::debug!(
+                        timeout_ms = WAIT_FOR_TRANSACTION_TIMEOUT.as_millis() as u64,
+                        "wait for transaction timed out"
+                    );
+                    GrpcError::from(tonic::Status::deadline_exceeded(format!(
+                        "timed out waiting for transaction {digest} after {}s",
+                        WAIT_FOR_TRANSACTION_TIMEOUT.as_secs()
+                    )))
+                })?
+        }
+        .instrument(tracing::debug_span!("wait_for_transaction", %digest))
+        .await
     }
 
     async fn transaction_effects(
