@@ -115,27 +115,55 @@ fn deserialize_move_authentication_error<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    std::thread_local! {
-        static INSIDE_MOVE_AUTHENTICATION: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    use serde::de::{self, EnumAccess, IntoDeserializer, value::EnumAccessDeserializer};
+    use strum::VariantNames;
+
+    // Hands the variant that was already read, and the rest of the input, to the derived decoder.
+    struct Decoded<A> {
+        variant: ExecutionErrorVariant,
+        contents: A,
     }
 
-    struct Reset;
+    impl<'de, A: de::VariantAccess<'de>> EnumAccess<'de> for Decoded<A> {
+        type Error = A::Error;
+        type Variant = A;
 
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            INSIDE_MOVE_AUTHENTICATION.with(|inside| inside.set(false));
+        fn variant_seed<S: de::DeserializeSeed<'de>>(
+            self,
+            seed: S,
+        ) -> Result<(S::Value, A), A::Error> {
+            let variant = seed.deserialize((self.variant as u32).into_deserializer())?;
+            Ok((variant, self.contents))
         }
     }
 
-    // Reject a nested error before decoding its contents, so that formats without a depth limit
-    // don't recurse through a long chain of wrapped errors.
-    if INSIDE_MOVE_AUTHENTICATION.with(|inside| inside.replace(true)) {
-        return Err(serde::de::Error::custom(
-            "a Move authentication error cannot wrap another Move authentication error",
-        ));
+    struct Visitor;
+
+    impl<'de> de::Visitor<'de> for Visitor {
+        type Value = ExecutionError;
+
+        fn expecting(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
+            formatter.write_str("enum ExecutionError")
+        }
+
+        // Reject a nested error before decoding its contents, so that formats without a depth
+        // limit don't recurse through a long chain of wrapped errors.
+        fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<ExecutionError, A::Error> {
+            let (variant, contents) = data.variant()?;
+            if variant == ExecutionErrorVariant::MoveAuthentication {
+                return Err(de::Error::custom(
+                    "a Move authentication error cannot wrap another Move authentication error",
+                ));
+            }
+            <ExecutionError as serde::Deserialize>::deserialize(EnumAccessDeserializer::new(
+                Decoded { variant, contents },
+            ))
+        }
     }
-    let _reset = Reset;
-    <Box<ExecutionError> as serde::Deserialize>::deserialize(deserializer)
+
+    deserializer
+        .deserialize_enum("ExecutionError", ExecutionErrorVariant::VARIANTS, Visitor)
+        .map(Box::new)
 }
 
 fn display_congested_objects(objects: &[ObjectId]) -> impl core::fmt::Display + '_ {
@@ -167,6 +195,16 @@ fn display_congested_objects(objects: &[ObjectId]) -> impl core::fmt::Display + 
 /// [`bcs-schema.abnf`](https://github.com/iotaledger/iota-rust-sdk/blob/develop/crates/iota-sdk-types/bcs-schema.abnf).
 #[derive(Clone, Debug, Eq, Error, PartialEq, strum::AsRefStr)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(strum::EnumDiscriminants),
+    strum_discriminants(
+        name(ExecutionErrorVariant),
+        vis(pub(crate)),
+        derive(serde::Deserialize, strum::VariantNames),
+        serde(variant_identifier)
+    )
+)]
 #[cfg_attr(feature = "proptest", derive(test_strategy::Arbitrary))]
 #[cfg_attr(feature = "bcs-schema", derive(iota_bcs_schema::BcsSchema))]
 #[non_exhaustive]
@@ -810,6 +848,26 @@ mod serialization {
 
 #[cfg(all(test, feature = "serde"))]
 mod tests {
+    #[cfg(feature = "proptest")]
+    mod proptests {
+        use test_strategy::proptest;
+
+        use super::{super::ExecutionError, move_authentication};
+
+        #[cfg_attr(target_arch = "wasm32", proptest(cases = 50))]
+        #[cfg_attr(not(target_arch = "wasm32"), proptest)]
+        fn roundtrip_wrapped_error(error: ExecutionError) {
+            let error = move_authentication(error);
+            let bytes = bcs::to_bytes(&error).unwrap();
+            assert_eq!(bcs::from_bytes::<ExecutionError>(&bytes).unwrap(), error);
+            let json = serde_json::to_string(&error).unwrap();
+            assert_eq!(
+                serde_json::from_str::<ExecutionError>(&json).unwrap(),
+                error
+            );
+        }
+    }
+
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -855,5 +913,57 @@ mod tests {
         let error = move_authentication(ExecutionError::InsufficientGas);
         let bytes = bcs::to_bytes(&error).unwrap();
         assert_eq!(bcs::from_bytes::<ExecutionError>(&bytes).unwrap(), error);
+    }
+
+    struct DecodesAnotherValue<'a> {
+        data: &'a [u8],
+        position: usize,
+        results: Vec<bool>,
+    }
+
+    impl std::io::Read for DecodesAnotherValue<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.position == self.data.len() || buf.is_empty() {
+                return Ok(0);
+            }
+            self.results
+                .push(bcs::from_bytes::<ExecutionError>(self.data).is_ok());
+            buf[0] = self.data[self.position];
+            self.position += 1;
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn decode_started_inside_a_wrapped_error_is_unaffected() {
+        let bytes = bcs::to_bytes(&move_authentication(ExecutionError::InsufficientGas)).unwrap();
+        let mut source = DecodesAnotherValue {
+            data: &bytes,
+            position: 0,
+            results: Vec::new(),
+        };
+        bcs::from_reader::<ExecutionError>(&mut source).unwrap();
+        assert_eq!(source.results, [true, true]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn long_chain_of_wrapped_errors_is_rejected_on_a_small_stack() {
+        let variant =
+            bcs::to_bytes(&move_authentication(ExecutionError::InsufficientGas)).unwrap()[0];
+        let mut bytes = vec![variant; 600];
+        bytes.push(0);
+        std::thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(move || {
+                let error = bcs::from_bytes::<ExecutionError>(&bytes).unwrap_err();
+                assert!(
+                    error.to_string().contains("cannot wrap"),
+                    "unexpected error: {error}"
+                );
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }
