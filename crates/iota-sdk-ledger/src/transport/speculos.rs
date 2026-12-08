@@ -9,8 +9,9 @@ use std::{
 use super::{ApduAnswer, ApduCommand, Transport, TransportFuture};
 use crate::{Ledger, LedgerError};
 
-/// The largest answer payload an APDU can carry (an extended APDU), excluding the status word.
-const MAX_ANSWER_LEN: usize = 65_536;
+/// The largest answer payload an APDU can carry, excluding the status word: an extended APDU's
+/// two-byte Le field encodes 1 to 65 536 bytes, with 0 standing for the maximum.
+const MAX_ANSWER_LEN: usize = u16::MAX as usize + 1;
 
 impl Ledger {
     /// Connect to the APDU port of a Speculos emulator (by default this is `127.0.0.1:9999` in the
