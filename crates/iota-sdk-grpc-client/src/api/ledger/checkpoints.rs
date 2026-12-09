@@ -151,20 +151,21 @@ impl CheckpointStreamOptions {
         let response = service_client.stream_checkpoints(request).await?;
         let (stream, metadata) = MetadataEnvelope::from(response).into_parts();
 
+        fn log_stream_error(span: &tracing::Span, item: &GrpcResult<CheckpointStreamItem>) {
+            if let Err(error) = item {
+                span.in_scope(|| {
+                    tracing::debug!(
+                        "rpc.grpc.status_code" = error.status_code(),
+                        %error,
+                        "checkpoint stream failed"
+                    )
+                });
+            }
+        }
+
         let span = rpc_span();
-        let stream = GrpcClient::reassemble_checkpoint_data_stream(stream, span.clone()).inspect(
-            move |item| {
-                if let Err(error) = item {
-                    span.in_scope(|| {
-                        tracing::debug!(
-                            "rpc.grpc.status_code" = error.status_code(),
-                            %error,
-                            "checkpoint stream failed"
-                        )
-                    });
-                }
-            },
-        );
+        let stream = GrpcClient::reassemble_checkpoint_data_stream(stream, span.clone())
+            .inspect(move |item| log_stream_error(&span, item));
 
         Ok(MetadataEnvelope::new(Box::pin(stream), metadata))
     }
