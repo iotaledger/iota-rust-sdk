@@ -1,4 +1,5 @@
 #!/bin/bash
+set -e
 
 PACKAGE=$1
 PACKAGE_ROOT=$2
