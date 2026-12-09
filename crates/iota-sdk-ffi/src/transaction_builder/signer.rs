@@ -24,23 +24,24 @@ use crate::{
 
 /// Error a `TransactionSignerFn` fails to sign a transaction with.
 // Not `SdkFfiError`: uniffi cannot pass a flat error from the host language to Rust.
-#[derive(Debug, thiserror::Error, uniffi::Error)]
+#[derive(Debug, uniffi::Error)]
 #[non_exhaustive]
 pub enum TransactionSignerFnError {
     /// Any failure.
     // Not `message`, which the Kotlin bindings cannot compile: it collides with
     // `Throwable.message`.
-    #[error("{reason}")]
     Other { reason: String },
 }
 
-impl TransactionSignerFnError {
-    pub(crate) fn other(error: impl std::fmt::Display) -> Self {
-        Self::Other {
-            reason: error.to_string(),
+impl std::fmt::Display for TransactionSignerFnError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Other { reason } => write!(f, "{reason}"),
         }
     }
 }
+
+impl std::error::Error for TransactionSignerFnError {}
 
 // uniffi reports any other exception a signer throws through this.
 impl From<uniffi::UnexpectedUniFFICallbackError> for TransactionSignerFnError {
@@ -102,7 +103,9 @@ macro_rules! impl_key_signer {
                 transaction: Arc<Transaction>,
             ) -> Result<TransactionSignerFnOutput, TransactionSignerFnError> {
                 let signature = iota_sdk::crypto::IotaSigner::sign_transaction(&self.0, &transaction.0)
-                    .map_err(TransactionSignerFnError::other)?;
+                    .map_err(|error| TransactionSignerFnError::Other {
+                        reason: error.to_string(),
+                    })?;
 
                 Ok(TransactionSignerFnOutput {
                     signature: Arc::new(signature.into()),

@@ -341,7 +341,9 @@ impl TransactionSignerFn for LedgerSigner {
             .0
             .sign_transaction(&transaction.0)
             .await
-            .map_err(TransactionSignerFnError::other)?;
+            .map_err(|error| TransactionSignerFnError::Other {
+                reason: error.to_string(),
+            })?;
         Ok(TransactionSignerFnOutput {
             signature: Arc::new(signature.into()),
         })
@@ -366,7 +368,9 @@ impl TransactionSignerFn for LedgerSigner {
             &objects,
         )
         .await
-        .map_err(TransactionSignerFnError::other)?;
+        .map_err(|error| TransactionSignerFnError::Other {
+            reason: error.to_string(),
+        })?;
         Ok(TransactionSignerFnOutput {
             signature: Arc::new(signature.into()),
         })
