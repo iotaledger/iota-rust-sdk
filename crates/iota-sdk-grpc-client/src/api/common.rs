@@ -46,7 +46,12 @@ pub(crate) async fn in_rpc_span<T>(rpc: impl Future<Output = GrpcResult<T>>) -> 
                 tracing::debug!(elapsed_ms, "ok");
             }
             Err(error) => {
-                span.record("rpc.grpc.status_code", error.status_code());
+                // A per-item error arrives in a response the call returned successfully.
+                let code = match error {
+                    GrpcError::Server(_) => Some(tonic::Code::Ok as i32),
+                    _ => error.status_code(),
+                };
+                span.record("rpc.grpc.status_code", code);
                 tracing::debug!(elapsed_ms, %error, "failed");
             }
         }
