@@ -799,6 +799,7 @@ mod credential_tests {
     /// Building the station's HTTP client needs a crypto provider when the workspace enables
     /// `rustls-no-provider`.
     fn station_builder() -> GasStationBuilder {
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         GasStation::builder(
             "http://user:url-secret@127.0.0.1:1?key=query-secret"

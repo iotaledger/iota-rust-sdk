@@ -829,7 +829,72 @@ mod serde_tests {
 
     use base64ct::Encoding;
 
-    use crate::{Address, Identifier, ObjectId, StructTag, TypeTag, UserSignature};
+    use crate::{
+        Address, Command, GasPayment, Identifier, MoveCall, ObjectId, ProgrammableTransaction,
+        SenderSignedTransaction, StructTag, Transaction, TransactionExpiration, TransactionKind,
+        TransactionV1, TypeTag, UserSignature,
+    };
+
+    fn transaction_with_type_argument(type_argument: TypeTag) -> Transaction {
+        TransactionV1 {
+            kind: TransactionKind::Programmable(ProgrammableTransaction {
+                inputs: vec![],
+                commands: vec![Command::MoveCall(MoveCall {
+                    package: ObjectId::new([2; 32]),
+                    module: Identifier::from_static("m"),
+                    function: Identifier::from_static("f"),
+                    type_arguments: vec![type_argument],
+                    arguments: vec![],
+                })],
+            }),
+            sender: Address::ZERO,
+            gas_payment: GasPayment {
+                objects: vec![],
+                owner: Address::ZERO,
+                price: 1000,
+                budget: 1,
+            },
+            expiration: TransactionExpiration::None,
+        }
+        .into()
+    }
+
+    // Every transaction that deserializes must be serializable again inside the signing wrappers,
+    // because the digests below are computed from untrusted transactions.
+    #[test]
+    fn test_digests_of_deserialized_transaction_with_deep_type_argument() {
+        fn check_deepest(wrap: impl Fn(TypeTag) -> TypeTag) {
+            let mut type_argument = TypeTag::U8;
+            let mut deepest = None;
+            for _ in 0..600 {
+                type_argument = wrap(type_argument);
+                let Ok(bytes) =
+                    bcs::to_bytes(&transaction_with_type_argument(type_argument.clone()))
+                else {
+                    break;
+                };
+                match bcs::from_bytes::<Transaction>(&bytes) {
+                    Ok(transaction) => deepest = Some(transaction),
+                    Err(_) => break,
+                }
+            }
+
+            let transaction = deepest.unwrap();
+            transaction.digest();
+            transaction.signing_digest();
+            SenderSignedTransaction::new(transaction, vec![]).full_message_digest();
+        }
+
+        check_deepest(|type_tag| TypeTag::Vector(Box::new(type_tag)));
+        check_deepest(|type_tag| {
+            TypeTag::Struct(Box::new(StructTag {
+                address: Address::ZERO,
+                module: Identifier::from_static("m"),
+                name: Identifier::from_static("S"),
+                type_params: vec![type_tag],
+            }))
+        });
+    }
 
     // Guards the address derivation from serialized signatures: every UserSignature kind, given as
     // base64, must keep deriving the same address.

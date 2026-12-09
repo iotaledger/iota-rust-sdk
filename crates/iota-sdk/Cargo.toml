@@ -1,6 +1,6 @@
 [package]
 name = "iota-sdk"
-version = "3.0.0"
+version = "3.1.0"
 authors = ["IOTA Foundation <info@iota.org>"]
 edition = "2024"
 license = "Apache-2.0"
@@ -97,7 +97,7 @@ gas-station-tls-webpki-roots = [
 types = ["dep:iota-types"]
 serde = ["types", "iota-types/serde", "iota-move-types?/serde"]
 rand = ["types", "iota-types/rand", "iota-crypto?/rand"]
-hash = ["types", "iota-types/hash"]
+hash = ["types", "iota-types/hash", "iota-move-types?/hash"]
 proptest = ["types", "iota-types/proptest"]
 # Unstable APIs that may change or be removed in any release.
 unstable = [

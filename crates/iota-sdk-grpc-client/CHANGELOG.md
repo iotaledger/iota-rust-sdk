@@ -1,3 +1,18 @@
+## [1.1.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(grpc)* Add ListSmartAccountsByKey to list the SmartAccounts a public key is attached to (#1869)
+
+### 🐛 Bug Fixes
+
+- Keep endpoint credentials out of Debug, error and log output (#1748)
+- *(grpc-client)* Keep collect(limit) within the limit (#1881)
+
+### ⚙️ Miscellaneous Tasks
+
+- Wrap comments at 100 columns (#1836)
+
 ## [1.0.0] - 2026-11-20
 
 ### 🚀 Features
