@@ -232,9 +232,7 @@ impl FieldVisitor {
             self.fields.insert(field.name().to_owned(), value);
         }
     }
-}
 
-impl FieldVisitor {
     /// Returns the fields of a span, where `message` is an ordinary field.
     fn into_span_fields(mut self) -> HashMap<String, String> {
         if let Some(message) = self.message {
@@ -440,6 +438,24 @@ mod tests {
         set_logger(None, LogLevel::Trace);
         tracing::error!("not forwarded");
         assert_eq!(recorder.0.lock().unwrap().len(), 1);
+
+        let recorder = Arc::new(Recorder::default());
+        set_logger(Some(recorder.clone()), LogLevel::Info);
+        emit_debug();
+        assert_eq!(recorder.0.lock().unwrap().len(), 0);
+
+        set_logger(Some(recorder.clone()), LogLevel::Debug);
+        emit_debug();
+        assert_eq!(recorder.0.lock().unwrap().len(), 1);
+
+        set_logger(Some(recorder.clone()), LogLevel::Info);
+        emit_debug();
+        assert_eq!(recorder.0.lock().unwrap().len(), 1);
+    }
+
+    /// One callsite, so the test hits it again after a level change.
+    fn emit_debug() {
+        tracing::debug!("from one callsite");
     }
 
     /// Rejects events whose message is `"bad"` and records the rest.
