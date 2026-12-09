@@ -117,6 +117,17 @@ async fn test_transfer_obj_execution() {
 }
 
 #[tokio::test]
+async fn test_dry_run() {
+    let (mut tx, _, _, coins) = helper_setup().await;
+    tx.transfer_objects(Address::random(), [coins.first().unwrap().id]);
+    let tx = tx.finish().await.unwrap();
+
+    let client = GraphQLClient::new_localnet().unwrap();
+    let result = client.dry_run_transaction(&tx).await.unwrap();
+    assert!(result.error.is_none(), "Dry run failed: {result:?}");
+}
+
+#[tokio::test]
 async fn test_move_call() {
     // Check that `0x1::option::is_none` move call works when passing `1`
     // set up the sender, gas object, gas budget, and gas price and return the pk to sign

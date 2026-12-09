@@ -10,6 +10,7 @@ description = "Integration tests for the IOTA Rust SDK"
 
 [dev-dependencies]
 # external dependencies
+base64ct.workspace = true
 eyre.workspace = true
 futures.workspace = true
 serde_json.workspace = true
@@ -17,7 +18,8 @@ tokio.workspace = true
 
 # internal dependencies
 iota-crypto = { workspace = true, features = ["rand"] }
-iota-graphql-client.workspace = true
+iota-graphql-client = { workspace = true, features = ["move-types"] }
+iota-move-types.workspace = true
 iota-transaction-builder.workspace = true
 iota-types = { workspace = true, features = ["rand"] }
 

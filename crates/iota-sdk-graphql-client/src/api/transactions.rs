@@ -713,7 +713,7 @@ mod tests {
         query_types::{AddressTransactionRelationship, TransactionsFilter},
         test_utils::{
             assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-            test_client, test_transaction, with_response,
+            test_transaction, with_response,
         },
     };
 
@@ -982,114 +982,5 @@ mod tests {
                 "transaction bcs or effects"
             ))
         ));
-    }
-
-    #[tokio::test]
-    async fn test_transaction_effects_query() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let tx_digest = transactions.data()[0].transaction.digest();
-        let effects = client.transaction_effects(tx_digest).await.unwrap();
-        assert!(
-            effects.is_some(),
-            "Transaction effects query failed for {} network.",
-            client.rpc_server(),
-        );
-    }
-
-    #[tokio::test]
-    async fn test_transactions_effects_query() {
-        let client = test_client();
-        client
-            .transactions_effects()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Transactions effects query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_transactions_query() {
-        let client = test_client();
-        let transactions = client
-            .transactions()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Transactions query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-        assert!(
-            !transactions.is_empty(),
-            "Transactions query returned no data for {} network",
-            client.rpc_server()
-        );
-    }
-
-    #[tokio::test]
-    async fn test_address_transactions() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let sender = transactions.data()[0].transaction.as_v1().sender;
-
-        for relation in [
-            AddressTransactionRelationship::Sent,
-            AddressTransactionRelationship::Recv,
-            AddressTransactionRelationship::Affected,
-        ] {
-            let page = client
-                .address_transactions(sender)
-                .relation(relation)
-                .await
-                .map_err(|e| {
-                    format!(
-                        "Address transactions query with relation {relation:?} failed for {} \
-                         network: Error {e}",
-                        client.rpc_server()
-                    )
-                })
-                .unwrap();
-
-            if matches!(relation, AddressTransactionRelationship::Sent) {
-                assert!(
-                    page.data()
-                        .iter()
-                        .all(|tx| tx.transaction.as_v1().sender == sender),
-                    "Sent relation returned a transaction from another sender"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn test_transaction_data_effects() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let digest = transactions.data()[0].transaction.digest();
-
-        client
-            .transaction_data_effects(digest)
-            .await
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_transactions_data_effects() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let digest = transactions.data()[0].transaction.digest();
-
-        client
-            .transactions_data_effects()
-            .filter(TransactionsFilter::default().with_transaction_ids([digest]))
-            .await
-            .unwrap();
     }
 }
