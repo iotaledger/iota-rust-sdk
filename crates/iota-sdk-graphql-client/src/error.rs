@@ -13,7 +13,7 @@ use iota_types::{
 };
 use reqwest::{StatusCode, Url};
 
-use crate::faucet::FaucetError;
+use crate::{client::mask_error_url, faucet::FaucetError};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
@@ -26,8 +26,13 @@ const MAX_ERROR_BODY_BYTES: usize = 512;
 /// Render a response body as a truncated, UTF-8-lossy string suitable for inclusion in an error
 /// message.
 fn truncated_body(bytes: &[u8]) -> String {
-    let truncated = bytes.len() > MAX_ERROR_BODY_BYTES;
-    let slice = &bytes[..bytes.len().min(MAX_ERROR_BODY_BYTES)];
+    truncated(bytes, MAX_ERROR_BODY_BYTES)
+}
+
+/// Render the first `max` bytes of `bytes` as a UTF-8-lossy string.
+pub(crate) fn truncated(bytes: &[u8], max: usize) -> String {
+    let truncated = bytes.len() > max;
+    let slice = &bytes[..bytes.len().min(max)];
     let mut body = String::from_utf8_lossy(slice).into_owned();
     if truncated {
         body.push_str("… (truncated)");
@@ -76,7 +81,7 @@ fn display_graphql_errors(errors: &[QueryError]) -> String {
 pub enum GraphQLError {
     /// The request could not be sent, or the response could not be read.
     #[error("request error: {0}")]
-    Request(#[from] reqwest::Error),
+    Request(#[source] reqwest::Error),
     /// The server answered with a non-success HTTP status.
     #[error(
         "GraphQL request to {url} failed with HTTP {status} while decoding `{target_type}`, \
@@ -203,7 +208,8 @@ impl HttpResponse {
         })
     }
 
-    /// URL the request was sent to.
+    /// URL the request was sent to, with its username, password and query values replaced by
+    /// `omitted`.
     pub fn url(&self) -> &Url {
         &self.url
     }
@@ -268,6 +274,12 @@ impl GraphQLError {
 impl From<iota_types::BcsError> for GraphQLError {
     fn from(error: iota_types::BcsError) -> Self {
         Self::Deserialization(error.into())
+    }
+}
+
+impl From<reqwest::Error> for GraphQLError {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Request(mask_error_url(error))
     }
 }
 

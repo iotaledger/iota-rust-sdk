@@ -1,6 +1,6 @@
 [package]
 name = "iota-sdk-graphql-client"
-version = "1.0.0"
+version = "1.1.0"
 authors = ["IOTA Foundation <info@iota.org>"]
 edition = "2024"
 license = "Apache-2.0"
@@ -27,16 +27,21 @@ default = ["tls-native-roots", "tls-ring", "tls-webpki-roots"]
 move-types = ["dep:iota-move-types"]
 tls-aws-lc = [
   "dep:rustls-platform-verifier",
+  "iota-transaction-builder/tls-aws-lc",
   "reqwest/rustls-no-provider",
   "rustls/aws-lc-rs",
 ]
-tls-native-roots = []
+tls-native-roots = ["iota-transaction-builder/tls-native-roots"]
 tls-ring = [
   "dep:rustls-platform-verifier",
+  "iota-transaction-builder/tls-ring",
   "reqwest/rustls-no-provider",
   "rustls/ring",
 ]
-tls-webpki-roots = ["dep:webpki-root-certs"]
+tls-webpki-roots = [
+  "dep:webpki-root-certs",
+  "iota-transaction-builder/tls-webpki-roots",
+]
 # Unstable APIs that may change or be removed in any release.
 unstable = ["iota-graphql-client-build/unstable"]
 

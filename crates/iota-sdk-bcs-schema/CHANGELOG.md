@@ -1,3 +1,9 @@
+## [1.1.0] - 2026-12-03
+
+### ⚙️ Miscellaneous Tasks
+
+- Wrap comments at 100 columns (#1836)
+
 ## [1.0.0] - 2026-11-20
 
 ### 🚀 Features

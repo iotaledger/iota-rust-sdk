@@ -81,6 +81,7 @@ fn install_default_crypto_provider() {
     // `install_default` returns `Err` when a provider is already installed, which is the
     // application's prerogative rather than our problem.
     #[cfg(feature = "tls-ring")]
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     #[cfg(all(feature = "tls-aws-lc", not(feature = "tls-ring")))]
