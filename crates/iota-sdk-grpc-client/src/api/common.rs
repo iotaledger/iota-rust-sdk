@@ -747,27 +747,31 @@ macro_rules! define_list_query {
                         );
                     }
 
-                    let response = $crate::api::in_rpc_span(async {
-                        Ok(service_client.$rpc_method(request).await?)
-                    })
-                    .await?;
-                    let (body, metadata) =
-                        $crate::api::MetadataEnvelope::from(response).into_parts();
-                    if result_metadata.is_none() {
-                        result_metadata = Some(metadata);
-                    }
-
                     // Items past the limit must not be able to fail `collect`: a server may ignore
                     // the page size.
                     let missing = limit.map_or(usize::MAX, |l| {
                         (l as usize).saturating_sub(all_items.len())
                     });
-                    let map_item = $map_item;
-                    for item in body.$items_field.into_iter().take(missing) {
-                        all_items.push(map_item(item)?);
+                    let (items, page_token, metadata) = $crate::api::in_rpc_span(async {
+                        let response = service_client.$rpc_method(request).await?;
+                        let (body, metadata) =
+                            $crate::api::MetadataEnvelope::from(response).into_parts();
+                        let map_item = $map_item;
+                        let items = body
+                            .$items_field
+                            .into_iter()
+                            .take(missing)
+                            .map(map_item)
+                            .collect::<$crate::api::GrpcResult<Vec<$item_type>>>()?;
+                        Ok((items, body.next_page_token, metadata))
+                    })
+                    .await?;
+                    if result_metadata.is_none() {
+                        result_metadata = Some(metadata);
                     }
+                    all_items.extend(items);
 
-                    match body.next_page_token {
+                    match page_token {
                         Some(token) => next_page_token = Some(token),
                         None => break,
                     }
