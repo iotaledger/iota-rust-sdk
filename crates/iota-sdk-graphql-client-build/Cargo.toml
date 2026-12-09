@@ -1,6 +1,6 @@
 [package]
 name = "iota-sdk-graphql-client-build"
-version = "1.0.0"
+version = "1.1.0"
 authors = ["IOTA Foundation <info@iota.org>"]
 edition = "2024"
 license = "Apache-2.0"

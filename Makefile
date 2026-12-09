@@ -137,7 +137,7 @@ check-sort-derives: ## Check that all `#[derive(...)]` trait lists are sorted al
 
 .PHONY: release-status
 release-status: ## List the crates that changed since their last release tag, in publish order
-	python3 scripts/release_status/release_status.py
+	@python3 scripts/release_status/release_status.py
 
 .PHONY: clean
 clean: ## Clean build artifacts

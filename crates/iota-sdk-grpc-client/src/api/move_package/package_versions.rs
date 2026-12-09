@@ -31,6 +31,11 @@ define_list_query! {
 impl GrpcClient {
     /// List all versions of a Move package.
     ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// ([`WaitForTransaction::Finalized`]).
+    ///
+    /// [`WaitForTransaction::Finalized`]: iota_transaction_builder::WaitForTransaction::Finalized
+    ///
     /// Returns a query builder. Await it directly for a single page (with access to
     /// `next_page_token`), or call `.collect(limit)` to auto-paginate through all results. Page
     /// with [`page_size`](ListPackageVersionsQuery::page_size) and

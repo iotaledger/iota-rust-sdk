@@ -108,6 +108,36 @@ fn display_move_location_opt(location: &Option<MoveLocation>) -> impl core::fmt:
     W(location)
 }
 
+#[cfg(feature = "serde")]
+fn deserialize_move_authentication_error<'de, D>(
+    deserializer: D,
+) -> Result<Box<ExecutionError>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    std::thread_local! {
+        static INSIDE_MOVE_AUTHENTICATION: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    }
+
+    struct Reset;
+
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            INSIDE_MOVE_AUTHENTICATION.with(|inside| inside.set(false));
+        }
+    }
+
+    // Reject a nested error before decoding its contents, so that formats without a depth limit
+    // don't recurse through a long chain of wrapped errors.
+    if INSIDE_MOVE_AUTHENTICATION.with(|inside| inside.replace(true)) {
+        return Err(serde::de::Error::custom(
+            "a Move authentication error cannot wrap another Move authentication error",
+        ));
+    }
+    let _reset = Reset;
+    <Box<ExecutionError> as serde::Deserialize>::deserialize(deserializer)
+}
+
 fn display_congested_objects(objects: &[ObjectId]) -> impl core::fmt::Display + '_ {
     struct W<'a>(&'a [ObjectId]);
     impl core::fmt::Display for W<'_> {
@@ -337,9 +367,18 @@ pub enum ExecutionError {
     /// The transaction's Move-based authentication failed while executing an authenticator, before
     /// the programmable transaction was run. The wrapped error is the failure produced by the
     /// authenticator's execution.
+    ///
+    /// The wrapped error is never itself a `MoveAuthentication` error, and deserializing one that
+    /// is fails.
     #[error("Move authentication failed: {error}")]
     #[cfg_attr(feature = "proptest", weight(0))]
-    MoveAuthentication { error: Box<ExecutionError> },
+    MoveAuthentication {
+        #[cfg_attr(
+            feature = "serde",
+            serde(deserialize_with = "deserialize_move_authentication_error")
+        )]
+        error: Box<ExecutionError>,
+    },
     /// Certificate is canceled because the execution workers are congested; suggested gas price can
     /// be used to give this certificate more priority. No individual object is responsible, so none
     /// is reported.
@@ -766,5 +805,55 @@ mod serialization {
                 })
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::*;
+
+    fn move_authentication(error: ExecutionError) -> ExecutionError {
+        ExecutionError::MoveAuthentication {
+            error: Box::new(error),
+        }
+    }
+
+    #[test]
+    fn move_authentication_error_does_not_nest() {
+        let error = move_authentication(ExecutionError::InsufficientGas);
+        let bytes = bcs::to_bytes(&error).unwrap();
+        assert_eq!(bcs::from_bytes::<ExecutionError>(&bytes).unwrap(), error);
+        let json = serde_json::to_string(&error).unwrap();
+        assert_eq!(
+            serde_json::from_str::<ExecutionError>(&json).unwrap(),
+            error
+        );
+
+        let nested = move_authentication(error);
+        let bytes = bcs::to_bytes(&nested).unwrap();
+        assert!(bcs::from_bytes::<ExecutionError>(&bytes).is_err());
+        let json = serde_json::to_string(&nested).unwrap();
+        assert!(serde_json::from_str::<ExecutionError>(&json).is_err());
+    }
+
+    #[test]
+    fn nested_move_authentication_error_is_rejected_before_its_contents() {
+        let variant =
+            bcs::to_bytes(&move_authentication(ExecutionError::InsufficientGas)).unwrap()[0];
+        // The input ends right after the second variant tag, so decoding any further would fail
+        // with an end-of-input error instead.
+        let error = bcs::from_bytes::<ExecutionError>(&[variant, variant]).unwrap_err();
+        assert!(
+            error.to_string().contains("cannot wrap"),
+            "unexpected error: {error}"
+        );
+
+        // A rejected input doesn't affect decoding the next one.
+        let error = move_authentication(ExecutionError::InsufficientGas);
+        let bytes = bcs::to_bytes(&error).unwrap();
+        assert_eq!(bcs::from_bytes::<ExecutionError>(&bytes).unwrap(), error);
     }
 }

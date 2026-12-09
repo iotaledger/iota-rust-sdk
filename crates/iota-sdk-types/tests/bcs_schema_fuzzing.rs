@@ -466,6 +466,7 @@ impl TestHarness {
         );
         overrides.insert("move-struct", Self::gen_move_struct);
         overrides.insert("deny-rule-set", Self::gen_deny_rule_set);
+        overrides.insert("execution-error", Self::gen_execution_error);
         overrides.insert(
             "transaction-deny-rules-update",
             Self::gen_transaction_deny_rules_update,
@@ -718,6 +719,23 @@ impl TestHarness {
         let mut buf = vec![0u8; len];
         self.rng.fill_bytes(&mut buf);
         out.extend(encode_bytes(&contents, &buf));
+        out
+    }
+
+    /// Generate a valid `execution-error` in BCS wire form.
+    ///
+    /// The deserializer rejects a `MoveAuthentication` error that wraps another one. The variant
+    /// tag is a single byte followed by the wrapped error, so dropping repeated leading tags keeps
+    /// one level of wrapping.
+    fn gen_execution_error(&mut self) -> Vec<u8> {
+        const MOVE_AUTHENTICATION: u8 = 39;
+        let expr = self.rule("execution-error");
+        let mut out = self.gen_expr(expr, 0);
+        let repeated = out
+            .iter()
+            .take_while(|&&byte| byte == MOVE_AUTHENTICATION)
+            .count();
+        out.drain(..repeated.saturating_sub(1));
         out
     }
 

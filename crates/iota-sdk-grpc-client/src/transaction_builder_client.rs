@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use iota_grpc_types::{
     read_mask_fields::{
-        EpochField, EpochReadMask, SimulateField, TransactionField, TransactionReadMask,
+        EpochField, EpochReadMask, ServiceInfoField, SimulateField, TransactionField,
+        TransactionReadMask,
     },
     v1::transaction_execution_service::SimulatedTransaction,
 };
@@ -23,7 +24,7 @@ use iota_types::{
 use tracing::Instrument;
 
 use crate::{
-    GrpcClient,
+    GrpcClient, ResponseExt,
     api::{GrpcError, GrpcResult, MetadataEnvelope, check_result_count, saturating_usize_to_u32},
 };
 
@@ -229,9 +230,9 @@ impl TransactionBuilderExecutionClient for GrpcClient {
         digest: TransactionDigest,
         wait_for: WaitForTransaction,
     ) -> Result<(), Self::Error> {
-        // Request only the field that proves the desired condition: any transaction field confirms
-        // it is indexed on the node, while `checkpoint` is only populated once it has been
-        // finalized.
+        // Any transaction field confirms the node returns it by digest. `checkpoint` is populated
+        // once it has been finalized, but the node records it before indexing that checkpoint, so
+        // `Finalized` also waits for the executed checkpoint height to reach it.
         let mask = match wait_for {
             WaitForTransaction::IndexedOnNode => {
                 TransactionReadMask::from(TransactionField::TRANSACTION_DIGEST)
@@ -252,17 +253,37 @@ impl TransactionBuilderExecutionClient for GrpcClient {
             loop {
                 interval.tick().await;
                 attempt += 1;
+                tracing::trace!(attempt, "checking transaction status");
                 let response = self.transactions([digest]).read_mask(mask.clone()).await;
+                let header_height = response
+                    .as_ref()
+                    .ok()
+                    .and_then(|response| response.metadata().checkpoint_height());
 
                 // An absent transaction is not indexed yet — keep polling.
-                let ready = single_item(response)?.is_some_and(|tx| match wait_for {
-                    WaitForTransaction::IndexedOnNode => true,
-                    WaitForTransaction::Finalized => tx.checkpoint_sequence_number().is_ok(),
+                let Some(tx) = single_item(response)? else {
+                    continue;
+                };
+                match wait_for {
+                    WaitForTransaction::IndexedOnNode => return Ok(()),
+                    WaitForTransaction::Finalized => {
+                        let Ok(checkpoint) = tx.checkpoint_sequence_number() else {
+                            continue;
+                        };
+                        let executed = match header_height {
+                            Some(height) => height,
+                            None => self
+                                .service_info()
+                                .read_mask(ServiceInfoField::EXECUTED_CHECKPOINT_HEIGHT)
+                                .await?
+                                .into_inner()
+                                .checkpoint_executed()?,
+                        };
+                        if executed >= checkpoint {
+                            return Ok(());
+                        }
+                    }
                     _ => unreachable!("checked above"),
-                });
-                tracing::trace!(attempt, ready, "checked transaction status");
-                if ready {
-                    return Ok(());
                 }
             }
         };

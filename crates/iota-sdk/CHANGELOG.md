@@ -1,3 +1,17 @@
+## [3.1.0] - 2026-12-03
+
+### 🚀 Features
+
+- Sign with a Ledger through the transaction builder (#1705)
+- Add the Ledger sign-and-send example and crate docs (#1755)
+- *(ledger)* [**breaking**] Make Ledger cloneable (#1778)
+- *(iota-sdk-move-types)* Add the account public key and built-in authenticator helpers of the node (#1877)
+
+### ⚙️ Miscellaneous Tasks
+
+- Wrap comments at 100 columns (#1836)
+- Wrap the Ledger comments at 100 columns (#1852)
+
 ## [3.0.0] - 2026-11-20
 
 ### 🚀 Features
