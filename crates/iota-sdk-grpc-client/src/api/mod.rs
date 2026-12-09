@@ -18,7 +18,7 @@ pub use common::{CheckpointStreamError, GrpcError, GrpcResult, Page, ProtocolErr
 pub(crate) use common::{
     TryFromProtoError, build_proto_transaction, check_object_identity, check_result_count,
     check_transaction_identity, collect_page_size, collect_stream, define_list_query, define_query,
-    into_item_results, proto_object_id, saturating_usize_to_u32,
+    in_rpc_span, into_item_results, proto_object_id, record_rpc, rpc_span, saturating_usize_to_u32,
 };
 pub use iota_grpc_types::read_masks::*;
 use iota_types::CheckpointSequenceNumber;
