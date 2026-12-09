@@ -62,7 +62,7 @@ jobs:
       - name: Run tests that require local network (GraphQL Client and Tx Builder)
         env:
           NETWORK: "local"
-        run: make test-with-localnet
+        run: make integration-test
 
   examples:
     if: (!github.event.pull_request.draft || contains(github.event.pull_request.body, '[run-ci]'))

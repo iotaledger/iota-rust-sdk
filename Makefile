@@ -50,8 +50,8 @@ build-docs: ## Build docs
 package_%.json: crates/integration-tests/%/Move.toml crates/integration-tests/%/sources/*.move ## Generate JSON files for tests
 	cd crates/integration-tests/$(*F) && iota move build --ignore-chain --allow-view-function true --dump-bytecode-as-base64 | grep '^{' > ../../$@
 
-.PHONY: test-with-localnet
-test-with-localnet: package_test_example_v1.json package_test_example_v2.json ## Run tests with localnet
+.PHONY: integration-test
+integration-test: package_test_example_v1.json package_test_example_v2.json ## Run the integration tests (needs a running localnet)
 	cargo nextest run -p integration-tests
 
 .PHONY: speculos-start

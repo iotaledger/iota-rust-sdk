@@ -23,13 +23,13 @@ use iota_types::{
 /// This is used to read the json file that contains the modules/deps/digest generated with iota
 /// move build --dump-bytecode-as-base64 on the `test_example_v1 and test_example_v2` projects in
 /// the tests directory. The json files are generated automatically when running `make
-/// test-with-localnet` in the root of the iota-sdk-transaction-builder crate.
+/// integration-test` in the root of the iota-sdk-transaction-builder crate.
 fn move_package_data(file: &str) -> MovePackageData {
     let data = std::fs::read_to_string(file)
         .with_context(|| {
             format!(
                 "Failed to read {file}. \
-                    Run `make test-with-localnet` from the root of the repository that will \
+                    Run `make integration-test` from the root of the repository that will \
                     generate the right json files with the package data and then run the tests."
             )
         })
