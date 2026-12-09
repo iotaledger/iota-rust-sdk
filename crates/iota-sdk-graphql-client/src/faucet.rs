@@ -8,7 +8,7 @@ use iota_types::{Address, ObjectId, TransactionDigest};
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tracing::{debug, trace};
+use tracing::debug;
 
 use crate::{WaitForTransaction, client::mask_credentials};
 
@@ -285,7 +285,7 @@ impl FaucetClient {
     /// UUID forms the faucet accepts.
     pub async fn request_status(&self, id: String) -> Result<Option<BatchSendStatus>, FaucetError> {
         let status_url = self.status_url(&id)?;
-        trace!("url.full" = %mask_credentials(&status_url), "checking faucet request status");
+        debug!("url.full" = %mask_credentials(&status_url), "checking faucet request status");
         let response = self.inner.get(status_url).send().await?;
 
         if response.status() == StatusCode::TOO_MANY_REQUESTS {
