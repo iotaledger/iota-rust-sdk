@@ -27,10 +27,9 @@ fetch-compiled-packages: ## Fetch the compiled Move packages if missing or out o
 clippy: ## Run Clippy linter
 	cargo clippy --all-features --all-targets
 
-# `iota-sdk-ledger` has no release to diff against until it is first published.
 .PHONY: semver-checks
 semver-checks: ## Check the published crates for breaking API changes
-	cargo semver-checks --workspace --exclude iota-sdk-ledger
+	cargo semver-checks --workspace
 
 .PHONY: test
 test: fetch-compiled-packages ## Run unit tests
