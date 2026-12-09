@@ -32,7 +32,7 @@ use crate::{
     api::{
         CheckpointResponse, CheckpointStreamError, CheckpointStreamItem, GrpcResult,
         MetadataEnvelope, ProtocolError, TryFromProtoError, define_query, rpc_span,
-        saturating_usize_to_u32, status_code,
+        saturating_usize_to_u32,
     },
 };
 
@@ -157,7 +157,7 @@ impl CheckpointStreamOptions {
                 if let Err(error) = item {
                     span.in_scope(|| {
                         tracing::debug!(
-                            "rpc.grpc.status_code" = status_code(error),
+                            "rpc.grpc.status_code" = error.status_code(),
                             %error,
                             "checkpoint stream failed"
                         )

@@ -46,7 +46,7 @@ pub(crate) async fn in_rpc_span<T>(rpc: impl Future<Output = GrpcResult<T>>) -> 
                 tracing::debug!(elapsed_ms, "ok");
             }
             Err(error) => {
-                span.record("rpc.grpc.status_code", status_code(error));
+                span.record("rpc.grpc.status_code", error.status_code());
                 tracing::debug!(elapsed_ms, %error, "failed");
             }
         }
@@ -72,14 +72,6 @@ pub(crate) fn rpc_span() -> tracing::Span {
 /// Record the RPC being sent on the span [`in_rpc_span`] opened.
 pub(crate) fn record_rpc(method: &tonic::GrpcMethod<'_>) {
     rpc_span().record("rpc.method", method.method());
-}
-
-/// The status the server sent with `error`, if it sent one.
-pub(crate) fn status_code(error: &GrpcError) -> Option<i32> {
-    match error {
-        GrpcError::Grpc(status) => Some(status.code() as i32),
-        _ => None,
-    }
 }
 
 /// Errors that can occur during gRPC client API operations.
@@ -135,6 +127,14 @@ impl GrpcError {
             GrpcError::Server(status) => status.code == i32::from(tonic::Code::NotFound),
             GrpcError::Grpc(status) => status.code() == tonic::Code::NotFound,
             _ => false,
+        }
+    }
+
+    /// The status the server sent for the call, if it sent one.
+    pub(crate) fn status_code(&self) -> Option<i32> {
+        match self {
+            GrpcError::Grpc(status) => Some(status.code() as i32),
+            _ => None,
         }
     }
 }
