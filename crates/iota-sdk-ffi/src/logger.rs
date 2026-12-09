@@ -113,7 +113,8 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for LoggerError {
 ///
 /// `log` is called on whichever thread emits the event, so an implementation
 /// must be safe to call from any thread and should return quickly. An error
-/// or exception from `log` drops that event only.
+/// or exception from `log` drops that event only, and the logger then receives
+/// an error event from target `iota_sdk_ffi::logger` reporting the failure.
 #[uniffi::export(with_foreign)]
 pub trait Logger: ThreadSafety + Debug {
     fn log(&self, event: LogEvent) -> Result<(), LoggerError>;
@@ -344,8 +345,30 @@ where
         };
 
         let _guard = InLoggerGuard::enter();
-        let _ = logger.log(event);
+        forward(logger.as_ref(), event);
     }
+}
+
+/// Passes `event` to `logger`. If the logger fails, passes it one error event
+/// reporting the failure, and drops that event's own failure.
+fn forward(logger: &dyn Logger, event: LogEvent) {
+    let level = event.level;
+    let target = event.target.clone();
+    let message = event.message.clone();
+    let Err(error) = logger.log(event) else {
+        return;
+    };
+    let _ = logger.log(LogEvent {
+        level: LogLevel::Error,
+        target: module_path!().to_owned(),
+        message: format!("Logger failed: {error}"),
+        fields: HashMap::from([
+            ("event.level".to_owned(), format!("{level:?}")),
+            ("event.target".to_owned(), target),
+            ("event.message".to_owned(), message),
+        ]),
+        spans: Vec::new(),
+    });
 }
 
 /// Sets `IN_LOGGER` while alive and clears it on drop, including when the
@@ -417,5 +440,48 @@ mod tests {
         set_logger(None, LogLevel::Trace);
         tracing::error!("not forwarded");
         assert_eq!(recorder.0.lock().unwrap().len(), 1);
+    }
+
+    /// Rejects events whose message is `"bad"` and records the rest.
+    #[derive(Debug, Default)]
+    struct Picky(Recorder);
+
+    impl Logger for Picky {
+        fn log(&self, event: LogEvent) -> Result<(), LoggerError> {
+            if event.message == "bad" {
+                return Err(LoggerError::Other {
+                    reason: "cannot format".to_owned(),
+                });
+            }
+            self.0.log(event)
+        }
+    }
+
+    fn event(level: LogLevel, message: &str) -> LogEvent {
+        LogEvent {
+            level,
+            target: "iota_sdk_test".to_owned(),
+            message: message.to_owned(),
+            fields: HashMap::new(),
+            spans: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn reports_logger_failure_to_the_logger() {
+        let logger = Picky::default();
+        forward(&logger, event(LogLevel::Info, "bad"));
+        forward(&logger, event(LogLevel::Info, "good"));
+
+        let events = logger.0.0.lock().unwrap();
+        assert_eq!(events.len(), 2);
+        let report = &events[0];
+        assert_eq!(report.level, LogLevel::Error);
+        assert_eq!(report.target, "iota_sdk_ffi::logger");
+        assert_eq!(report.message, "Logger failed: cannot format");
+        assert_eq!(report.fields["event.level"], "Info");
+        assert_eq!(report.fields["event.target"], "iota_sdk_test");
+        assert_eq!(report.fields["event.message"], "bad");
+        assert_eq!(events[1].message, "good");
     }
 }
