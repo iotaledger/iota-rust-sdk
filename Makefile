@@ -36,8 +36,8 @@ semver-checks: ## Check the published crates for breaking API changes
 test: fetch-compiled-packages ## Run unit tests
 	cargo nextest run --all-features --workspace \
 		--exclude iota-sdk-graphql-client --exclude integration-tests \
-		--exclude iota-sdk-grpc-client --exclude polling-indexer --exclude capture-move-type-fixtures
-	cargo nextest run --no-default-features -p iota-sdk-grpc-client
+		--exclude polling-indexer --exclude capture-move-type-fixtures
+	cargo nextest run --no-default-features -p iota-sdk-grpc-client https_without_tls_ring
 
 .PHONY: test-docs
 test-docs: ## Run doc tests
@@ -137,7 +137,7 @@ check-sort-derives: ## Check that all `#[derive(...)]` trait lists are sorted al
 
 .PHONY: release-status
 release-status: ## List the crates that changed since their last release tag, in publish order
-	python3 scripts/release_status/release_status.py
+	@python3 scripts/release_status/release_status.py
 
 .PHONY: clean
 clean: ## Clean build artifacts
