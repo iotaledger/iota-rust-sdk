@@ -9,7 +9,9 @@ use iota_sdk::ledger::{
 };
 
 use crate::{
-    transaction_builder::signer::{TransactionSignerFn, TransactionSignerFnOutput},
+    transaction_builder::signer::{
+        TransactionSignerFn, TransactionSignerFnError, TransactionSignerFnOutput,
+    },
     types::{
         address::Address,
         crypto::{Ed25519PublicKey, intent::PersonalMessage},
@@ -334,8 +336,12 @@ impl TransactionSignerFn for LedgerSigner {
     async fn sign(
         &self,
         transaction: Arc<Transaction>,
-    ) -> crate::error::Result<TransactionSignerFnOutput> {
-        let signature = self.0.sign_transaction(&transaction.0).await?;
+    ) -> Result<TransactionSignerFnOutput, TransactionSignerFnError> {
+        let signature = self
+            .0
+            .sign_transaction(&transaction.0)
+            .await
+            .map_err(TransactionSignerFnError::other)?;
         Ok(TransactionSignerFnOutput {
             signature: Arc::new(signature.into()),
         })
@@ -349,7 +355,7 @@ impl TransactionSignerFn for LedgerSigner {
         &self,
         transaction: Arc<Transaction>,
         objects: Vec<Arc<Object>>,
-    ) -> crate::error::Result<TransactionSignerFnOutput> {
+    ) -> Result<TransactionSignerFnOutput, TransactionSignerFnError> {
         let objects = objects
             .iter()
             .map(|object| object.0.clone())
@@ -359,7 +365,8 @@ impl TransactionSignerFn for LedgerSigner {
             &transaction.0,
             &objects,
         )
-        .await?;
+        .await
+        .map_err(TransactionSignerFnError::other)?;
         Ok(TransactionSignerFnOutput {
             signature: Arc::new(signature.into()),
         })

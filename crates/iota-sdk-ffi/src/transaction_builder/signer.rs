@@ -22,6 +22,35 @@ use crate::{
     },
 };
 
+/// Error a `TransactionSignerFn` fails to sign a transaction with.
+// Not `SdkFfiError`: uniffi cannot pass a flat error from the host language to Rust.
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+#[non_exhaustive]
+pub enum TransactionSignerFnError {
+    /// Any failure.
+    // Not `message`, which the Kotlin bindings cannot compile: it collides with
+    // `Throwable.message`.
+    #[error("{reason}")]
+    Other { reason: String },
+}
+
+impl TransactionSignerFnError {
+    pub(crate) fn other(error: impl std::fmt::Display) -> Self {
+        Self::Other {
+            reason: error.to_string(),
+        }
+    }
+}
+
+// uniffi reports any other exception a signer throws through this.
+impl From<uniffi::UnexpectedUniFFICallbackError> for TransactionSignerFnError {
+    fn from(error: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        Self::Other {
+            reason: error.reason,
+        }
+    }
+}
+
 /// The result of an async sign call containing the `UserSignature`.
 #[derive(uniffi::Record)]
 pub struct TransactionSignerFnOutput {
@@ -37,7 +66,10 @@ pub struct TransactionSignerFnOutput {
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 pub trait TransactionSignerFn: ThreadSafety + std::fmt::Debug {
     /// Sign a transaction and return a `UserSignature`.
-    async fn sign(&self, transaction: Arc<Transaction>) -> Result<TransactionSignerFnOutput>;
+    async fn sign(
+        &self,
+        transaction: Arc<Transaction>,
+    ) -> Result<TransactionSignerFnOutput, TransactionSignerFnError>;
 
     /// Whether the signer uses the objects the transaction reads, such as a hardware wallet showing
     /// what the transaction does. When `true`, the transaction builder gathers them and calls
@@ -53,7 +85,7 @@ pub trait TransactionSignerFn: ThreadSafety + std::fmt::Debug {
         &self,
         transaction: Arc<Transaction>,
         objects: Vec<Arc<Object>>,
-    ) -> Result<TransactionSignerFnOutput>;
+    ) -> Result<TransactionSignerFnOutput, TransactionSignerFnError>;
 }
 
 /// Implements [`TransactionSignerFn`] for signers that sign the transaction digest with a key and
@@ -65,8 +97,12 @@ macro_rules! impl_key_signer {
         #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
         #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
         impl TransactionSignerFn for $signer {
-            async fn sign(&self, transaction: Arc<Transaction>) -> Result<TransactionSignerFnOutput> {
-                let signature = iota_sdk::crypto::IotaSigner::sign_transaction(&self.0, &transaction.0)?;
+            async fn sign(
+                &self,
+                transaction: Arc<Transaction>,
+            ) -> Result<TransactionSignerFnOutput, TransactionSignerFnError> {
+                let signature = iota_sdk::crypto::IotaSigner::sign_transaction(&self.0, &transaction.0)
+                    .map_err(TransactionSignerFnError::other)?;
 
                 Ok(TransactionSignerFnOutput {
                     signature: Arc::new(signature.into()),
@@ -81,7 +117,7 @@ macro_rules! impl_key_signer {
                 &self,
                 transaction: Arc<Transaction>,
                 _objects: Vec<Arc<Object>>,
-            ) -> Result<TransactionSignerFnOutput> {
+            ) -> Result<TransactionSignerFnOutput, TransactionSignerFnError> {
                 self.sign(transaction).await
             }
         }
@@ -100,7 +136,10 @@ impl_key_signer!(
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 impl TransactionSignerFn for MoveAuthenticator {
-    async fn sign(&self, _transaction: Arc<Transaction>) -> Result<TransactionSignerFnOutput> {
+    async fn sign(
+        &self,
+        _transaction: Arc<Transaction>,
+    ) -> Result<TransactionSignerFnOutput, TransactionSignerFnError> {
         let signature = UserSignature::new_move_authenticator(self);
 
         Ok(TransactionSignerFnOutput {
@@ -116,7 +155,7 @@ impl TransactionSignerFn for MoveAuthenticator {
         &self,
         transaction: Arc<Transaction>,
         _objects: Vec<Arc<Object>>,
-    ) -> Result<TransactionSignerFnOutput> {
+    ) -> Result<TransactionSignerFnOutput, TransactionSignerFnError> {
         self.sign(transaction).await
     }
 }
@@ -181,29 +220,18 @@ impl TransactionSigner {
     }
 }
 
-#[derive(Debug)]
-pub struct TransactionSignerError(crate::error::SdkFfiError);
-
-impl std::error::Error for TransactionSignerError {}
-
-impl std::fmt::Display for TransactionSignerError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let crate::error::SdkFfiError::Generic(s) = &self.0;
-        write!(f, "{s}")
-    }
-}
-
 impl iota_sdk::transaction_builder::TransactionSigner for TransactionSigner {
-    type Error = TransactionSignerError;
+    type Error = TransactionSignerFnError;
 
     async fn sign(
         &self,
         transaction: &iota_sdk::types::Transaction,
     ) -> std::result::Result<iota_sdk::types::UserSignature, Self::Error> {
         Ok(self
+            .0
             .sign(Arc::new(transaction.clone().into()))
-            .await
-            .map_err(TransactionSignerError)?
+            .await?
+            .signature
             .0
             .clone())
     }
@@ -229,10 +257,31 @@ impl iota_sdk::transaction_builder::TransactionSigner for TransactionSigner {
         Ok(self
             .0
             .sign_with_objects(Arc::new(transaction.clone().into()), objects)
-            .await
-            .map_err(TransactionSignerError)?
+            .await?
             .signature
             .0
             .clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_signer_errors_lift() {
+        let error = TransactionSignerFnError::Other {
+            reason: "user rejected".to_owned(),
+        };
+        let buf =
+            <TransactionSignerFnError as uniffi::LowerError<crate::UniFfiTag>>::lower_error(error);
+        let result =
+            <Result<TransactionSignerFnOutput, TransactionSignerFnError> as uniffi::LiftReturn<
+                crate::UniFfiTag,
+            >>::lift_error(buf);
+        assert!(matches!(
+            result,
+            Err(TransactionSignerFnError::Other { reason }) if reason == "user rejected"
+        ));
     }
 }
