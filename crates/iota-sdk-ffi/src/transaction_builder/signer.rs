@@ -24,24 +24,15 @@ use crate::{
 
 /// Error a `TransactionSignerFn` fails to sign a transaction with.
 // Not `SdkFfiError`: uniffi cannot pass a flat error from the host language to Rust.
-#[derive(Debug, uniffi::Error)]
+#[derive(Debug, thiserror::Error, uniffi::Error)]
 #[non_exhaustive]
 pub enum TransactionSignerFnError {
     /// Any failure.
     // Not `message`, which the Kotlin bindings cannot compile: it collides with
     // `Throwable.message`.
+    #[error("{reason}")]
     Other { reason: String },
 }
-
-impl std::fmt::Display for TransactionSignerFnError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Other { reason } => write!(f, "{reason}"),
-        }
-    }
-}
-
-impl std::error::Error for TransactionSignerFnError {}
 
 // uniffi reports any other exception a signer throws through this.
 impl From<uniffi::UnexpectedUniFFICallbackError> for TransactionSignerFnError {
