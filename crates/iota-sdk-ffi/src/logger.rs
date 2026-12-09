@@ -79,13 +79,44 @@ pub struct LogEvent {
     pub spans: Vec<LogSpan>,
 }
 
+/// Error a `Logger` fails to handle an event with. The SDK drops the event and
+/// carries on with the call that emitted it.
+#[derive(Debug, uniffi::Error)]
+#[non_exhaustive]
+pub enum LoggerError {
+    /// Any failure.
+    // Not `message`, which the Kotlin bindings cannot compile: it collides with
+    // `Throwable.message`.
+    Other { reason: String },
+}
+
+impl std::fmt::Display for LoggerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Other { reason } => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for LoggerError {}
+
+// uniffi reports any other exception a logger throws through this.
+impl From<uniffi::UnexpectedUniFFICallbackError> for LoggerError {
+    fn from(error: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        Self::Other {
+            reason: error.reason,
+        }
+    }
+}
+
 /// Receives the SDK's log events. Install one with `set_logger`.
 ///
 /// `log` is called on whichever thread emits the event, so an implementation
-/// must be safe to call from any thread and should return quickly.
+/// must be safe to call from any thread and should return quickly. An error
+/// or exception from `log` drops that event only.
 #[uniffi::export(with_foreign)]
 pub trait Logger: ThreadSafety + Debug {
-    fn log(&self, event: LogEvent);
+    fn log(&self, event: LogEvent) -> Result<(), LoggerError>;
 }
 
 /// Forwards the SDK's log events at `max_level` and more severe to `logger`,
@@ -313,7 +344,7 @@ where
         };
 
         let _guard = InLoggerGuard::enter();
-        logger.log(event);
+        let _ = logger.log(event);
     }
 }
 
@@ -344,8 +375,9 @@ mod tests {
     struct Recorder(Mutex<Vec<LogEvent>>);
 
     impl Logger for Recorder {
-        fn log(&self, event: LogEvent) {
+        fn log(&self, event: LogEvent) -> Result<(), LoggerError> {
             self.0.lock().unwrap().push(event);
+            Ok(())
         }
     }
 
