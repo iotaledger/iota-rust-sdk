@@ -213,6 +213,8 @@ matching feature here for each of its own `tls-*` features.
 If another crate in the build enables `reqwest`'s `rustls-no-provider` feature, the default client
 needs a crypto provider: enable `tls-ring` or `tls-aws-lc`, install one for the process before
 calling `GasStationBuilder::build` or `GasStationBuilder::try_build`, or pass your own client.
+Otherwise `reqwest` panics while building the client, and `GasStationBuilder::try_build` panics
+with it rather than returning an error.
 
 Implement `GasSponsor` yourself to sponsor through a service this crate does not ship.
 

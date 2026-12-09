@@ -300,6 +300,12 @@ impl GasStationBuilder {
     /// Building the default client fails when its certificate verifier cannot be created, such as
     /// with `tls-ring` or `tls-aws-lc` but without `tls-webpki-roots` on a system whose trust store
     /// is empty. This happens for `http` stations too.
+    ///
+    /// # Panics
+    ///
+    /// Panics when no `http_client` was set, another crate in the build enables `reqwest`'s
+    /// `rustls-no-provider` feature, neither `tls-ring` nor `tls-aws-lc` is enabled and no
+    /// `rustls` crypto provider is installed for the process.
     pub fn try_build(self) -> Result<GasStation, GasStationError> {
         let Self {
             url,
