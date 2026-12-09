@@ -23,7 +23,7 @@ use iota_types::{
 };
 
 use crate::{
-    GrpcClient,
+    GrpcClient, ResponseExt,
     api::{GrpcError, GrpcResult, MetadataEnvelope, check_result_count, saturating_usize_to_u32},
 };
 
@@ -252,6 +252,10 @@ impl TransactionBuilderExecutionClient for GrpcClient {
                 interval.tick().await;
 
                 let response = self.transactions([digest]).read_mask(mask.clone()).await;
+                let header_height = response
+                    .as_ref()
+                    .ok()
+                    .and_then(|response| response.metadata().checkpoint_height());
 
                 // An absent transaction is not indexed yet — keep polling.
                 let Some(tx) = single_item(response)? else {
@@ -263,12 +267,15 @@ impl TransactionBuilderExecutionClient for GrpcClient {
                         let Ok(checkpoint) = tx.checkpoint_sequence_number() else {
                             continue;
                         };
-                        let executed = self
-                            .service_info()
-                            .read_mask(ServiceInfoField::EXECUTED_CHECKPOINT_HEIGHT)
-                            .await?
-                            .into_inner()
-                            .checkpoint_executed()?;
+                        let executed = match header_height {
+                            Some(height) => height,
+                            None => self
+                                .service_info()
+                                .read_mask(ServiceInfoField::EXECUTED_CHECKPOINT_HEIGHT)
+                                .await?
+                                .into_inner()
+                                .checkpoint_executed()?,
+                        };
                         if executed >= checkpoint {
                             return Ok(());
                         }
