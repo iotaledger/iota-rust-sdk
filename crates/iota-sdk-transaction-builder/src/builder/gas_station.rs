@@ -16,7 +16,10 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::builder::gas_sponsor::{GasSponsor, SponsoredGas};
+use crate::builder::{
+    gas_sponsor::{GasSponsor, SponsoredGas},
+    span::in_span,
+};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -493,43 +496,92 @@ struct ExecuteTxResponse {
     error: Option<String>,
 }
 
+/// Decode the JSON `body` of a response from `url`, the URL with its credentials masked.
+fn decode<T: serde::de::DeserializeOwned>(url: &Url, body: &[u8]) -> Result<T, GasStationError> {
+    serde_json::from_slice(body).map_err(|e| GasStationError::Response {
+        message: Some(e.to_string()),
+        gas_station_url: url.clone(),
+    })
+}
+
+/// Render the first [`MAX_TRACE_BODY_BYTES`] of `bytes` as a UTF-8-lossy string.
+fn truncated(bytes: &[u8]) -> String {
+    let slice = &bytes[..bytes.len().min(MAX_TRACE_BODY_BYTES)];
+    let mut body = String::from_utf8_lossy(slice).into_owned();
+    if bytes.len() > MAX_TRACE_BODY_BYTES {
+        body.push_str("… (truncated)");
+    }
+    body
+}
+
+/// Longest prefix of a request or response body logged in a TRACE event.
+const MAX_TRACE_BODY_BYTES: usize = 4096;
+
 impl GasStation {
-    fn endpoint(&self, kind: GasStationRequestKind) -> Result<Url, GasStationError> {
+    fn endpoint(&self, kind: &GasStationRequestKind) -> Result<Url, GasStationError> {
         kind.url(&self.url).map_err(GasStationError::InvalidUrl)
     }
 
-    async fn gas_station_version(&self) -> Result<GasStationVersion, GasStationError> {
-        let url = self.endpoint(GasStationRequestKind::Version)?;
-        let response = self
-            .http_client
-            .request(reqwest::Method::GET, url.clone())
-            .headers(self.headers.clone())
-            .send()
-            .await
-            .map_err(|e| GasStationError::Request {
-                source: mask_error_url(e),
-                gas_station_url: mask_credentials(&url),
-            })?
-            .error_for_status()
-            .map_err(|e| GasStationError::Request {
-                source: mask_error_url(e),
-                gas_station_url: mask_credentials(&url),
-            })?;
-
-        // A string in the format <PKG VERSION>-<GIT REVISION>.
-        let mut version_info = String::from_utf8(
-            response
+    /// Send a `kind` request with `body` as JSON, returning the URL with its credentials masked
+    /// and the body of a successful response.
+    async fn send<B: Serialize>(
+        &self,
+        kind: GasStationRequestKind,
+        body: Option<&B>,
+    ) -> Result<(Url, Vec<u8>), GasStationError> {
+        let url = self.endpoint(&kind)?;
+        let masked_url = mask_credentials(&url);
+        let method = kind.method();
+        let span = tracing::debug_span!(
+            "gas_station_request",
+            "http.request.method" = %method,
+            "url.full" = %masked_url,
+            "http.response.status_code" = tracing::field::Empty,
+        );
+        let request_error = |e| GasStationError::Request {
+            source: mask_error_url(e),
+            gas_station_url: masked_url.clone(),
+        };
+        let response = in_span(span.clone(), async {
+            let mut request = self
+                .http_client
+                .request(method, url)
+                .headers(self.headers.clone());
+            if let Some(body) = body {
+                if tracing::enabled!(tracing::Level::TRACE) {
+                    tracing::trace!(
+                        body = %truncated(&serde_json::to_vec(body).unwrap_or_default()),
+                        "request body"
+                    );
+                }
+                request = request.json(body);
+            }
+            let response = request.send().await.map_err(request_error)?;
+            span.record("http.response.status_code", response.status().as_u16());
+            let body = response
+                .error_for_status()
+                .map_err(request_error)?
                 .bytes()
                 .await
-                .map_err(|_| GasStationError::Response {
-                    message: None,
-                    gas_station_url: mask_credentials(&url),
-                })?
-                .to_vec(),
-        )
-        .map_err(|_| GasStationError::Response {
+                .map_err(request_error)?;
+            if tracing::enabled!(tracing::Level::TRACE) {
+                tracing::trace!(body = %truncated(&body), "response body");
+            }
+            Ok(body.to_vec())
+        })
+        .await?;
+        Ok((masked_url, response))
+    }
+
+    async fn gas_station_version(&self) -> Result<GasStationVersion, GasStationError> {
+        let (url, body) = self
+            .send::<()>(GasStationRequestKind::Version, None)
+            .await?;
+
+        // A string in the format <PKG VERSION>-<GIT REVISION>.
+        let mut version_info = String::from_utf8(body).map_err(|_| GasStationError::Response {
             message: None,
-            gas_station_url: mask_credentials(&url),
+            gas_station_url: url.clone(),
         })?;
 
         // We only care about the version.
@@ -539,7 +591,7 @@ impl GasStation {
             .rfind('-')
             .ok_or_else(|| GasStationError::Response {
                 message: None,
-                gas_station_url: mask_credentials(&url),
+                gas_station_url: url,
             })?;
         version_info.truncate(separator_idx);
 
@@ -571,39 +623,18 @@ impl GasStation {
     async fn reserve(&self, gas_budget: u64) -> Result<GasReservation, GasStationError> {
         self.check_version().await?;
 
-        let url = self.endpoint(GasStationRequestKind::ReserveGas)?;
-        let response = self
-            .http_client
-            .request(reqwest::Method::POST, url.clone())
-            .json(&ReserveGasRequest {
-                gas_budget,
-                reserve_duration_secs: self.reservation_duration.as_secs(),
-            })
-            .headers(self.headers.clone())
-            .send()
-            .await
-            .map_err(|e| GasStationError::Request {
-                source: mask_error_url(e),
-                gas_station_url: mask_credentials(&url),
-            })?
-            .error_for_status()
-            .map_err(|e| GasStationError::Request {
-                source: mask_error_url(e),
-                gas_station_url: mask_credentials(&url),
-            })?;
-
-        let res: ReserveGasResponse =
-            response
-                .json()
-                .await
-                .map_err(|e| GasStationError::Request {
-                    source: mask_error_url(e),
-                    gas_station_url: mask_credentials(&url),
-                })?;
+        let request = ReserveGasRequest {
+            gas_budget,
+            reserve_duration_secs: self.reservation_duration.as_secs(),
+        };
+        let (url, body) = self
+            .send(GasStationRequestKind::ReserveGas, Some(&request))
+            .await?;
+        let res: ReserveGasResponse = decode(&url, &body)?;
 
         res.result.ok_or(GasStationError::Response {
             message: res.error,
-            gas_station_url: mask_credentials(&url),
+            gas_station_url: url,
         })
     }
 
@@ -619,47 +650,24 @@ impl GasStation {
         transaction: &Transaction,
         signature: &UserSignature,
     ) -> Result<serde_json::Value, GasStationError> {
-        let url = self.endpoint(GasStationRequestKind::ExecuteTx)?;
-
         let tx_bytes = base64ct::Base64::encode_string(
             &bcs::to_bytes(transaction)
                 .map_err(|e| GasStationError::Bcs(iota_types::BcsError::new(e)))?,
         );
-
-        let response = self
-            .http_client
-            .request(reqwest::Method::POST, url.clone())
-            .headers(self.headers.clone())
-            .json(&ExecuteTxRequest {
-                reservation_id,
-                tx_bytes,
-                user_sig: signature.to_base64(),
-                request_type: "waitForLocalExecution".to_owned(),
-            })
-            .send()
-            .await
-            .map_err(|e| GasStationError::Request {
-                source: mask_error_url(e),
-                gas_station_url: mask_credentials(&url),
-            })?
-            .error_for_status()
-            .map_err(|e| GasStationError::Request {
-                source: mask_error_url(e),
-                gas_station_url: mask_credentials(&url),
-            })?;
-
-        let res: ExecuteTxResponse =
-            response
-                .json()
-                .await
-                .map_err(|e| GasStationError::Request {
-                    source: mask_error_url(e),
-                    gas_station_url: mask_credentials(&url),
-                })?;
+        let request = ExecuteTxRequest {
+            reservation_id,
+            tx_bytes,
+            user_sig: signature.to_base64(),
+            request_type: "waitForLocalExecution".to_owned(),
+        };
+        let (url, body) = self
+            .send(GasStationRequestKind::ExecuteTx, Some(&request))
+            .await?;
+        let res: ExecuteTxResponse = decode(&url, &body)?;
 
         res.effects.ok_or(GasStationError::Response {
             message: res.error,
-            gas_station_url: mask_credentials(&url),
+            gas_station_url: url,
         })
     }
 }
@@ -732,6 +740,13 @@ pub(crate) enum GasStationRequestKind {
 }
 
 impl GasStationRequestKind {
+    fn method(&self) -> reqwest::Method {
+        match self {
+            Self::ReserveGas | Self::ExecuteTx => reqwest::Method::POST,
+            Self::Version => reqwest::Method::GET,
+        }
+    }
+
     const fn as_path(&self) -> &str {
         match self {
             Self::ReserveGas => "v1/reserve_gas",
@@ -850,5 +865,52 @@ mod credential_tests {
         assert!(!display.contains("secret"), "{display}");
         let debug = format!("{err:?}");
         assert!(!debug.contains("secret"), "{debug}");
+    }
+
+    #[derive(Clone, Default)]
+    struct Logs(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Logs {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn logs_hide_credentials() {
+        let logs = Logs::default();
+        let writer = logs.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(move || writer.clone())
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        // Nothing listens on port 1, so the request fails.
+        let station = station_builder()
+            .header(
+                AUTHORIZATION,
+                HeaderValue::from_static("Bearer header-secret"),
+            )
+            .build();
+        let request = ReserveGasRequest {
+            gas_budget: 1,
+            reserve_duration_secs: 1,
+        };
+        station
+            .send(GasStationRequestKind::ReserveGas, Some(&request))
+            .await
+            .unwrap_err();
+
+        let logs = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+        assert!(logs.contains("gas_station_request"), "{logs}");
+        assert!(logs.contains("request body"), "{logs}");
+        assert!(logs.contains("omitted:omitted@127.0.0.1"), "{logs}");
+        assert!(!logs.contains("secret"), "{logs}");
     }
 }
