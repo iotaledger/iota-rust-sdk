@@ -3,19 +3,9 @@
 
 use std::sync::Arc;
 
-// Supertrait of [`TransactionSignerFn`] that conditionally drops Send+Sync on wasm32, where
-// uniffi's `wasm-unstable-single-threaded` feature doesn't generate them for callback handlers.
-#[cfg(not(target_arch = "wasm32"))]
-pub trait ThreadSafety: Send + Sync {}
-#[cfg(not(target_arch = "wasm32"))]
-impl<T: Send + Sync> ThreadSafety for T {}
-#[cfg(target_arch = "wasm32")]
-pub trait ThreadSafety {}
-#[cfg(target_arch = "wasm32")]
-impl<T> ThreadSafety for T {}
-
 use crate::{
     error::Result,
+    helpers::ThreadSafety,
     types::{
         crypto::move_authenticator::MoveAuthenticator, object::Object, signature::UserSignature,
         transaction::Transaction,
