@@ -60,6 +60,44 @@ impl GrpcClient {
     pub fn transaction_builder(&self, sender: Address) -> TransactionBuilder<&Self> {
         TransactionBuilder::new(sender).with_client(self)
     }
+
+    /// Whether the transaction has reached `wait_for`, reading it with `mask`.
+    async fn is_transaction_ready(
+        &self,
+        digest: TransactionDigest,
+        wait_for: &WaitForTransaction,
+        mask: &TransactionReadMask,
+    ) -> GrpcResult<bool> {
+        let response = self.transactions([digest]).read_mask(mask.clone()).await;
+        let header_height = response
+            .as_ref()
+            .ok()
+            .and_then(|response| response.metadata().checkpoint_height());
+
+        // An absent transaction is not indexed yet.
+        let Some(tx) = single_item(response)? else {
+            return Ok(false);
+        };
+        match wait_for {
+            WaitForTransaction::IndexedOnNode => Ok(true),
+            WaitForTransaction::Finalized => {
+                let Ok(checkpoint) = tx.checkpoint_sequence_number() else {
+                    return Ok(false);
+                };
+                let executed = match header_height {
+                    Some(height) => height,
+                    None => self
+                        .service_info()
+                        .read_mask(ServiceInfoField::EXECUTED_CHECKPOINT_HEIGHT)
+                        .await?
+                        .into_inner()
+                        .checkpoint_executed()?,
+                };
+                Ok(executed >= checkpoint)
+            }
+            _ => unreachable!("checked in wait_for_transaction"),
+        }
+    }
 }
 
 impl TransactionBuilderClientBase for GrpcClient {
@@ -253,37 +291,10 @@ impl TransactionBuilderExecutionClient for GrpcClient {
             loop {
                 interval.tick().await;
                 attempt += 1;
-                tracing::trace!(attempt, "checking transaction status");
-                let response = self.transactions([digest]).read_mask(mask.clone()).await;
-                let header_height = response
-                    .as_ref()
-                    .ok()
-                    .and_then(|response| response.metadata().checkpoint_height());
-
-                // An absent transaction is not indexed yet — keep polling.
-                let Some(tx) = single_item(response)? else {
-                    continue;
-                };
-                match wait_for {
-                    WaitForTransaction::IndexedOnNode => return Ok(()),
-                    WaitForTransaction::Finalized => {
-                        let Ok(checkpoint) = tx.checkpoint_sequence_number() else {
-                            continue;
-                        };
-                        let executed = match header_height {
-                            Some(height) => height,
-                            None => self
-                                .service_info()
-                                .read_mask(ServiceInfoField::EXECUTED_CHECKPOINT_HEIGHT)
-                                .await?
-                                .into_inner()
-                                .checkpoint_executed()?,
-                        };
-                        if executed >= checkpoint {
-                            return Ok(());
-                        }
-                    }
-                    _ => unreachable!("checked above"),
+                let ready = self.is_transaction_ready(digest, &wait_for, &mask).await?;
+                tracing::trace!(attempt, ready, "checked transaction status");
+                if ready {
+                    return Ok(());
                 }
             }
         };
