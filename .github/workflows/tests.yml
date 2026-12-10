@@ -38,8 +38,10 @@ jobs:
         with:
           tool: cargo-nextest
 
-      - name: Build tests
-        run: make build-tests
+      - name: Fetch dependencies
+        run: |
+          cargo fetch
+          make fetch-compiled-packages
 
       # Only the tests lose the network, not the runner, which still has to report to GitHub.
       - name: Run tests with only loopback reachable
