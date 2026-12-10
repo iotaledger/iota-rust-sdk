@@ -38,7 +38,7 @@ crypto = [
 ]
 bls12381 = ["iota-sdk/bls12381"]
 # Ledger devices, reached through the Speculos emulator.
-ledger = ["dep:thiserror", "iota-sdk/ledger", "iota-sdk/ledger-speculos"]
+ledger = ["iota-sdk/ledger", "iota-sdk/ledger-speculos"]
 # Ledger devices attached over USB. `hidapi` only builds for desktop platforms,
 # so the Android, iOS and WASM builds leave this out.
 ledger-hid = ["ledger", "iota-sdk/ledger-hid"]
@@ -64,7 +64,7 @@ paste.workspace = true
 reqwest = { workspace = true, features = ["rustls-no-provider", "json"] }
 serde.workspace = true
 serde_json.workspace = true
-thiserror = { workspace = true, optional = true }
+thiserror.workspace = true
 tokio = { workspace = true, features = ["time", "sync"] }
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["registry", "std"] }

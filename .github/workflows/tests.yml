@@ -59,7 +59,7 @@ jobs:
 
       - uses: ./.github/actions/start-local-network
 
-      - name: Run tests that require local network (GraphQL Client and Tx Builder)
+      - name: Run tests that require local network (GraphQL Client, gRPC Client and Tx Builder)
         env:
           NETWORK: "local"
         run: make integration-test
