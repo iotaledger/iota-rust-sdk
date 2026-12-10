@@ -7,6 +7,8 @@
 use cynic::QueryBuilder;
 use futures::Stream;
 
+#[cfg(feature = "unstable")]
+use crate::query_types::{LedgerView, LedgerViewQueryFragment};
 use crate::{
     GraphQLClient,
     api::define_query,
@@ -156,10 +158,41 @@ impl GetProtocolConfigQuery {
     }
 }
 
+#[cfg(feature = "unstable")]
+define_query! {
+    /// Query for [`GraphQLClient::ledger_view`]. Await it to send the request.
+    pub struct GetLedgerViewQuery {
+        client: GraphQLClient,
+    }
+    output: GraphQLResult<LedgerView>;
+}
+
+#[cfg(feature = "unstable")]
+impl GetLedgerViewQuery {
+    fn operation(&self) -> cynic::Operation<LedgerViewQueryFragment, ()> {
+        LedgerViewQueryFragment::build(())
+    }
+
+    async fn send(self) -> GraphQLResult<LedgerView> {
+        let response = self.client.run_query(&self.operation()).await?;
+
+        Ok(response.ledger_view.into())
+    }
+}
+
 impl GraphQLClient {
     /// Get the chain identifier.
     pub fn chain_id(&self) -> GetChainIdQuery {
         GetChainIdQuery {
+            client: self.clone(),
+        }
+    }
+
+    /// Get the view on the ledger that object queries (objects, coins, balances, dynamic fields
+    /// and name registrations) read.
+    #[cfg(feature = "unstable")]
+    pub fn ledger_view(&self) -> GetLedgerViewQuery {
+        GetLedgerViewQuery {
             client: self.clone(),
         }
     }
@@ -237,6 +270,45 @@ mod tests {
             Some("ChainIdentifierQueryFragment")
         );
         assert!(operation.query.contains("chainIdentifier"));
+    }
+
+    #[cfg(feature = "unstable")]
+    #[tokio::test]
+    async fn ledger_view_reads_the_checkpoint_sequence_numbers() {
+        use crate::{
+            query_types::{LedgerView, LedgerViewKind},
+            test_utils::with_response,
+        };
+
+        let view = with_response(
+            r#"{"data":{"ledgerView":{"kind":"CONSISTENT","min":{"sequenceNumber":3},"max":{"sequenceNumber":7}}}}"#,
+            |client| async move { client.ledger_view().await },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            view,
+            LedgerView {
+                kind: LedgerViewKind::Consistent,
+                min: Some(3),
+                max: Some(7),
+            }
+        );
+
+        let view = with_response(
+            r#"{"data":{"ledgerView":{"kind":"LIVE","min":null,"max":{"sequenceNumber":7}}}}"#,
+            |client| async move { client.ledger_view().await },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            view,
+            LedgerView {
+                kind: LedgerViewKind::Live,
+                min: None,
+                max: Some(7),
+            }
+        );
     }
 
     #[tokio::test]
