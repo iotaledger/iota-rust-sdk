@@ -31,13 +31,22 @@ clippy: ## Run Clippy linter
 semver-checks: ## Check the published crates for breaking API changes
 	cargo semver-checks --workspace
 
-.PHONY: test
-test: fetch-compiled-packages ## Run unit tests
-	cargo nextest run --all-features --workspace \
+# $(1): extra arguments passed to each `cargo nextest run`
+define unit-tests
+	cargo nextest run $(1) --all-features --workspace \
 		--exclude integration-tests \
 		--exclude polling-indexer --exclude capture-move-type-fixtures
-	cargo nextest run --no-default-features -p iota-sdk-grpc-client https_without_tls_ring
-	cargo nextest run --no-default-features -p iota-sdk-graphql-client https_skips_the_environment_proxy_without_tls
+	cargo nextest run $(1) --no-default-features -p iota-sdk-grpc-client https_without_tls_ring
+	cargo nextest run $(1) --no-default-features -p iota-sdk-graphql-client https_skips_the_environment_proxy_without_tls
+endef
+
+.PHONY: test
+test: fetch-compiled-packages ## Run unit tests
+	$(call unit-tests)
+
+.PHONY: build-tests
+build-tests: fetch-compiled-packages ## Fetch and build everything `make test` needs, without running the tests
+	$(call unit-tests,--no-run)
 
 .PHONY: test-docs
 test-docs: ## Run doc tests
