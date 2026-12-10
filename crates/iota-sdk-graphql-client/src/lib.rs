@@ -23,10 +23,10 @@ mod wait;
 mod test_utils;
 
 // Re-export types used by query_types module internally
+#[cfg(feature = "unstable")]
+pub use api::checkpoints::GetLedgerViewQuery;
 #[cfg(feature = "move-types")]
 pub use api::move_objects::{ListMoveObjectsQuery, MoveObjectFilter, OwnedMoveObject};
-#[cfg(feature = "unstable")]
-pub use api::network::GetLedgerViewQuery;
 pub use api::{
     balance::GetBalanceQuery,
     checkpoints::{
