@@ -147,7 +147,9 @@ where
         }
 
         // Reject a nested error before decoding its contents, so that formats without a depth
-        // limit don't recurse through a long chain of wrapped errors.
+        // limit don't recurse through a long chain of wrapped errors. If a new variant is added
+        // later which also contains a nested Move authentication error, this will need to be
+        // adapted so that it is not possible to alternate between them.
         fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<ExecutionError, A::Error> {
             let (variant, contents) = data.variant()?;
             if variant == ExecutionErrorVariant::MoveAuthentication {
