@@ -370,7 +370,7 @@ mod tests {
             "TransactionDependencyInput",
             "smartAccounts",
             "SmartAccountFilter",
-            "ledgerView",
+            "ledgerView:",
             "LedgerView",
             "LedgerViewKind",
         ] {
