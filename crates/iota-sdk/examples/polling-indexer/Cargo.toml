@@ -19,7 +19,7 @@ serde_json.workspace = true
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "json"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "fs"] }
 tracing.workspace = true
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-subscriber = { workspace = true, features = ["ansi", "env-filter", "fmt", "smallvec", "tracing-log"] }
 
 # internal dependencies
 iota-sdk = { workspace = true, features = ["graphql", "graphql-tls-native-roots", "graphql-tls-ring", "graphql-tls-webpki-roots", "types", "serde", "hash"] }

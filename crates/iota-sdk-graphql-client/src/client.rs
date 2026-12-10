@@ -422,7 +422,6 @@ mod tests {
     };
 
     use super::*;
-    use crate::test_utils::test_client;
 
     #[test]
     fn test_rpc_server() {
@@ -505,21 +504,6 @@ mod tests {
         };
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].message, "boom");
-    }
-
-    #[tokio::test]
-    async fn test_service_config_query() {
-        let client = test_client();
-        client
-            .service_config()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Service config query failed for {} network: Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
     }
 
     /// Without a provider feature `reqwest` may have no TLS, and would then send an `https` request

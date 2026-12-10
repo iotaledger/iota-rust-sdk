@@ -66,6 +66,8 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["time", "sync"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["registry", "std"] }
 # wasm-unstable-single-threaded relaxes Send+Sync checks on wasm32 targets only
 uniffi = { version = "0.31", features = ["cli", "tokio", "wasm-unstable-single-threaded", "scaffolding-ffi-buffer-fns"] }
 
