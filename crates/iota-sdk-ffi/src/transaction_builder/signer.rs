@@ -21,13 +21,13 @@ pub enum TransactionSignerFnError {
     // Not `message`, which the Kotlin bindings cannot compile: it collides with
     // `Throwable.message`.
     #[error("{reason}")]
-    Other { reason: String },
+    Generic { reason: String },
 }
 
 // uniffi reports any other exception a signer throws through this.
 impl From<uniffi::UnexpectedUniFFICallbackError> for TransactionSignerFnError {
     fn from(error: uniffi::UnexpectedUniFFICallbackError) -> Self {
-        Self::Other {
+        Self::Generic {
             reason: error.reason,
         }
     }
@@ -84,7 +84,7 @@ macro_rules! impl_key_signer {
                 transaction: Arc<Transaction>,
             ) -> Result<TransactionSignerFnOutput, TransactionSignerFnError> {
                 let signature = iota_sdk::crypto::IotaSigner::sign_transaction(&self.0, &transaction.0)
-                    .map_err(|error| TransactionSignerFnError::Other {
+                    .map_err(|error| TransactionSignerFnError::Generic {
                         reason: error.to_string(),
                     })?;
 
@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn host_signer_errors_lift() {
-        let error = TransactionSignerFnError::Other {
+        let error = TransactionSignerFnError::Generic {
             reason: "user rejected".to_owned(),
         };
         let buf =
@@ -265,7 +265,7 @@ mod tests {
             >>::lift_error(buf);
         assert!(matches!(
             result,
-            Err(TransactionSignerFnError::Other { reason }) if reason == "user rejected"
+            Err(TransactionSignerFnError::Generic { reason }) if reason == "user rejected"
         ));
     }
 }

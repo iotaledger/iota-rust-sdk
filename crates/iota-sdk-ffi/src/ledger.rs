@@ -341,7 +341,7 @@ impl TransactionSignerFn for LedgerSigner {
             .0
             .sign_transaction(&transaction.0)
             .await
-            .map_err(|error| TransactionSignerFnError::Other {
+            .map_err(|error| TransactionSignerFnError::Generic {
                 reason: error.to_string(),
             })?;
         Ok(TransactionSignerFnOutput {
@@ -368,7 +368,7 @@ impl TransactionSignerFn for LedgerSigner {
             &objects,
         )
         .await
-        .map_err(|error| TransactionSignerFnError::Other {
+        .map_err(|error| TransactionSignerFnError::Generic {
             reason: error.to_string(),
         })?;
         Ok(TransactionSignerFnOutput {
