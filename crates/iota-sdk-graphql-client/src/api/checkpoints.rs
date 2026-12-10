@@ -235,15 +235,6 @@ impl GraphQLClient {
         }
     }
 
-    /// Get the view on the ledger that object queries (objects, coins, balances, dynamic fields
-    /// and name registrations) read.
-    #[cfg(feature = "unstable")]
-    pub fn ledger_view(&self) -> GetLedgerViewQuery {
-        GetLedgerViewQuery {
-            client: self.clone(),
-        }
-    }
-
     /// The total number of transaction blocks in the network by the end of the last known
     /// checkpoint.
     pub fn total_transaction_blocks(&self) -> GetTotalTransactionBlocksQuery {
@@ -251,6 +242,15 @@ impl GraphQLClient {
             client: self.clone(),
             digest: None,
             sequence_number: None,
+        }
+    }
+
+    /// Get the view on the ledger that object queries (objects, coins, balances, dynamic fields
+    /// and name registrations) read.
+    #[cfg(feature = "unstable")]
+    pub fn ledger_view(&self) -> GetLedgerViewQuery {
+        GetLedgerViewQuery {
+            client: self.clone(),
         }
     }
 }
