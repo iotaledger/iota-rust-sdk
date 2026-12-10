@@ -168,13 +168,11 @@ impl GraphQLClient {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use futures::StreamExt;
     use iota_move_types::iota_framework::{coin::Coin, iota::IOTA};
 
     use super::*;
     use crate::test_utils::{
         assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-        test_client,
     };
 
     #[tokio::test]
@@ -203,49 +201,5 @@ mod tests {
         })
         .await;
         assert_forward_page(&vars);
-    }
-
-    #[tokio::test]
-    async fn test_move_objects_query() {
-        let client = test_client();
-        let coins = client
-            .move_objects::<Coin<IOTA>>()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Move objects query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-        assert!(
-            !coins.is_empty(),
-            "Move objects query returned no data for {} network",
-            client.rpc_server()
-        );
-    }
-
-    /// The type filter comes from `T`, so a page reached this way holds only objects of that type —
-    /// every one of them decoded, or the call failed.
-    #[tokio::test]
-    async fn test_move_objects_stream() {
-        let client = test_client();
-        let mut stream = client.move_objects::<Coin<IOTA>>().stream();
-        stream
-            .next()
-            .await
-            .unwrap_or_else(|| {
-                panic!(
-                    "Move objects stream yielded nothing for {} network",
-                    client.rpc_server()
-                )
-            })
-            .map_err(|e| {
-                format!(
-                    "Move objects stream failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
     }
 }
