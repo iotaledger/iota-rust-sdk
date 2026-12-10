@@ -50,6 +50,7 @@ impl<T> Page<T> {
         }
     }
 
+    /// Convert each item with `map_fn`, stopping at the first error.
     pub fn try_map<F: FnMut(T) -> Result<U, E>, U, E>(self, map_fn: F) -> Result<Page<U>, E> {
         Ok(Page {
             page_info: self.page_info,
@@ -119,7 +120,12 @@ mod tests {
 
     #[test]
     fn try_map_returns_the_first_error() {
-        let result = page().try_map(|n| if n >= 2 { Err(n) } else { Ok(n) });
+        let mut calls = 0;
+        let result = page().try_map(|n| {
+            calls += 1;
+            if n >= 2 { Err(n) } else { Ok(n) }
+        });
         assert_eq!(result.err(), Some(2));
+        assert_eq!(calls, 2);
     }
 }
