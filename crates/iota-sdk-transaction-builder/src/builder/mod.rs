@@ -2827,26 +2827,25 @@ mod tests {
             builder.data.inputs[&primary].kind.object_id(),
             Some(coins[0])
         );
-        let merged: Vec<_> = merge
-            .coins_to_merge
-            .iter()
-            .map(|coin| {
-                let Argument::Input(i) = coin else {
-                    panic!("expected the merged coins to be inputs");
-                };
-                builder.data.inputs[i].kind.object_id()
-            })
-            .collect();
-        assert_eq!(merged, [Some(coins[1]), Some(coins[2])]);
+        assert_eq!(
+            merged_object_ids(&builder.data, merge),
+            [Some(coins[1]), Some(coins[2])]
+        );
         let Command::SplitCoins(split) = &commands[1] else {
             panic!("expected SplitCoins command");
         };
         assert!(matches!(split.coin, Argument::Input(i) if i == primary));
-        assert_eq!(split.amounts.len(), 1);
+        assert!(
+            matches!(split.amounts[..], [amount] if input_kind(&builder.data, amount) == pure(&100u64))
+        );
         let Command::TransferObjects(transfer) = &commands[2] else {
             panic!("expected TransferObjects command");
         };
         assert!(matches!(transfer.objects[..], [Argument::Result(1)]));
+        assert_eq!(
+            input_kind(&builder.data, transfer.address),
+            pure(&recipient)
+        );
     }
 
     #[test]
@@ -2880,10 +2879,34 @@ mod tests {
             builder.data.inputs[&primary].kind.object_id(),
             Some(coins[0])
         );
+        assert_eq!(merged_object_ids(&builder.data, merge), [Some(coins[1])]);
         let Command::TransferObjects(transfer) = &commands[1] else {
             panic!("expected TransferObjects command");
         };
         assert!(matches!(transfer.objects[..], [Argument::Input(i)] if i == primary));
+        assert_eq!(
+            input_kind(&builder.data, transfer.address),
+            pure(&recipient)
+        );
+    }
+
+    fn input_kind(data: &TransactionBuildData, argument: Argument) -> InputKind {
+        let Argument::Input(i) = argument else {
+            panic!("expected an input argument");
+        };
+        data.inputs[&i].kind.clone()
+    }
+
+    fn pure<T: Serialize>(value: &T) -> InputKind {
+        InputKind::Input(iota_types::Input::pure(value))
+    }
+
+    fn merged_object_ids(data: &TransactionBuildData, merge: &MergeCoins) -> Vec<Option<ObjectId>> {
+        merge
+            .coins_to_merge
+            .iter()
+            .map(|&coin| input_kind(data, coin).object_id())
+            .collect()
     }
 
     /// `pay_iota` splits the amounts off the gas coin without a merge command.
