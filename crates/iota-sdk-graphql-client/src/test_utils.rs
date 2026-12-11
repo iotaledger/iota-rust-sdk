@@ -16,8 +16,8 @@ pub(crate) fn backward_page() -> crate::PaginationFilter {
     }
 }
 
-/// Run `send` against a local server that answers every request with `{}`, and return the variables
-/// of the first request that is not the service config query, which pagination sends first.
+/// Run `send` against a local server that answers the first request with `{}`, and return its
+/// variables.
 pub(crate) async fn sent_variables<Fut: Future>(
     operation: &str,
     send: impl FnOnce(GraphQLClient) -> Fut,
@@ -26,13 +26,9 @@ pub(crate) async fn sent_variables<Fut: Future>(
     let client = GraphQLClient::new(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
     let server = async {
         let request = async {
-            loop {
-                let request = answer_one_request(&listener, "{}").await;
-                if request["operationName"] != "ServiceConfigQueryFragment" {
-                    assert_eq!(request["operationName"], operation);
-                    break request["variables"].clone();
-                }
-            }
+            let request = answer_one_request(&listener, "{}").await;
+            assert_eq!(request["operationName"], operation);
+            request["variables"].clone()
         };
         tokio::time::timeout(std::time::Duration::from_secs(5), request)
             .await
