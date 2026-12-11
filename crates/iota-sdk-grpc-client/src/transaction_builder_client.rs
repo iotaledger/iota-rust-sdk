@@ -21,6 +21,7 @@ use iota_types::{
     Address, Object, ObjectId, SignedTransaction, StructTag, Transaction, TransactionDigest,
     TransactionEffects, UserSignature, Version,
 };
+use tracing::Instrument;
 
 use crate::{
     GrpcClient, ResponseExt,
@@ -58,6 +59,44 @@ impl GrpcClient {
     /// Create a new [`TransactionBuilder`] with the given sender address.
     pub fn transaction_builder(&self, sender: Address) -> TransactionBuilder<&Self> {
         TransactionBuilder::new(sender).with_client(self)
+    }
+
+    /// Whether the transaction has reached `wait_for`, reading it with `mask`.
+    async fn is_transaction_ready(
+        &self,
+        digest: TransactionDigest,
+        wait_for: &WaitForTransaction,
+        mask: &TransactionReadMask,
+    ) -> GrpcResult<bool> {
+        let response = self.transactions([digest]).read_mask(mask.clone()).await;
+        let header_height = response
+            .as_ref()
+            .ok()
+            .and_then(|response| response.metadata().checkpoint_height());
+
+        // An absent transaction is not indexed yet.
+        let Some(tx) = single_item(response)? else {
+            return Ok(false);
+        };
+        match wait_for {
+            WaitForTransaction::IndexedOnNode => Ok(true),
+            WaitForTransaction::Finalized => {
+                let Ok(checkpoint) = tx.checkpoint_sequence_number() else {
+                    return Ok(false);
+                };
+                let executed = match header_height {
+                    Some(height) => height,
+                    None => self
+                        .service_info()
+                        .read_mask(ServiceInfoField::EXECUTED_CHECKPOINT_HEIGHT)
+                        .await?
+                        .into_inner()
+                        .checkpoint_executed()?,
+                };
+                Ok(executed >= checkpoint)
+            }
+            _ => unreachable!("checked in wait_for_transaction"),
+        }
     }
 }
 
@@ -248,51 +287,34 @@ impl TransactionBuilderExecutionClient for GrpcClient {
 
         let poll = async {
             let mut interval = tokio::time::interval(WAIT_FOR_TRANSACTION_POLL_INTERVAL);
+            let mut attempt = 0u32;
             loop {
                 interval.tick().await;
-
-                let response = self.transactions([digest]).read_mask(mask.clone()).await;
-                let header_height = response
-                    .as_ref()
-                    .ok()
-                    .and_then(|response| response.metadata().checkpoint_height());
-
-                // An absent transaction is not indexed yet — keep polling.
-                let Some(tx) = single_item(response)? else {
-                    continue;
-                };
-                match wait_for {
-                    WaitForTransaction::IndexedOnNode => return Ok(()),
-                    WaitForTransaction::Finalized => {
-                        let Ok(checkpoint) = tx.checkpoint_sequence_number() else {
-                            continue;
-                        };
-                        let executed = match header_height {
-                            Some(height) => height,
-                            None => self
-                                .service_info()
-                                .read_mask(ServiceInfoField::EXECUTED_CHECKPOINT_HEIGHT)
-                                .await?
-                                .into_inner()
-                                .checkpoint_executed()?,
-                        };
-                        if executed >= checkpoint {
-                            return Ok(());
-                        }
-                    }
-                    _ => unreachable!("checked above"),
+                attempt += 1;
+                let ready = self.is_transaction_ready(digest, &wait_for, &mask).await?;
+                tracing::trace!(attempt, ready, "checked transaction status");
+                if ready {
+                    return Ok(());
                 }
             }
         };
 
-        tokio::time::timeout(WAIT_FOR_TRANSACTION_TIMEOUT, poll)
-            .await
-            .map_err(|_| {
-                GrpcError::from(tonic::Status::deadline_exceeded(format!(
-                    "timed out waiting for transaction {digest} after {}s",
-                    WAIT_FOR_TRANSACTION_TIMEOUT.as_secs()
-                )))
-            })?
+        async {
+            tokio::time::timeout(WAIT_FOR_TRANSACTION_TIMEOUT, poll)
+                .await
+                .map_err(|_| {
+                    tracing::debug!(
+                        timeout_ms = WAIT_FOR_TRANSACTION_TIMEOUT.as_millis() as u64,
+                        "wait for transaction timed out"
+                    );
+                    GrpcError::from(tonic::Status::deadline_exceeded(format!(
+                        "timed out waiting for transaction {digest} after {}s",
+                        WAIT_FOR_TRANSACTION_TIMEOUT.as_secs()
+                    )))
+                })?
+        }
+        .instrument(tracing::debug_span!("wait_for_transaction", %digest))
+        .await
     }
 
     async fn transaction_effects(

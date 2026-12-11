@@ -21,9 +21,63 @@ use iota_grpc_types::{
 };
 use iota_types::{ObjectId, TransactionDigest, Version};
 use serde::Serialize;
+use tracing::Instrument;
 
 use super::MetadataEnvelope;
 use crate::checked_channel::OutdatedClientError;
+
+const RPC_SPAN: &str = "grpc_request";
+
+/// Run `rpc` in a DEBUG span and log a DEBUG event when it completes. The
+/// interceptor fills in the method with [`record_rpc`].
+pub(crate) async fn in_rpc_span<T>(rpc: impl Future<Output = GrpcResult<T>>) -> GrpcResult<T> {
+    let span = tracing::debug_span!(
+        RPC_SPAN,
+        "rpc.method" = tracing::field::Empty,
+        "rpc.grpc.status_code" = tracing::field::Empty,
+    );
+    async {
+        let start = std::time::Instant::now();
+        let result = rpc.await;
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+        match &result {
+            Ok(_) => {
+                span.record("rpc.grpc.status_code", tonic::Code::Ok as i32);
+                tracing::debug!(elapsed_ms, "ok");
+            }
+            Err(error) => {
+                // A per-item error arrives in a response the call returned successfully.
+                let code = match error {
+                    GrpcError::Server(_) => Some(tonic::Code::Ok as i32),
+                    _ => error.status_code(),
+                };
+                span.record("rpc.grpc.status_code", code);
+                tracing::debug!(elapsed_ms, %error, "failed");
+            }
+        }
+        result
+    }
+    .instrument(span.clone())
+    .await
+}
+
+/// The current span if [`in_rpc_span`] opened it, a disabled span otherwise.
+pub(crate) fn rpc_span() -> tracing::Span {
+    let span = tracing::Span::current();
+    if span
+        .metadata()
+        .is_some_and(|m| m.name() == RPC_SPAN && m.target() == module_path!())
+    {
+        span
+    } else {
+        tracing::Span::none()
+    }
+}
+
+/// Record the RPC being sent on the span [`in_rpc_span`] opened.
+pub(crate) fn record_rpc(method: &tonic::GrpcMethod<'_>) {
+    rpc_span().record("rpc.method", method.method());
+}
 
 /// Errors that can occur during gRPC client API operations.
 #[derive(Debug, thiserror::Error)]
@@ -78,6 +132,14 @@ impl GrpcError {
             GrpcError::Server(status) => status.code == i32::from(tonic::Code::NotFound),
             GrpcError::Grpc(status) => status.code() == tonic::Code::NotFound,
             _ => false,
+        }
+    }
+
+    /// The status the server sent for the call, if it sent one.
+    pub(crate) fn status_code(&self) -> Option<i32> {
+        match self {
+            GrpcError::Grpc(status) => Some(status.code() as i32),
+            _ => None,
         }
     }
 }
@@ -494,7 +556,7 @@ macro_rules! define_query {
             >;
 
             fn into_future(self) -> Self::IntoFuture {
-                Box::pin(self.send())
+                Box::pin($crate::api::in_rpc_span(self.send()))
             }
         }
     };
@@ -690,24 +752,31 @@ macro_rules! define_list_query {
                         );
                     }
 
-                    let response = service_client.$rpc_method(request).await?;
-                    let (body, metadata) =
-                        $crate::api::MetadataEnvelope::from(response).into_parts();
-                    if result_metadata.is_none() {
-                        result_metadata = Some(metadata);
-                    }
-
                     // Items past the limit must not be able to fail `collect`: a server may ignore
                     // the page size.
                     let missing = limit.map_or(usize::MAX, |l| {
                         (l as usize).saturating_sub(all_items.len())
                     });
-                    let map_item = $map_item;
-                    for item in body.$items_field.into_iter().take(missing) {
-                        all_items.push(map_item(item)?);
+                    let (items, page_token, metadata) = $crate::api::in_rpc_span(async {
+                        let response = service_client.$rpc_method(request).await?;
+                        let (body, metadata) =
+                            $crate::api::MetadataEnvelope::from(response).into_parts();
+                        let map_item = $map_item;
+                        let items = body
+                            .$items_field
+                            .into_iter()
+                            .take(missing)
+                            .map(map_item)
+                            .collect::<$crate::api::GrpcResult<Vec<$item_type>>>()?;
+                        Ok((items, body.next_page_token, metadata))
+                    })
+                    .await?;
+                    if result_metadata.is_none() {
+                        result_metadata = Some(metadata);
                     }
+                    all_items.extend(items);
 
-                    match body.next_page_token {
+                    match page_token {
                         Some(token) => next_page_token = Some(token),
                         None => break,
                     }
