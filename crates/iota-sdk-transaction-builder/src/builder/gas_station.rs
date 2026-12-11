@@ -558,14 +558,13 @@ impl GasStation {
             }
             let response = request.send().await.map_err(request_error)?;
             span.record("http.response.status_code", response.status().as_u16());
-            let body = response
-                .error_for_status()
-                .map_err(request_error)?
-                .bytes()
-                .await
-                .map_err(request_error)?;
+            let status_error = response.error_for_status_ref().err();
+            let body = response.bytes().await.map_err(request_error)?;
             if tracing::enabled!(tracing::Level::TRACE) {
                 tracing::trace!(body = %truncated(&body), "response body");
+            }
+            if let Some(error) = status_error {
+                return Err(request_error(error));
             }
             Ok(body.to_vec())
         })
