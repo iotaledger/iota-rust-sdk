@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["LogLevel","LoggerError"],"fn":["set_logger","uniffi_iota_sdk_ffi_fn_init_callback_vtable_logger"],"struct":["LogEvent","LogSpan","UniFfiTraitVtableLogger"],"trait":["Logger"]};
