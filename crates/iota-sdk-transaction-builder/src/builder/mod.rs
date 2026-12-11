@@ -2300,7 +2300,14 @@ impl<C: TransactionBuilderLedgerClient + TransactionBuilderSimulationClient, L>
                 ));
             }
         }
-        let span = transaction_span!("dry_run", &txn, digest = %txn.digest());
+        // The budget the caller set, as the transaction holds 0 for none.
+        let span = tracing::debug_span!(
+            "dry_run",
+            sender = %txn.as_v1().sender,
+            gas_budget = self.data.gas_budget,
+            gas_price = txn.as_v1().gas_payment.price,
+            digest = %txn.digest(),
+        );
         in_span(span, async {
             self.client
                 .dry_run_transaction(&txn, skip_checks)
