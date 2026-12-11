@@ -825,7 +825,10 @@ mod tests {
             let _ = client.transactions().await;
         })
         .await;
-        let transactions = requests.last().unwrap();
+        let [config, transactions] = &requests[..] else {
+            panic!("{} requests", requests.len());
+        };
+        assert_eq!(config.operation, "ServiceConfigQueryFragment");
         assert_eq!(transactions.operation, "TransactionBlocksQueryFragment");
         assert!(transactions.variables["filter"].is_null());
         assert_default_page(&transactions.variables, 50);
@@ -834,7 +837,10 @@ mod tests {
             let _ = client.address_transactions(Address::STD).await;
         })
         .await;
-        let transactions = requests.last().unwrap();
+        let [config, transactions] = &requests[..] else {
+            panic!("{} requests", requests.len());
+        };
+        assert_eq!(config.operation, "ServiceConfigQueryFragment");
         assert_eq!(transactions.operation, "AddressTransactionsQueryFragment");
         assert!(transactions.variables["relation"].is_null());
         assert!(transactions.variables["filter"].is_null());

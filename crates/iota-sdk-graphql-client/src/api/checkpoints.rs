@@ -265,7 +265,7 @@ mod tests {
     };
 
     #[tokio::test]
-    async fn checkpoints_without_setters_sends_the_max_page_size_forward() {
+    async fn checkpoints_without_setters_send_the_max_page_size_forward() {
         let (requests, _) = scripted(vec![service_config_body(50)], |client| async move {
             let _ = client.checkpoints().await;
         })

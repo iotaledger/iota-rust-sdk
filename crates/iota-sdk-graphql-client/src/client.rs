@@ -537,7 +537,10 @@ mod tests {
         })
         .await;
         assert_eq!(pagination.first, Some(50));
+    }
 
+    #[tokio::test]
+    async fn pagination_filter_without_a_limit_or_service_config_uses_the_default_page_size() {
         let (_, pagination) = scripted(Vec::new(), |client| async move {
             client.pagination_filter(PaginationFilter::default()).await
         })
