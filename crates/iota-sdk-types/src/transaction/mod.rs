@@ -358,7 +358,8 @@ pub struct DenyRuleSet {
     pub user_transaction_disabled: bool,
     /// Denies transactions that contain receiving objects.
     pub receiving_objects_disabled: bool,
-    /// Denies transactions signed with a Move authenticator.
+    /// Denies transactions whose sender or sponsor signs with a Move authenticator, the built-in
+    /// one included.
     pub move_authenticator_disabled: bool,
 }
 
@@ -406,7 +407,8 @@ pub struct TransactionDenyRulesUpdate {
     pub user_transaction_disabled: bool,
     /// Denies transactions that contain receiving objects.
     pub receiving_objects_disabled: bool,
-    /// Denies transactions signed with a Move authenticator.
+    /// Denies transactions whose sender or sponsor signs with a Move authenticator, the built-in
+    /// one included.
     pub move_authenticator_disabled: bool,
     /// The initial version of the deny-rules object that it was shared at.
     pub deny_rules_obj_initial_shared_version: Version,
@@ -500,6 +502,212 @@ impl crate::TreeDisplay for TransactionDenyRulesUpdate {
     }
 }
 
+/// The names of the transaction deny switches, as carried by [`DenyRuleSetV2::switches`] and
+/// [`TransactionDenyRulesUpdateV2::switches`].
+///
+/// Which names a network accepts is set by its protocol version.
+#[cfg(feature = "unstable")]
+pub mod deny_switches {
+    /// Denies all package publishing.
+    pub const PACKAGE_PUBLISH_DISABLED: &str = "package_publish_disabled";
+    /// Denies all package upgrades.
+    pub const PACKAGE_UPGRADE_DISABLED: &str = "package_upgrade_disabled";
+    /// Denies transactions that use shared objects as inputs.
+    pub const SHARED_OBJECT_DISABLED: &str = "shared_object_disabled";
+    /// Denies all user transactions (kill switch).
+    pub const USER_TRANSACTION_DISABLED: &str = "user_transaction_disabled";
+    /// Denies transactions that contain receiving objects.
+    pub const RECEIVING_OBJECTS_DISABLED: &str = "receiving_objects_disabled";
+    /// Denies transactions whose sender or sponsor signs with a Move authenticator, the built-in
+    /// one included.
+    pub const MOVE_AUTHENTICATOR_DISABLED: &str = "move_authenticator_disabled";
+    /// Denies every `ClaimAccount` transaction. Addresses already claimed keep working.
+    pub const CLAIM_ACCOUNT_DISABLED: &str = "claim_account_disabled";
+    /// Denies transactions whose sender or sponsor signs with a Move authenticator through an
+    /// account that uses the built-in authenticator function. Accounts with a custom
+    /// authenticator keep working.
+    pub const BUILTIN_AUTHENTICATOR_DISABLED: &str = "builtin_authenticator_disabled";
+
+    /// The switches a [`DenyRuleSet`](super::DenyRuleSet) holds as fields, in field order.
+    pub const V1_SWITCHES: [&str; 6] = [
+        PACKAGE_PUBLISH_DISABLED,
+        PACKAGE_UPGRADE_DISABLED,
+        SHARED_OBJECT_DISABLED,
+        USER_TRANSACTION_DISABLED,
+        RECEIVING_OBJECTS_DISABLED,
+        MOVE_AUTHENTICATOR_DISABLED,
+    ];
+
+    /// The switches of [`V1_SWITCHES`] followed by those added with
+    /// [`DenyRuleSetV2`](super::DenyRuleSetV2).
+    pub const V2_SWITCHES: [&str; 8] = [
+        PACKAGE_PUBLISH_DISABLED,
+        PACKAGE_UPGRADE_DISABLED,
+        SHARED_OBJECT_DISABLED,
+        USER_TRANSACTION_DISABLED,
+        RECEIVING_OBJECTS_DISABLED,
+        MOVE_AUTHENTICATOR_DISABLED,
+        CLAIM_ACCOUNT_DISABLED,
+        BUILTIN_AUTHENTICATOR_DISABLED,
+    ];
+}
+
+/// A complete set of transaction deny rules, with the switches that are on named in one set.
+///
+/// A new switch needs no new version of this type: it is a new name in
+/// [`switches`](Self::switches). The names are those of [`deny_switches`].
+///
+/// The sets encode in canonical form, ascending and without duplicates, and decode normalizing,
+/// like [`DenyRuleSet`]'s.
+#[cfg(feature = "unstable")]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(feature = "proptest", derive(test_strategy::Arbitrary))]
+#[cfg_attr(feature = "bcs-schema", derive(iota_bcs_schema::BcsSchema))]
+pub struct DenyRuleSetV2 {
+    /// Addresses denied as transaction sender or gas sponsor. A denied address can still receive
+    /// objects.
+    pub denied_addresses: BTreeSet<Address>,
+    /// Objects denied as transaction inputs or receiving objects.
+    pub denied_objects: BTreeSet<ObjectId>,
+    /// Packages denied as a (transitive) dependency of any command; upgrading a denied package is
+    /// denied too.
+    pub denied_packages: BTreeSet<ObjectId>,
+    /// The names of the switches that are on. A switch that is not named is off.
+    pub switches: BTreeSet<String>,
+}
+
+#[cfg(feature = "unstable")]
+impl From<DenyRuleSet> for DenyRuleSetV2 {
+    /// Names each switch that is on in `rules`.
+    fn from(rules: DenyRuleSet) -> Self {
+        let on = [
+            rules.package_publish_disabled,
+            rules.package_upgrade_disabled,
+            rules.shared_object_disabled,
+            rules.user_transaction_disabled,
+            rules.receiving_objects_disabled,
+            rules.move_authenticator_disabled,
+        ];
+        Self {
+            denied_addresses: rules.denied_addresses,
+            denied_objects: rules.denied_objects,
+            denied_packages: rules.denied_packages,
+            switches: deny_switches::V1_SWITCHES
+                .into_iter()
+                .zip(on)
+                .filter(|(_, on)| *on)
+                .map(|(name, _)| name.to_owned())
+                .collect(),
+        }
+    }
+}
+
+/// Update of the on-chain transaction deny rules, with the switches that are on named in one set.
+///
+/// Carries an add/remove delta for each deny list, like [`TransactionDenyRulesUpdate`], and the
+/// full set of switches that are on after the update. The names are those of [`deny_switches`].
+#[cfg(feature = "unstable")]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(feature = "proptest", derive(test_strategy::Arbitrary))]
+#[cfg_attr(feature = "bcs-schema", derive(iota_bcs_schema::BcsSchema))]
+pub struct TransactionDenyRulesUpdateV2 {
+    /// Epoch of the deny-rules update transaction
+    #[cfg_attr(feature = "serde", serde(with = "crate::_serde::ReadableDisplay"))]
+    pub epoch: u64,
+    /// Consensus round of the update
+    #[cfg_attr(feature = "serde", serde(with = "crate::_serde::ReadableDisplay"))]
+    pub round: u64,
+    /// Addresses added to the sender-or-sponsor deny list.
+    pub added_addresses: BTreeSet<Address>,
+    /// Addresses removed from the sender-or-sponsor deny list.
+    pub removed_addresses: BTreeSet<Address>,
+    /// Objects added to the input-or-receiving deny list.
+    pub added_objects: BTreeSet<ObjectId>,
+    /// Objects removed from the input-or-receiving deny list.
+    pub removed_objects: BTreeSet<ObjectId>,
+    /// Packages added to the dependency deny list.
+    pub added_packages: BTreeSet<ObjectId>,
+    /// Packages removed from the dependency deny list.
+    pub removed_packages: BTreeSet<ObjectId>,
+    /// The names of the switches that are on after the update. A switch that is not named is
+    /// off.
+    pub switches: BTreeSet<String>,
+    /// The initial version of the deny-rules object that it was shared at.
+    pub deny_rules_obj_initial_shared_version: Version,
+}
+
+/// Update of the on-chain transaction deny rules, at one of its versions.
+///
+/// A new version of the update is a new variant here, not a new [`TransactionKind`].
+#[cfg(feature = "unstable")]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(feature = "proptest", derive(test_strategy::Arbitrary))]
+#[cfg_attr(feature = "bcs-schema", derive(iota_bcs_schema::BcsSchema))]
+#[non_exhaustive]
+pub enum TransactionDenyRulesUpdateV2Kind {
+    V2(Box<TransactionDenyRulesUpdateV2>),
+    // When new variants are introduced, it is important that we consciously gate version support
+    // (e.g. in transaction validity checks based on the protocol config), as is done for
+    // `Transaction`.
+}
+
+#[cfg(feature = "unstable")]
+impl TransactionDenyRulesUpdateV2Kind {
+    crate::def_is_as_into_opt!(V2(Box<TransactionDenyRulesUpdateV2>));
+}
+
+#[cfg(feature = "unstable")]
+impl From<TransactionDenyRulesUpdateV2> for TransactionDenyRulesUpdateV2Kind {
+    fn from(update: TransactionDenyRulesUpdateV2) -> Self {
+        Self::V2(Box::new(update))
+    }
+}
+
+#[cfg(feature = "unstable")]
+impl crate::TreeDisplay for TransactionDenyRulesUpdateV2Kind {
+    fn fmt_tree(&self, w: &mut crate::TreeWriter<'_, '_>) -> std::fmt::Result {
+        w.enum_name("Transaction Deny Rules Update V2 Kind");
+        match self {
+            Self::V2(v2) => v2.fmt_tree(w),
+        }
+    }
+}
+
+#[cfg(feature = "unstable")]
+impl crate::TreeDisplay for DenyRuleSetV2 {
+    fn fmt_tree(&self, w: &mut crate::TreeWriter<'_, '_>) -> std::fmt::Result {
+        w.header("Deny Rule Set V2")?;
+        w.leaves("Denied Addresses", &self.denied_addresses, false)?;
+        w.leaves("Denied Objects", &self.denied_objects, false)?;
+        w.leaves("Denied Packages", &self.denied_packages, false)?;
+        w.leaves("Switches", &self.switches, true)
+    }
+}
+
+#[cfg(feature = "unstable")]
+impl crate::TreeDisplay for TransactionDenyRulesUpdateV2 {
+    fn fmt_tree(&self, w: &mut crate::TreeWriter<'_, '_>) -> std::fmt::Result {
+        w.header("Transaction Deny Rules Update V2")?;
+        w.leaf("Epoch", &self.epoch, false)?;
+        w.leaf("Round", &self.round, false)?;
+        w.leaves("Added Addresses", &self.added_addresses, false)?;
+        w.leaves("Removed Addresses", &self.removed_addresses, false)?;
+        w.leaves("Added Objects", &self.added_objects, false)?;
+        w.leaves("Removed Objects", &self.removed_objects, false)?;
+        w.leaves("Added Packages", &self.added_packages, false)?;
+        w.leaves("Removed Packages", &self.removed_packages, false)?;
+        w.leaves("Switches", &self.switches, false)?;
+        w.leaf(
+            "Deny Rules Obj Initial Shared Version",
+            &self.deny_rules_obj_initial_shared_version,
+            true,
+        )
+    }
+}
+
 /// Transaction type
 ///
 /// # BCS
@@ -533,6 +741,9 @@ pub enum TransactionKind {
     /// User transaction claiming the sender's address as an account object.
     #[cfg(feature = "unstable")]
     ClaimAccount(ClaimAccountTransaction),
+    /// Update of the on-chain transaction deny rules, with the switches named in one set
+    #[cfg(feature = "unstable")]
+    TransactionDenyRulesUpdateV2(TransactionDenyRulesUpdateV2Kind),
 }
 
 impl TransactionKind {
@@ -590,6 +801,8 @@ impl TransactionKind {
             TransactionKind::Programmable(_) => false,
             #[cfg(feature = "unstable")]
             TransactionKind::ClaimAccount(_) => false,
+            #[cfg(feature = "unstable")]
+            TransactionKind::TransactionDenyRulesUpdateV2(_) => true,
         }
     }
 
@@ -618,6 +831,17 @@ impl TransactionKind {
     pub fn new_claim_account(tx: ClaimAccountTransaction) -> Self {
         Self::ClaimAccount(tx)
     }
+
+    crate::def_is_as_into_opt!(TransactionDenyRulesUpdateV2(
+        TransactionDenyRulesUpdateV2Kind
+    ));
+
+    /// Create a [`TransactionKind::TransactionDenyRulesUpdateV2`].
+    pub fn new_transaction_deny_rules_update_v2(
+        transaction: impl Into<TransactionDenyRulesUpdateV2Kind>,
+    ) -> Self {
+        Self::TransactionDenyRulesUpdateV2(transaction.into())
+    }
 }
 
 impl crate::TreeDisplay for TransactionKind {
@@ -638,6 +862,8 @@ impl crate::TreeDisplay for TransactionKind {
             Self::TransactionDenyRulesUpdate(v) => v.fmt_tree(w),
             #[cfg(feature = "unstable")]
             Self::ClaimAccount(v) => v.fmt_tree(w),
+            #[cfg(feature = "unstable")]
+            Self::TransactionDenyRulesUpdateV2(v) => v.fmt_tree(w),
         }
     }
 }
@@ -2195,7 +2421,14 @@ crate::impl_tree_display!(
 );
 
 #[cfg(feature = "unstable")]
-crate::impl_tree_display!(ClaimAccountTransaction, AccountClaimKind, SmartAccountClaim);
+crate::impl_tree_display!(
+    ClaimAccountTransaction,
+    AccountClaimKind,
+    SmartAccountClaim,
+    DenyRuleSetV2,
+    TransactionDenyRulesUpdateV2,
+    TransactionDenyRulesUpdateV2Kind,
+);
 
 #[cfg(all(test, feature = "unstable"))]
 mod tests {

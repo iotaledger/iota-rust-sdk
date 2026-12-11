@@ -490,6 +490,95 @@ mod tests {
         }
     }
 
+    /// Pins the BCS wire format of [`TransactionKind::TransactionDenyRulesUpdateV2`]: its variant
+    /// tag follows `ClaimAccount`'s, the update carries its own version tag, and the switches are
+    /// a sorted sequence of names.
+    #[cfg(feature = "unstable")]
+    #[test]
+    fn transaction_deny_rules_update_v2_bcs_pin() {
+        use crate::{TransactionDenyRulesUpdateV2, deny_switches};
+
+        let kind =
+            TransactionKind::new_transaction_deny_rules_update_v2(TransactionDenyRulesUpdateV2 {
+                epoch: 7,
+                round: 11,
+                added_addresses: [Address::new([1; 32])].into(),
+                removed_addresses: [].into(),
+                added_objects: [].into(),
+                removed_objects: [ObjectId::new([2; 32])].into(),
+                added_packages: [].into(),
+                removed_packages: [].into(),
+                switches: [
+                    deny_switches::USER_TRANSACTION_DISABLED.to_owned(),
+                    deny_switches::CLAIM_ACCOUNT_DISABLED.to_owned(),
+                ]
+                .into(),
+                deny_rules_obj_initial_shared_version: Version::from_u64(42),
+            });
+
+        let mut expected = vec![8]; // TransactionKind variant tag
+        expected.push(0); // TransactionDenyRulesUpdateV2Kind variant tag, V2
+        expected.extend(7u64.to_le_bytes()); // epoch
+        expected.extend(11u64.to_le_bytes()); // round
+        expected.push(1); // added_addresses length
+        expected.extend([1; 32]);
+        expected.push(0); // removed_addresses length
+        expected.push(0); // added_objects length
+        expected.push(1); // removed_objects length
+        expected.extend([2; 32]);
+        expected.push(0); // added_packages length
+        expected.push(0); // removed_packages length
+        expected.push(2); // switches length, in name order
+        for name in ["claim_account_disabled", "user_transaction_disabled"] {
+            expected.push(name.len() as u8);
+            expected.extend(name.as_bytes());
+        }
+        expected.extend(42u64.to_le_bytes()); // deny_rules_obj_initial_shared_version
+
+        assert_eq!(bcs::to_bytes(&kind).unwrap(), expected);
+        assert_eq!(bcs::from_bytes::<TransactionKind>(&expected).unwrap(), kind);
+    }
+
+    /// A [`DenyRuleSet`](crate::DenyRuleSet) becomes a [`DenyRuleSetV2`](crate::DenyRuleSetV2)
+    /// naming the switches that are on.
+    #[cfg(feature = "unstable")]
+    #[test]
+    fn deny_rule_set_converts_to_v2() {
+        use crate::{DenyRuleSet, DenyRuleSetV2, deny_switches};
+
+        for hot in 0..6 {
+            let mut on = [false; 6];
+            on[hot] = true;
+            let [
+                package_publish_disabled,
+                package_upgrade_disabled,
+                shared_object_disabled,
+                user_transaction_disabled,
+                receiving_objects_disabled,
+                move_authenticator_disabled,
+            ] = on;
+            let v1 = DenyRuleSet {
+                denied_addresses: [Address::new([1; 32])].into(),
+                denied_objects: [ObjectId::new([2; 32])].into(),
+                denied_packages: [ObjectId::new([3; 32])].into(),
+                package_publish_disabled,
+                package_upgrade_disabled,
+                shared_object_disabled,
+                user_transaction_disabled,
+                receiving_objects_disabled,
+                move_authenticator_disabled,
+            };
+            let v2 = DenyRuleSetV2::from(v1.clone());
+            assert_eq!(v2.denied_addresses, v1.denied_addresses);
+            assert_eq!(v2.denied_objects, v1.denied_objects);
+            assert_eq!(v2.denied_packages, v1.denied_packages);
+            assert_eq!(
+                v2.switches,
+                [deny_switches::V1_SWITCHES[hot].to_owned()].into()
+            );
+        }
+    }
+
     /// Pins the BCS wire format of [`EndOfEpochTransactionKind::TransactionDenyRulesCreate`].
     #[test]
     fn transaction_deny_rules_create_bcs_pin() {

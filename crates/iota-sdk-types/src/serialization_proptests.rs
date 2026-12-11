@@ -136,6 +136,8 @@ serialization_test!(ClaimAccountTransaction);
 serialization_test!(ConsensusDeterminedVersionAssignments);
 serialization_test!(VersionAssignment);
 serialization_test!(DenyRuleSet);
+#[cfg(feature = "unstable")]
+serialization_test!(DenyRuleSetV2);
 serialization_test!(EndOfEpochTransactionKind);
 serialization_test!(GasPayment);
 serialization_test!(GenesisTransaction);
@@ -155,6 +157,10 @@ serialization_test!(SystemPackage);
 serialization_test!(Transaction);
 serialization_test!(TransactionV1);
 serialization_test!(TransactionDenyRulesUpdate);
+#[cfg(feature = "unstable")]
+serialization_test!(TransactionDenyRulesUpdateV2);
+#[cfg(feature = "unstable")]
+serialization_test!(TransactionDenyRulesUpdateV2Kind);
 serialization_test!(TransactionExpiration);
 serialization_test!(TransactionKind);
 serialization_test!(TransferObjects);
