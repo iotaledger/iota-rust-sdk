@@ -84,24 +84,13 @@ impl ListObjectsQuery {
             .await?;
 
         let oc = response.objects;
-        let page_info = oc.page_info;
-        let bcs = oc
-            .nodes
-            .iter()
-            .map(|o| {
-                let b64 = o
-                    .bcs
-                    .as_ref()
-                    .ok_or(GraphQLError::EmptyResponseField("object bcs"))?;
-                crate::base64::decode(b64.0.as_str())
-            })
-            .collect::<crate::error::GraphQLResult<Vec<_>>>()?;
-        let objects = bcs
-            .iter()
-            .map(|b| bcs::from_bytes::<iota_types::Object>(b).map_err(iota_types::BcsError::new))
-            .collect::<Result<Vec<_>, iota_types::BcsError>>()?;
-
-        Ok(Page::new(page_info, objects))
+        Page::new(oc.page_info, oc.nodes).try_map(|o| {
+            let b64 = o
+                .bcs
+                .ok_or(GraphQLError::EmptyResponseField("object bcs"))?;
+            let bcs = crate::base64::decode(b64.0.as_str())?;
+            Ok(bcs::from_bytes::<iota_types::Object>(&bcs).map_err(iota_types::BcsError::new)?)
+        })
     }
 }
 

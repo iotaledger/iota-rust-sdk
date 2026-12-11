@@ -100,24 +100,12 @@ impl ListPackageVersionsQuery {
             .await?;
 
         let pc = response.package_versions;
-        let page_info = pc.page_info;
-        let bcs = pc
-            .nodes
-            .iter()
-            .map(|p| {
-                let b64 = p
-                    .bcs
-                    .as_ref()
-                    .ok_or(GraphQLError::EmptyResponseField("package bcs"))?;
-                crate::base64::decode(b64.0.as_str())
-            })
-            .collect::<crate::error::GraphQLResult<Vec<_>>>()?;
-        let packages = bcs
-            .iter()
-            .map(|b| package_from_bcs(b))
-            .collect::<GraphQLResult<Vec<_>>>()?;
-
-        Ok(Page::new(page_info, packages))
+        Page::new(pc.page_info, pc.nodes).try_map(|p| {
+            let b64 = p
+                .bcs
+                .ok_or(GraphQLError::EmptyResponseField("package bcs"))?;
+            package_from_bcs(&crate::base64::decode(b64.0.as_str())?)
+        })
     }
 }
 
@@ -193,24 +181,12 @@ impl ListPackagesQuery {
             .await?;
 
         let pc = response.packages;
-        let page_info = pc.page_info;
-        let bcs = pc
-            .nodes
-            .iter()
-            .map(|p| {
-                let b64 = p
-                    .bcs
-                    .as_ref()
-                    .ok_or(GraphQLError::EmptyResponseField("package bcs"))?;
-                crate::base64::decode(b64.0.as_str())
-            })
-            .collect::<crate::error::GraphQLResult<Vec<_>>>()?;
-        let packages = bcs
-            .iter()
-            .map(|b| package_from_bcs(b))
-            .collect::<GraphQLResult<Vec<_>>>()?;
-
-        Ok(Page::new(page_info, packages))
+        Page::new(pc.page_info, pc.nodes).try_map(|p| {
+            let b64 = p
+                .bcs
+                .ok_or(GraphQLError::EmptyResponseField("package bcs"))?;
+            package_from_bcs(&crate::base64::decode(b64.0.as_str())?)
+        })
     }
 }
 
