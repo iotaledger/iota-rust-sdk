@@ -146,6 +146,9 @@ impl FaucetClient {
 
     /// Request gas from the faucet. Note that this will return the UUID of the request and not wait
     /// until the token is received. Use `request_and_wait` to wait for the token.
+    ///
+    /// A reply that carries the faucet's error message returns [`FaucetError::Request`] with that
+    /// message, and any other unsuccessful HTTP status returns an error.
     pub async fn request(&self, address: Address) -> Result<Option<String>, FaucetError> {
         self.request_impl(address).await
     }
@@ -191,8 +194,13 @@ impl FaucetClient {
                 Err(FaucetError::Unavailable)
             }
             status_code => {
+                let error = resp
+                    .json::<FaucetResponse>()
+                    .await
+                    .ok()
+                    .and_then(|json| json.error);
                 error!("Faucet request was unsuccessful: {status_code}");
-                Err(FaucetError::StatusCode(status_code))
+                Err(error.map_or(FaucetError::StatusCode(status_code), FaucetError::Request))
             }
         }
     }
@@ -366,18 +374,22 @@ mod tests {
         );
     }
 
-    /// Answer one `request_status` call with `status_line` and `body`.
+    /// Start a faucet that answers one request with `status_line` and `body`, and a client for it.
     #[cfg(not(target_arch = "wasm32"))]
-    async fn status_reply(
+    async fn faucet_replying(
         status_line: &str,
         body: &str,
-    ) -> Result<Option<BatchSendStatus>, FaucetError> {
+    ) -> (FaucetClient, impl std::future::Future<Output = ()>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let client =
             FaucetClient::new(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
-        let server = async {
+        let response = format!(
+            "HTTP/1.1 {status_line}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let server = async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut request = Vec::new();
             while !request.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -386,17 +398,63 @@ mod tests {
                 assert!(read > 0, "connection closed before the request headers");
                 request.extend_from_slice(&chunk[..read]);
             }
-            let response = format!(
-                "HTTP/1.1 {status_line}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
             stream.write_all(response.as_bytes()).await.unwrap();
         };
+        (client, server)
+    }
+
+    /// Answer one `request_status` call with `status_line` and `body`.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn status_reply(
+        status_line: &str,
+        body: &str,
+    ) -> Result<Option<BatchSendStatus>, FaucetError> {
+        let (client, server) = faucet_replying(status_line, body).await;
         let (_, result) = tokio::join!(
             server,
             client.request_status("11111111-2222-3333-4444-555555555555".to_owned())
         );
         result
+    }
+
+    /// Answer one `request` call with `status_line` and `body`.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn gas_reply(status_line: &str, body: &str) -> Result<Option<String>, FaucetError> {
+        let (client, server) = faucet_replying(status_line, body).await;
+        let (_, result) = tokio::join!(server, client.request(Address::ZERO));
+        result
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn request_reports_the_faucet_error() {
+        let body = r#"{"task":null,"error":"Faucet does not have enough balance"}"#;
+        for status_line in [
+            "500 Internal Server Error",
+            "400 Bad Request",
+            "202 Accepted",
+        ] {
+            assert!(
+                matches!(
+                    gas_reply(status_line, body).await,
+                    Err(FaucetError::Request(error)) if error == "Faucet does not have enough balance"
+                ),
+                "{status_line}"
+            );
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn request_rejects_an_unsuccessful_status() {
+        assert!(matches!(
+            gas_reply(
+                "500 Internal Server Error",
+                "Unhandled internal error: boom"
+            )
+            .await,
+            Err(FaucetError::StatusCode(StatusCode::INTERNAL_SERVER_ERROR))
+        ));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
