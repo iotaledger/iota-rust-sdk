@@ -19,7 +19,7 @@ use reqwest::Url;
 
 use crate::{
     GraphQLClient,
-    client::response_to_result,
+    client::{mask_credentials, response_to_result},
     error::{GraphQLError, GraphQLResult, query_error},
     query_types::{
         Event, EventSubscriptionPayload, EventsSubscription, EventsSubscriptionArgs,
@@ -90,7 +90,10 @@ impl EventsSubscriptionBuilder {
             filter,
             start_after,
         } = self;
+        let url = client.ws_url().ok().map(|url| mask_credentials(&url));
         reconnecting_subscription(
+            "EventsSubscription",
+            url,
             move |cursor| {
                 let filter = filter.clone().map(Into::into);
                 let client = client.clone();
@@ -170,7 +173,10 @@ impl TransactionsSubscriptionBuilder {
             filter,
             start_after,
         } = self;
+        let url = client.ws_url().ok().map(|url| mask_credentials(&url));
         reconnecting_subscription(
+            "TransactionsSubscription",
+            url,
             move |cursor| {
                 let filter = filter.clone().map(Into::into);
                 let client = client.clone();
@@ -331,6 +337,8 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
 /// then trigger a backed-off reconnect. The stream only ends after yielding
 /// [`GraphQLError::OutdatedClient`].
 fn reconnecting_subscription<'a, T, C, Fut, S>(
+    operation: &'static str,
+    url: Option<Url>,
     connect: C,
     initial_cursor: Option<String>,
 ) -> impl Stream<Item = GraphQLResult<T>> + Unpin + 'a
@@ -341,38 +349,61 @@ where
     S: Stream<Item = GraphQLResult<Outcome<T>>> + Unpin + 'a,
 {
     Box::pin(async_stream::stream! {
+        let span = tracing::debug_span!(
+            "subscription",
+            "graphql.operation.name" = operation,
+            "url.full" = url.map(tracing::field::display),
+        );
         let mut cursor = initial_cursor;
         let mut backoff = INITIAL_BACKOFF;
         loop {
             match connect(cursor.clone()).await {
                 Ok(mut subscription) => {
-                    while let Some(item) = subscription.next().await {
-                        match item {
-                            Ok(Outcome::Item { value, cursor: next }) => {
+                    span.in_scope(|| tracing::debug!(cursor = cursor.as_deref(), "connected"));
+                    loop {
+                        match subscription.next().await {
+                            Some(Ok(Outcome::Item { value, cursor: next })) => {
                                 if next.is_some() {
                                     cursor = next;
                                 }
                                 backoff = INITIAL_BACKOFF;
                                 yield Ok(value);
                             }
-                            // A negative count cannot happen; report 0 rather than its magnitude.
-                            Ok(Outcome::Lagged(count)) => yield Err(GraphQLError::Lagged {
-                                count: u32::try_from(count).unwrap_or(0),
-                            }),
-                            Ok(Outcome::Skip) => {}
-                            Err(error) => {
+                            Some(Ok(Outcome::Lagged(count))) => {
+                                span.in_scope(|| tracing::debug!(count, "lagged"));
+                                // A negative count cannot happen; report 0 rather than its magnitude.
+                                yield Err(GraphQLError::Lagged {
+                                    count: u32::try_from(count).unwrap_or(0),
+                                });
+                            }
+                            Some(Ok(Outcome::Skip)) => {}
+                            Some(Err(error)) => {
+                                span.in_scope(|| tracing::debug!(%error, "failed"));
                                 yield Err(error);
+                                break;
+                            }
+                            None => {
+                                span.in_scope(|| tracing::debug!("closed by server"));
                                 break;
                             }
                         }
                     }
                 }
-                Err(error @ GraphQLError::OutdatedClient { .. }) => {
+                Err(error) => {
+                    span.in_scope(|| tracing::debug!(%error, "connect failed"));
+                    let outdated = matches!(error, GraphQLError::OutdatedClient { .. });
                     yield Err(error);
-                    return;
+                    if outdated {
+                        return;
+                    }
                 }
-                Err(error) => yield Err(error),
             }
+            span.in_scope(|| {
+                tracing::debug!(
+                    backoff_ms = backoff.as_millis() as u64,
+                    "reconnecting after backoff"
+                )
+            });
             crate::wait::sleep(backoff).await;
             backoff = (backoff * 2).min(MAX_BACKOFF);
         }
@@ -588,6 +619,8 @@ mod tests {
     ) -> (Vec<GraphQLError>, usize) {
         let attempts = std::cell::Cell::new(0);
         let stream = reconnecting_subscription(
+            "Test",
+            None,
             |_| {
                 attempts.set(attempts.get() + 1);
                 async move { Err::<futures::stream::Empty<GraphQLResult<Outcome<()>>>, _>(error()) }
