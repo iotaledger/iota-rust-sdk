@@ -16,8 +16,8 @@ pub(crate) fn backward_page() -> crate::PaginationFilter {
     }
 }
 
-/// Run `send` against a local server that answers every request with `{}`, and return the variables
-/// of the first request.
+/// Run `send` against a local server that answers the first request with `{}`, and return its
+/// variables.
 pub(crate) async fn sent_variables<Fut: Future>(
     operation: &str,
     send: impl FnOnce(GraphQLClient) -> Fut,
