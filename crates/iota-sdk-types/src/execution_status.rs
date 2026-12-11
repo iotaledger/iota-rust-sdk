@@ -382,10 +382,10 @@ pub enum ExecutionError {
     /// carrying a Move authenticator is ordered by consensus.
     #[error("Account {object_id} is not a shared object")]
     AccountNotSharedObject { object_id: ObjectId },
-    /// The transaction named as a dependency did not execute successfully, so this transaction
-    /// failed without running its commands.
     // Keep the gated variants last while they are gated: BCS tags follow variant order, so a
     // variant after them would get another tag without `unstable`.
+    /// The transaction named as a dependency did not execute successfully, so this transaction
+    /// failed without running its commands.
     #[cfg(feature = "unstable")]
     #[error(
         "Transaction {dependency} that this transaction depends on did not execute successfully"

@@ -293,5 +293,9 @@ mod tests {
         assert!(version.is_canceled());
         assert!(!version.is_valid());
         assert!(!version.is_congested());
+        assert_eq!(
+            version.get_congested_version_suggested_gas_price(),
+            Err(VersionError::InvalidCongestedVersion)
+        );
     }
 }
