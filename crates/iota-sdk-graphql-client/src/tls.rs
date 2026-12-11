@@ -159,6 +159,7 @@ pub(crate) fn websocket_tls_config() -> Result<rustls::ClientConfig, rustls::Err
 /// The provider [`install_default_crypto_provider`] installs, for when another
 /// one cannot be read back.
 #[cfg(all(not(target_arch = "wasm32"), feature = "tls-ring"))]
+#[allow(deprecated)]
 fn default_crypto_provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
