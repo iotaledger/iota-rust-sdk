@@ -675,6 +675,7 @@ impl CommandArgumentError {
         InvalidObjectByValue,
         InvalidObjectByMutRef,
         SharedObjectOperationNotAllowed,
+        InvalidArgumentArity,
     );
 }
 
