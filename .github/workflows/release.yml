@@ -149,3 +149,20 @@ jobs:
           while read -r package version; do
             ./.github/create_release.sh "$package" "$version" "$GITHUB_SHA"
           done < "$RUNNER_TEMP/bindings.txt"
+
+      - name: Generate a GitHub App token for iota
+        id: iota-token
+        if: ${{ !cancelled() && steps.packages.outputs.unpublished != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.IOTA_GH_APP_ID }}
+          private-key: ${{ secrets.IOTA_GH_APP_PRIVATE_KEY }}
+          owner: iotaledger
+          repositories: iota
+          permission-actions: write
+
+      - name: Start the Rust SDK update in iota
+        if: ${{ !cancelled() && steps.iota-token.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.iota-token.outputs.token }}
+        run: gh workflow run update_rust_sdk.yml --repo iotaledger/iota --ref develop
