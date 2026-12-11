@@ -169,6 +169,10 @@ pub enum GraphQLError {
     /// The subscription transport failed.
     #[error("subscription error: {0}")]
     Subscription(#[source] BoxError),
+    /// The subscription's TLS could not be set up: no rustls crypto provider is available, or no
+    /// root certificates could be loaded. A subscription ends after this error.
+    #[error("subscription TLS setup failed: {0}")]
+    SubscriptionTls(#[source] BoxError),
     /// The subscription server dropped `count` payloads before the next one because the client
     /// could not keep up. The stream continues after this error.
     #[error("subscription lagged: {count} payload(s) dropped by the server")]

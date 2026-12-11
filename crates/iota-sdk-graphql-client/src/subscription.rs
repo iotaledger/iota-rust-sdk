@@ -7,8 +7,8 @@
 //! Unlike the paginated `events` / `transactions` page methods, these stream data as it arrives.
 //! The stream transparently reconnects on disconnect, resuming from the last item it delivered via
 //! the subscription's `startAfter` cursor. It only ends after yielding
-//! [`GraphQLError::OutdatedClient`], since reconnecting would fail the same way until the SDK is
-//! upgraded.
+//! [`GraphQLError::OutdatedClient`] or [`GraphQLError::SubscriptionTls`], since reconnecting would
+//! fail the same way until the SDK is upgraded or the build or system is fixed.
 
 use std::{future::Future, time::Duration};
 
@@ -83,7 +83,8 @@ impl EventsSubscriptionBuilder {
     }
 
     /// Open the subscription. The stream yields events as they arrive and reconnects automatically
-    /// on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`].
+    /// on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`] or
+    /// [`GraphQLError::SubscriptionTls`].
     pub fn subscribe(self) -> impl Stream<Item = GraphQLResult<Event>> + Unpin {
         let Self {
             client,
@@ -166,7 +167,8 @@ impl TransactionsSubscriptionBuilder {
     }
 
     /// Open the subscription. The stream yields transactions as they arrive and reconnects
-    /// automatically on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`].
+    /// automatically on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`] or
+    /// [`GraphQLError::SubscriptionTls`].
     pub fn subscribe(self) -> impl Stream<Item = GraphQLResult<SignedTransaction>> + Unpin {
         let Self {
             client,
@@ -305,8 +307,35 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
         "Sec-WebSocket-Protocol",
         HeaderValue::from_static(WS_PROTOCOL),
     );
+    #[cfg(any(feature = "tls-ring", feature = "tls-aws-lc"))]
+    let connector = if url.scheme() == "wss" {
+        let tls = crate::tls::websocket_tls_config()
+            .map_err(|error| GraphQLError::SubscriptionTls(error.into()))?;
+        Some(tokio_tungstenite::Connector::Rustls(std::sync::Arc::new(
+            tls,
+        )))
+    } else {
+        None
+    };
+    // Without a provider feature `tokio-tungstenite` builds its own rustls
+    // configuration with `ClientConfig::builder()`, which installs the provider
+    // named by rustls's crate features and panics when there is none to pick.
+    #[cfg(not(any(feature = "tls-ring", feature = "tls-aws-lc")))]
+    let connector = {
+        if url.scheme() == "wss"
+            && rustls::crypto::CryptoProvider::get_default().is_none()
+            && std::panic::catch_unwind(rustls::ClientConfig::builder).is_err()
+        {
+            return Err(GraphQLError::SubscriptionTls(
+                "`wss` needs a rustls crypto provider: enable the `tls-ring` or `tls-aws-lc` \
+                 feature, or install one for the process"
+                    .into(),
+            ));
+        }
+        None
+    };
     let (connection, response) =
-        tokio_tungstenite::connect_async(request)
+        tokio_tungstenite::connect_async_tls_with_config(request, None, false, connector)
             .await
             .map_err(|error| {
                 // A refused upgrade can still name a minimum SDK version, and reconnecting would
@@ -335,7 +364,7 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
 /// `connect` is called with the current resume cursor on every (re)connection and must yield a
 /// stream of decoded [`Outcome`]s. Connection and transport errors are surfaced to the consumer and
 /// then trigger a backed-off reconnect. The stream only ends after yielding
-/// [`GraphQLError::OutdatedClient`].
+/// [`GraphQLError::OutdatedClient`] or [`GraphQLError::SubscriptionTls`].
 fn reconnecting_subscription<'a, T, C, Fut, S>(
     operation: &'static str,
     url: Option<Url>,
@@ -391,9 +420,12 @@ where
                 }
                 Err(error) => {
                     span.in_scope(|| tracing::debug!(%error, "connect failed"));
-                    let outdated = matches!(error, GraphQLError::OutdatedClient { .. });
+                    let fatal = matches!(
+                        error,
+                        GraphQLError::OutdatedClient { .. } | GraphQLError::SubscriptionTls(_)
+                    );
                     yield Err(error);
-                    if outdated {
+                    if fatal {
                         return;
                     }
                 }
@@ -650,6 +682,19 @@ mod tests {
         assert_eq!(attempts, 1);
         assert!(
             matches!(errors[..], [GraphQLError::OutdatedClient { .. }]),
+            "{errors:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn subscription_ends_when_tls_setup_fails() {
+        let (errors, attempts) = subscription_failing_to_connect(|| {
+            GraphQLError::SubscriptionTls("no crypto provider".into())
+        })
+        .await;
+        assert_eq!(attempts, 1);
+        assert!(
+            matches!(errors[..], [GraphQLError::SubscriptionTls(_)]),
             "{errors:?}"
         );
     }
