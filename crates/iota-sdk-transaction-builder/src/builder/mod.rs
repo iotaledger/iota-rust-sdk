@@ -1880,7 +1880,8 @@ impl<C: TransactionBuilderLedgerClient, L> TransactionBuilder<C, L> {
         let span = tracing::debug_span!(
             "resolve_inputs",
             sender = %self.data.sender,
-            inputs = self.data.inputs.len(),
+            inputs = self.data.inputs.values().filter(|input| !input.is_gas).count(),
+            gas_objects = self.data.inputs.values().filter(|input| input.is_gas).count(),
             commands = self.data.commands.len(),
         );
         in_span(span, self.resolve_inputs_and_commands()).await
