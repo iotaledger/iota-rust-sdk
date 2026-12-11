@@ -200,10 +200,9 @@ impl GraphQLClient {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use base64ct::Encoding;
     use iota_types::{Address, ObjectDigest, ObjectId, ObjectReference, Transaction, Version};
 
-    use crate::test_utils::{sent_variables, test_transaction};
+    use crate::test_utils::{base64_bcs, sent_variables, test_transaction};
 
     #[tokio::test]
     async fn dry_run_transaction_sends_the_kind_metadata_and_skip_checks() {
@@ -211,7 +210,7 @@ mod tests {
         let Transaction::V1(v1) = &transaction else {
             unreachable!()
         };
-        let expected_tx_bytes = base64ct::Base64::encode_string(&bcs::to_bytes(&v1.kind).unwrap());
+        let expected_tx_bytes = base64_bcs(&v1.kind);
         let vars = sent_variables("DryRunQueryFragment", |client| async move {
             let _ = client
                 .dry_run_transaction(&transaction)
@@ -243,7 +242,7 @@ mod tests {
         let Transaction::V1(v1) = test_transaction() else {
             unreachable!()
         };
-        let expected_tx_bytes = base64ct::Base64::encode_string(&bcs::to_bytes(&v1.kind).unwrap());
+        let expected_tx_bytes = base64_bcs(&v1.kind);
         let gas_object = ObjectReference::new(
             ObjectId::SYSTEM_STATE,
             Version::from_u64(3),
