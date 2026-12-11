@@ -306,11 +306,13 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
         HeaderValue::from_static(WS_PROTOCOL),
     );
     #[cfg(any(feature = "tls-ring", feature = "tls-aws-lc"))]
-    let connector = {
+    let connector = if url.scheme() == "wss" {
         let tls = crate::tls::websocket_tls_config().map_err(GraphQLError::subscription)?;
         Some(tokio_tungstenite::Connector::Rustls(std::sync::Arc::new(
             tls,
         )))
+    } else {
+        None
     };
     // Without a provider feature `tokio-tungstenite` builds its own rustls
     // configuration, which panics unless a provider is installed for the
