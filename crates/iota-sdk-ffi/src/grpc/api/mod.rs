@@ -112,12 +112,22 @@ mod tests {
     #[test]
     fn read_mask_normalizes_the_given_fields() {
         let mask = read_mask::<EpochReadMask, _>(Some(vec![
-            GrpcEpochField::ProtocolConfigFeatureFlags,
+            GrpcEpochField::ProtocolConfigProtocolVersion,
             GrpcEpochField::ProtocolConfig,
             GrpcEpochField::Epoch,
             GrpcEpochField::Epoch,
         ]));
         assert_eq!(mask.as_str(), "epoch,protocol_config");
+
+        // A parent path does not include a map field, so the map field is kept next to it.
+        let mask = read_mask::<EpochReadMask, _>(Some(vec![
+            GrpcEpochField::ProtocolConfigFeatureFlags,
+            GrpcEpochField::ProtocolConfig,
+        ]));
+        assert_eq!(
+            mask.as_str(),
+            "protocol_config,protocol_config.feature_flags"
+        );
     }
 
     #[test]

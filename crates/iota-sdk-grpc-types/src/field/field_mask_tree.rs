@@ -246,9 +246,9 @@ impl FieldMaskTree {
     /// at `protocol_config`) and pass the name of the **map field** (e.g. `"feature_flags"` or
     /// `"attributes"`).  The return value tells the caller what to put in the resulting map:
     ///
-    /// - `None` — the message itself was a wildcard *or* the map field was not explicitly requested
-    ///   → **omit the map field entirely** (leave it as `None` in the response so clients can
-    ///   distinguish "not requested" from "empty").
+    /// - `None` — the map field was not explicitly requested, even if the message itself was (e.g.
+    ///   bare `protocol_config`) → **omit the map field entirely** (leave it as `None` in the
+    ///   response so clients can distinguish "not requested" from "empty").
     /// - `Some(None)` — the map field was requested without specific keys (e.g. `feature_flags`) →
     ///   include **all entries**.
     /// - `Some(Some(keys))` — only these specific keys were requested (e.g. `feature_flags.flag_a`)
@@ -257,19 +257,14 @@ impl FieldMaskTree {
         &self,
         map_field_name: &str,
     ) -> Option<Option<std::collections::HashSet<String>>> {
-        match self.map_keys() {
-            // Message is a wildcard (e.g. bare "protocol_config") → omit
-            None => None,
-            Some(_) => match self.subtree(map_field_name) {
-                // Map field not requested → omit
-                None => None,
-                Some(map) => match map.map_keys() {
-                    // Map field requested without specific keys → all entries
-                    None => Some(None),
-                    // Specific keys requested
-                    Some(keys) => Some(Some(keys.map(String::from).collect())),
-                },
-            },
+        // Only an explicit path selects the map: a message selected whole (e.g. bare
+        // "protocol_config") does not include it. With the map field among the exceptions, that
+        // path is kept even when the message is also selected whole.
+        let map = self.root.children.get(map_field_name)?;
+        if map.wildcard {
+            Some(None)
+        } else {
+            Some(Some(map.children.keys().cloned().collect()))
         }
     }
 
@@ -466,6 +461,46 @@ mod tests {
         tree.add_field_path("protocol_config.other_field");
         let subtree = tree.subtree("protocol_config").unwrap();
         assert!(subtree.map_field_filter("feature_flags").is_none());
+
+        // Case 5: the `*` wildcard alone → None (omit the map field)
+        let tree = FieldMaskTree::new_wildcard();
+        let subtree = tree.subtree("protocol_config").unwrap();
+        assert!(subtree.map_field_filter("feature_flags").is_none());
+    }
+
+    #[test]
+    fn map_field_survives_its_whole_parent() {
+        let exceptions = crate::field::EXPLICIT_ONLY_FIELD_NAMES;
+        for paths in [
+            ["protocol_config", "protocol_config.feature_flags"],
+            ["protocol_config.feature_flags", "protocol_config"],
+            ["*", "protocol_config.feature_flags"],
+            ["protocol_config.feature_flags", "*"],
+        ] {
+            let tree = FieldMaskTree::from_field_mask_with_exceptions(
+                &FieldMask::from_paths(paths),
+                exceptions,
+            );
+            let subtree = tree.subtree("protocol_config").unwrap();
+            assert!(subtree.contains("protocol_version"), "{paths:?}");
+            assert!(
+                matches!(subtree.map_field_filter("feature_flags"), Some(None)),
+                "{paths:?}"
+            );
+            assert!(
+                subtree.map_field_filter("attributes").is_none(),
+                "{paths:?}"
+            );
+        }
+
+        let mask =
+            FieldMask::from_paths(["protocol_config", "protocol_config.attributes.max_tx_gas"]);
+        let tree = FieldMaskTree::from_field_mask_with_exceptions(&mask, exceptions);
+        let subtree = tree.subtree("protocol_config").unwrap();
+        assert_eq!(
+            subtree.map_field_filter("attributes"),
+            Some(Some(["max_tx_gas".to_owned()].into()))
+        );
     }
 
     const EXC: &[&str] = &["json", "display"];
