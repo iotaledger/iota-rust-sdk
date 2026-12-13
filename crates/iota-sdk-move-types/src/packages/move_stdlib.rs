@@ -30,6 +30,17 @@ pub mod fixed_point32 {
             Self { value }
         }
     }
+
+    impl crate::MoveType for FixedPoint32 {
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
+                iota_types::Address::STD,
+                iota_types::Identifier::from_static("fixed_point32"),
+                iota_types::Identifier::from_static("FixedPoint32"),
+                Vec::new(),
+            )))
+        }
+    }
 }
 
 /// Types from `0x1::ascii`.
@@ -57,6 +68,12 @@ pub mod ascii {
     impl String {
         pub const fn new(bytes: Vec<u8>) -> Self {
             Self { bytes }
+        }
+    }
+
+    impl crate::MoveType for String {
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new_ascii_string()))
         }
     }
 
@@ -90,6 +107,17 @@ pub mod ascii {
     impl Char {
         pub const fn new(byte: u8) -> Self {
             Self { byte }
+        }
+    }
+
+    impl crate::MoveType for Char {
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
+                iota_types::Address::STD,
+                iota_types::Identifier::from_static("ascii"),
+                iota_types::Identifier::from_static("Char"),
+                Vec::new(),
+            )))
         }
     }
 
@@ -206,6 +234,17 @@ pub mod uq32_32 {
             Self(value)
         }
     }
+
+    impl crate::MoveType for UQ32_32 {
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
+                iota_types::Address::STD,
+                iota_types::Identifier::from_static("uq32_32"),
+                iota_types::Identifier::from_static("UQ32_32"),
+                Vec::new(),
+            )))
+        }
+    }
 }
 
 /// Types from `0x1::uq64_64`.
@@ -235,6 +274,17 @@ pub mod uq64_64 {
             Self(value)
         }
     }
+
+    impl crate::MoveType for UQ64_64 {
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
+                iota_types::Address::STD,
+                iota_types::Identifier::from_static("uq64_64"),
+                iota_types::Identifier::from_static("UQ64_64"),
+                Vec::new(),
+            )))
+        }
+    }
 }
 
 /// Types from `0x1::bit_vector`.
@@ -261,6 +311,17 @@ pub mod bit_vector {
     impl BitVector {
         pub const fn new(length: u64, bit_field: Vec<bool>) -> Self {
             Self { length, bit_field }
+        }
+    }
+
+    impl crate::MoveType for BitVector {
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
+                iota_types::Address::STD,
+                iota_types::Identifier::from_static("bit_vector"),
+                iota_types::Identifier::from_static("BitVector"),
+                Vec::new(),
+            )))
         }
     }
 }
@@ -295,6 +356,17 @@ pub mod type_name {
             Self { name }
         }
     }
+
+    impl crate::MoveType for TypeName {
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
+                iota_types::Address::STD,
+                iota_types::Identifier::from_static("type_name"),
+                iota_types::Identifier::from_static("TypeName"),
+                Vec::new(),
+            )))
+        }
+    }
 }
 
 /// Types from `0x1::option`.
@@ -323,6 +395,14 @@ pub mod option {
     impl<Element> Default for Option<Element> {
         fn default() -> Self {
             Self { vec: Vec::new() }
+        }
+    }
+
+    impl<Element: crate::MoveType> crate::MoveType for Option<Element> {
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new_option(
+                <Element as crate::MoveType>::type_tag(),
+            )))
         }
     }
 }
