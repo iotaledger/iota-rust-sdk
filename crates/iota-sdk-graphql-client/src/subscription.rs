@@ -318,14 +318,11 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
         None
     };
     // Without a provider feature `tokio-tungstenite` builds its own rustls
-    // configuration with `ClientConfig::builder()`, which installs the provider
-    // named by rustls's crate features and panics when there is none to pick.
+    // configuration from the process-default provider, which has to be
+    // installed already.
     #[cfg(not(any(feature = "tls-ring", feature = "tls-aws-lc")))]
     let connector = {
-        if url.scheme() == "wss"
-            && rustls::crypto::CryptoProvider::get_default().is_none()
-            && std::panic::catch_unwind(rustls::ClientConfig::builder).is_err()
-        {
+        if url.scheme() == "wss" && rustls::crypto::CryptoProvider::get_default().is_none() {
             return Err(GraphQLError::SubscriptionTls(
                 "`wss` needs a rustls crypto provider: enable the `tls-ring` or `tls-aws-lc` \
                  feature, or install one for the process"
