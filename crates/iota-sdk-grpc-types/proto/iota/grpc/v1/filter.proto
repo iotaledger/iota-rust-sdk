@@ -115,6 +115,7 @@ enum TransactionKind {
   CONSENSUS_COMMIT_PROLOGUE_V1 = 3;
   END_OF_EPOCH = 5;
   RANDOMNESS_STATE_UPDATE = 6;
+  CLAIM_ACCOUNT = 8 [(iota.grpc.enum_variant_cfg) = 'feature = "unstable"'];
 }
 
 // Filter by transaction kinds (any of the specified kinds).

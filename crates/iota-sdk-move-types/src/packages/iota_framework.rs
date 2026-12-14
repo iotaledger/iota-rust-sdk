@@ -2278,8 +2278,10 @@ pub mod public_key {
 
     /// Rust version of the Move `iota::public_key::PublicKey` type.
     ///
-    /// Move checks the scheme and the key bytes when it creates a `PublicKey`; this mirror does
-    /// not.
+    /// Move checks the scheme and the key bytes when it creates a `PublicKey`. [`PublicKey::new`]
+    /// and [`PublicKey::validate`], which need the `crypto` feature, run the same checks, and so
+    /// does [`PublicKey::new_multisig`] for a MultiSig key. Building this struct from its fields,
+    /// with [`PublicKey::new_unchecked`] or from an [`iota_types::PublicKey`] checks nothing.
     ///
     /// # BCS
     ///
@@ -2299,6 +2301,62 @@ pub mod public_key {
     }
 
     impl PublicKey {
+        /// Creates a key from `scheme` and `raw_bytes` and checks it with [`Self::validate`], as
+        /// the Move `public_key::create` function does.
+        ///
+        /// Returns an error if `scheme` is not a scheme that accounts can use, if `raw_bytes` is
+        /// not the length of a compressed key of `scheme` or not a point on its curve, if a
+        /// secp256r1 or passkey key is in the SEC1 compact encoding (first byte `0x05`), or, for
+        /// MultiSig, if `raw_bytes` is not a BCS-encoded committee that passes
+        /// [`MultisigCommittee::validate`].
+        ///
+        /// [`MultisigCommittee::validate`]: iota_types::MultisigCommittee::validate
+        #[cfg(feature = "crypto")]
+        pub fn new(
+            scheme: iota_types::SignatureScheme,
+            raw_bytes: Vec<u8>,
+        ) -> Result<Self, AccountPublicKeyError> {
+            let key = Self::new_unchecked(scheme, raw_bytes);
+            key.validate()?;
+            Ok(key)
+        }
+
+        /// Creates a key from `scheme` and `raw_bytes` without validating the result.
+        ///
+        /// Unlike [`Self::new`], this performs no checks: `scheme` may be one that accounts cannot
+        /// use, and `raw_bytes` may be bytes that are not a key of `scheme`. The Move
+        /// `public_key::create` function rejects such a key.
+        ///
+        /// Prefer [`Self::new`]; this constructor is intended for deserialization paths and tests
+        /// where the inputs are already known to be well-formed.
+        pub fn new_unchecked(scheme: iota_types::SignatureScheme, raw_bytes: Vec<u8>) -> Self {
+            Self {
+                scheme: SignatureScheme {
+                    flag: scheme.to_u8(),
+                },
+                raw_bytes,
+            }
+        }
+
+        /// Creates the key of the MultiSig `committee`.
+        ///
+        /// Returns an error if `committee` does not pass [`MultisigCommittee::validate`], which
+        /// the Move `public_key::create` function requires.
+        ///
+        /// [`MultisigCommittee::validate`]: iota_types::MultisigCommittee::validate
+        #[cfg(feature = "serde")]
+        pub fn new_multisig(
+            committee: &iota_types::MultisigCommittee,
+        ) -> Result<Self, AccountPublicKeyError> {
+            committee.validate()?;
+            Ok(Self {
+                scheme: SignatureScheme {
+                    flag: iota_types::SignatureScheme::Multisig.to_u8(),
+                },
+                raw_bytes: bcs::to_bytes(committee).expect("bcs serialization failed"),
+            })
+        }
+
         /// The signature scheme of the key.
         ///
         /// Returns an error if [`Self::scheme`] is not the flag of a scheme that accounts can use.
@@ -2307,6 +2365,192 @@ pub mod public_key {
         ) -> Result<iota_types::SignatureScheme, AccountSignatureSchemeError> {
             self.scheme.try_into()
         }
+
+        /// Checks the key as the Move `public_key::create` function does.
+        ///
+        /// Returns an error if the scheme is not one that accounts can use, if the key bytes are
+        /// not the length of a compressed key of the scheme or not a point on its curve, if a
+        /// secp256r1 or passkey key is in the SEC1 compact encoding (first byte `0x05`), or, for
+        /// MultiSig, if the bytes are not a BCS-encoded committee that passes
+        /// [`MultisigCommittee::validate`]. As in Move, the keys of the committee members are not
+        /// checked against their curves.
+        ///
+        /// [`MultisigCommittee::validate`]: iota_types::MultisigCommittee::validate
+        #[cfg(feature = "crypto")]
+        pub fn validate(&self) -> Result<(), AccountPublicKeyError> {
+            use iota_crypto::{
+                ed25519::Ed25519VerifyingKey, secp256k1::Secp256k1VerifyingKey,
+                secp256r1::Secp256r1VerifyingKey,
+            };
+            use iota_types::{Ed25519PublicKey, Secp256k1PublicKey, Secp256r1PublicKey};
+
+            let scheme = self.signature_scheme()?;
+            let is_curve_point = match scheme {
+                iota_types::SignatureScheme::Ed25519 => {
+                    let key = Ed25519PublicKey::new(key_bytes(scheme, &self.raw_bytes)?);
+                    Ed25519VerifyingKey::new(&key).is_ok()
+                }
+                iota_types::SignatureScheme::Secp256k1 => {
+                    let key = Secp256k1PublicKey::new(key_bytes(scheme, &self.raw_bytes)?);
+                    Secp256k1VerifyingKey::new(&key).is_ok()
+                }
+                iota_types::SignatureScheme::Secp256r1
+                | iota_types::SignatureScheme::PasskeyAuthenticator => {
+                    let key =
+                        Secp256r1PublicKey::new(secp256r1_key_bytes(scheme, &self.raw_bytes)?);
+                    Secp256r1VerifyingKey::new(&key).is_ok()
+                }
+                iota_types::SignatureScheme::Multisig => {
+                    decode_committee(&self.raw_bytes)?.validate()?;
+                    return Ok(());
+                }
+                other => {
+                    return Err(AccountSignatureSchemeError::Unsupported(other.to_u8()).into());
+                }
+            };
+            if is_curve_point {
+                Ok(())
+            } else {
+                Err(AccountPublicKeyError::InvalidCurvePoint { scheme })
+            }
+        }
+
+        /// Derives the address of the key, which is the address a transaction signed by the
+        /// corresponding private key is sent from.
+        ///
+        /// Returns an error if the scheme or the length of the key bytes is invalid, if a
+        /// secp256r1 or passkey key is in the SEC1 compact encoding (first byte `0x05`), or, for
+        /// MultiSig, if the bytes are not a BCS-encoded committee. The committee itself is not
+        /// validated, and the key bytes are not checked to be a point on the curve;
+        /// [`Self::validate`], which needs the `crypto` feature, checks both.
+        #[cfg(all(feature = "hash", feature = "serde"))]
+        pub fn derive_address(&self) -> Result<iota_types::Address, AccountPublicKeyError> {
+            let scheme = self.signature_scheme()?;
+            Ok(match scheme {
+                iota_types::SignatureScheme::Multisig => {
+                    decode_committee(&self.raw_bytes)?.derive_address()
+                }
+                _ => decode_simple_key(scheme, &self.raw_bytes)?.derive_address(),
+            })
+        }
+    }
+
+    impl From<&iota_types::PublicKey> for PublicKey {
+        fn from(key: &iota_types::PublicKey) -> Self {
+            Self {
+                scheme: SignatureScheme {
+                    flag: key.scheme().to_u8(),
+                },
+                raw_bytes: key.as_ref().to_vec(),
+            }
+        }
+    }
+
+    impl From<iota_types::PublicKey> for PublicKey {
+        fn from(key: iota_types::PublicKey) -> Self {
+            Self::from(&key)
+        }
+    }
+
+    /// Decodes the key of a scheme other than MultiSig from its bytes, which must be the
+    /// compressed form of the key.
+    #[cfg(all(feature = "hash", feature = "serde"))]
+    fn decode_simple_key(
+        scheme: iota_types::SignatureScheme,
+        raw_bytes: &[u8],
+    ) -> Result<iota_types::PublicKey, AccountPublicKeyError> {
+        use iota_types::{
+            Ed25519PublicKey, PasskeyPublicKey, Secp256k1PublicKey, Secp256r1PublicKey,
+        };
+
+        Ok(match scheme {
+            iota_types::SignatureScheme::Ed25519 => {
+                Ed25519PublicKey::new(key_bytes(scheme, raw_bytes)?).into()
+            }
+            iota_types::SignatureScheme::Secp256k1 => {
+                Secp256k1PublicKey::new(key_bytes(scheme, raw_bytes)?).into()
+            }
+            iota_types::SignatureScheme::Secp256r1 => {
+                Secp256r1PublicKey::new(secp256r1_key_bytes(scheme, raw_bytes)?).into()
+            }
+            iota_types::SignatureScheme::PasskeyAuthenticator => {
+                let key = Secp256r1PublicKey::new(secp256r1_key_bytes(scheme, raw_bytes)?);
+                PasskeyPublicKey::new(key).into()
+            }
+            other => {
+                return Err(AccountSignatureSchemeError::Unsupported(other.to_u8()).into());
+            }
+        })
+    }
+
+    /// Decodes a BCS-encoded MultiSig committee, rejecting trailing bytes.
+    #[cfg(any(feature = "crypto", all(feature = "hash", feature = "serde")))]
+    fn decode_committee(
+        raw_bytes: &[u8],
+    ) -> Result<iota_types::MultisigCommittee, AccountPublicKeyError> {
+        bcs::from_bytes(raw_bytes).map_err(|e| {
+            AccountPublicKeyError::MultisigCommitteeEncoding(iota_types::BcsError::new(e))
+        })
+    }
+
+    #[cfg(any(feature = "crypto", all(feature = "hash", feature = "serde")))]
+    fn key_bytes<const N: usize>(
+        scheme: iota_types::SignatureScheme,
+        raw_bytes: &[u8],
+    ) -> Result<[u8; N], AccountPublicKeyError> {
+        raw_bytes
+            .try_into()
+            .map_err(|_| AccountPublicKeyError::Length {
+                scheme,
+                expected: N,
+                actual: raw_bytes.len(),
+            })
+    }
+
+    /// The bytes of a secp256r1 or passkey key, which must be the compressed form of the key, not
+    /// the SEC1 compact encoding (first byte `0x05`).
+    #[cfg(any(feature = "crypto", all(feature = "hash", feature = "serde")))]
+    fn secp256r1_key_bytes(
+        scheme: iota_types::SignatureScheme,
+        raw_bytes: &[u8],
+    ) -> Result<[u8; 33], AccountPublicKeyError> {
+        const SEC1_COMPACT_TAG: u8 = 0x05;
+        let bytes: [u8; 33] = key_bytes(scheme, raw_bytes)?;
+        if bytes[0] == SEC1_COMPACT_TAG {
+            return Err(AccountPublicKeyError::CompactEncoding { scheme });
+        }
+        Ok(bytes)
+    }
+
+    /// Error returned when the scheme and the bytes of a [`PublicKey`] do not describe a key that
+    /// accounts can use.
+    #[cfg(feature = "serde")]
+    #[derive(Debug, thiserror::Error)]
+    #[non_exhaustive]
+    pub enum AccountPublicKeyError {
+        /// The scheme is not one that accounts can use.
+        #[error(transparent)]
+        Scheme(#[from] AccountSignatureSchemeError),
+        /// The key bytes are not the length of a compressed key of the scheme.
+        #[error("{scheme} public key has {actual} bytes, expected {expected}")]
+        Length {
+            scheme: iota_types::SignatureScheme,
+            expected: usize,
+            actual: usize,
+        },
+        /// The key bytes are not a point on the curve of the scheme.
+        #[error("{scheme} public key is not a point on the curve")]
+        InvalidCurvePoint { scheme: iota_types::SignatureScheme },
+        /// The secp256r1 or passkey key bytes are in the SEC1 compact encoding (first byte
+        /// `0x05`) instead of the compressed form.
+        #[error("{scheme} public key is in the SEC1 compact encoding")]
+        CompactEncoding { scheme: iota_types::SignatureScheme },
+        /// The MultiSig key bytes are not a BCS-encoded committee.
+        #[error("invalid MultiSig committee encoding: {0}")]
+        MultisigCommitteeEncoding(iota_types::BcsError),
+        /// The MultiSig committee does not pass [`iota_types::MultisigCommittee::validate`].
+        #[error("invalid MultiSig committee: {0}")]
+        MultisigCommittee(#[from] iota_types::MultisigError),
     }
 
     #[cfg(test)]
@@ -2362,13 +2606,414 @@ pub mod public_key {
             assert_eq!(bytes[2..], [1; 33]);
             assert_eq!(bcs::from_bytes::<PublicKey>(&bytes).unwrap(), key);
         }
+
+        fn simple_keys() -> [iota_types::PublicKey; 4] {
+            use iota_types::{
+                Ed25519PublicKey, PasskeyPublicKey, Secp256k1PublicKey, Secp256r1PublicKey,
+            };
+            [
+                Ed25519PublicKey::new([1; 32]).into(),
+                Secp256k1PublicKey::new([2; 33]).into(),
+                Secp256r1PublicKey::new([3; 33]).into(),
+                PasskeyPublicKey::new(Secp256r1PublicKey::new([4; 33])).into(),
+            ]
+        }
+
+        #[cfg(feature = "serde")]
+        fn committee(threshold: u16) -> iota_types::MultisigCommittee {
+            use iota_types::{MultisigMember, Secp256k1PublicKey, Secp256r1PublicKey};
+            iota_types::MultisigCommittee::new_unchecked(
+                vec![
+                    MultisigMember::new(Secp256k1PublicKey::new([2; 33]), 1),
+                    MultisigMember::new(Secp256r1PublicKey::new([3; 33]), 1),
+                ],
+                threshold,
+            )
+        }
+
+        #[test]
+        fn from_typed_key_keeps_the_scheme_and_the_bytes() {
+            for typed in simple_keys() {
+                let key = PublicKey::from(&typed);
+                assert_eq!(key.signature_scheme(), Ok(typed.scheme()));
+                assert_eq!(key.raw_bytes, typed.as_ref());
+            }
+        }
+
+        #[test]
+        fn new_unchecked_checks_nothing() {
+            let key = PublicKey::new_unchecked(iota_types::SignatureScheme::Bls12381, vec![1; 3]);
+            assert_eq!(
+                key.scheme.flag,
+                iota_types::SignatureScheme::Bls12381.to_u8()
+            );
+            assert_eq!(key.raw_bytes, [1; 3]);
+        }
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn new_accepts_what_from_builds() {
+            for typed in keys_on_the_curve() {
+                let key = PublicKey::from(&typed);
+                let checked = PublicKey::new(typed.scheme(), key.raw_bytes.clone()).unwrap();
+                assert_eq!(checked, key);
+            }
+            let committee = committee(2);
+            let key = PublicKey::new_multisig(&committee).unwrap();
+            let checked =
+                PublicKey::new(iota_types::SignatureScheme::Multisig, key.raw_bytes.clone())
+                    .unwrap();
+            assert_eq!(checked, key);
+        }
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn new_rejects_lengths_other_than_the_compressed_key() {
+            for (scheme, length) in [
+                (iota_types::SignatureScheme::Ed25519, 32),
+                (iota_types::SignatureScheme::Secp256k1, 33),
+                (iota_types::SignatureScheme::Secp256r1, 33),
+                (iota_types::SignatureScheme::PasskeyAuthenticator, 33),
+            ] {
+                // 65 is the length of an uncompressed secp256k1 or secp256r1 key.
+                for actual in [0, length - 1, length + 1, 65] {
+                    let error = PublicKey::new(scheme, vec![1; actual]).unwrap_err();
+                    assert!(
+                        matches!(
+                            error,
+                            AccountPublicKeyError::Length { scheme: s, expected, actual: a }
+                                if s == scheme && expected == length && a == actual
+                        ),
+                        "{scheme} with {actual} bytes: {error}"
+                    );
+                }
+            }
+        }
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn new_rejects_schemes_accounts_cannot_use() {
+            for scheme in [
+                iota_types::SignatureScheme::Bls12381,
+                iota_types::SignatureScheme::MoveAuthenticator,
+            ] {
+                assert!(matches!(
+                    PublicKey::new(scheme, vec![1; 96]),
+                    Err(AccountPublicKeyError::Scheme(
+                        AccountSignatureSchemeError::Unsupported(flag)
+                    )) if flag == scheme.to_u8()
+                ));
+            }
+        }
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn new_rejects_invalid_multisig_committees() {
+            let mut trailing = bcs::to_bytes(&committee(2)).unwrap();
+            trailing.push(0);
+            assert!(matches!(
+                PublicKey::new(iota_types::SignatureScheme::Multisig, trailing),
+                Err(AccountPublicKeyError::MultisigCommitteeEncoding(_))
+            ));
+            assert!(matches!(
+                PublicKey::new(iota_types::SignatureScheme::Multisig, vec![]),
+                Err(AccountPublicKeyError::MultisigCommitteeEncoding(_))
+            ));
+
+            // A threshold above the total weight fails `MultisigCommittee::validate`.
+            let invalid = committee(3);
+            assert!(matches!(
+                PublicKey::new(
+                    iota_types::SignatureScheme::Multisig,
+                    bcs::to_bytes(&invalid).unwrap()
+                ),
+                Err(AccountPublicKeyError::MultisigCommittee(_))
+            ));
+        }
+
+        #[cfg(feature = "serde")]
+        #[test]
+        fn new_multisig_rejects_an_invalid_committee() {
+            // A threshold above the total weight fails `MultisigCommittee::validate`.
+            assert!(matches!(
+                PublicKey::new_multisig(&committee(3)),
+                Err(AccountPublicKeyError::MultisigCommittee(_))
+            ));
+        }
+
+        #[cfg(all(feature = "hash", feature = "serde"))]
+        #[test]
+        fn derive_address_matches_the_typed_key() {
+            for typed in simple_keys() {
+                assert_eq!(
+                    PublicKey::from(&typed).derive_address().unwrap(),
+                    typed.derive_address()
+                );
+            }
+            let committee = committee(2);
+            assert_eq!(
+                PublicKey::new_multisig(&committee)
+                    .unwrap()
+                    .derive_address()
+                    .unwrap(),
+                committee.derive_address()
+            );
+        }
+
+        #[cfg(all(feature = "hash", feature = "serde"))]
+        #[test]
+        fn derive_address_fails_on_invalid_keys() {
+            for key in [
+                PublicKey {
+                    scheme: SignatureScheme { flag: 0x05 },
+                    raw_bytes: vec![1; 32],
+                },
+                PublicKey {
+                    scheme: SignatureScheme { flag: 0x00 },
+                    raw_bytes: vec![1; 33],
+                },
+                PublicKey {
+                    scheme: SignatureScheme { flag: 0x03 },
+                    raw_bytes: vec![1; 3],
+                },
+            ] {
+                assert!(key.derive_address().is_err());
+            }
+        }
+
+        #[cfg(all(feature = "hash", feature = "serde"))]
+        #[test]
+        fn derive_address_rejects_the_sec1_compact_encoding() {
+            for scheme in [
+                iota_types::SignatureScheme::Secp256r1,
+                iota_types::SignatureScheme::PasskeyAuthenticator,
+            ] {
+                let key = PublicKey::new_unchecked(scheme, SECP256R1_G_COMPACT.to_vec());
+                assert!(
+                    matches!(
+                        key.derive_address(),
+                        Err(AccountPublicKeyError::CompactEncoding { scheme: s }) if s == scheme
+                    ),
+                    "{scheme}"
+                );
+            }
+        }
+
+        // Bytes of the length of a compressed key that are not a point on the curve: no Ed25519
+        // point has y = 2, no secp256k1 point has x = 0 and no secp256r1 point has x = 1. `0x02`
+        // is the tag of a compressed secp256k1 or secp256r1 key.
+        #[cfg(feature = "crypto")]
+        const ED25519_OFF_CURVE: [u8; 32] = {
+            let mut bytes = [0; 32];
+            bytes[0] = 2;
+            bytes
+        };
+        #[cfg(feature = "crypto")]
+        const SECP256K1_OFF_CURVE: [u8; 33] = {
+            let mut bytes = [0; 33];
+            bytes[0] = 0x02;
+            bytes
+        };
+        #[cfg(feature = "crypto")]
+        const SECP256R1_OFF_CURVE: [u8; 33] = {
+            let mut bytes = [0; 33];
+            bytes[0] = 0x02;
+            bytes[32] = 1;
+            bytes
+        };
+
+        /// The public keys of fixed private keys, so their bytes are points on the curves.
+        #[cfg(feature = "crypto")]
+        fn keys_on_the_curve() -> [iota_types::PublicKey; 4] {
+            use iota_crypto::{
+                ed25519::Ed25519PrivateKey, secp256k1::Secp256k1PrivateKey,
+                secp256r1::Secp256r1PrivateKey,
+            };
+            let secp256r1 = Secp256r1PrivateKey::new([7; 32]).unwrap().public_key();
+            [
+                Ed25519PrivateKey::new([7; 32]).public_key().into(),
+                Secp256k1PrivateKey::new([7; 32])
+                    .unwrap()
+                    .public_key()
+                    .into(),
+                secp256r1.into(),
+                iota_types::PasskeyPublicKey::new(secp256r1).into(),
+            ]
+        }
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn validate_accepts_keys_on_the_curve() {
+            for typed in keys_on_the_curve() {
+                let key = PublicKey::from(&typed);
+                assert!(key.validate().is_ok(), "{}", typed.scheme());
+            }
+            let key = PublicKey::new_multisig(&committee(2)).unwrap();
+            assert!(key.validate().is_ok());
+        }
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn new_and_validate_reject_bytes_off_the_curve() {
+            for (scheme, raw_bytes) in [
+                (
+                    iota_types::SignatureScheme::Ed25519,
+                    ED25519_OFF_CURVE.to_vec(),
+                ),
+                (
+                    iota_types::SignatureScheme::Secp256k1,
+                    SECP256K1_OFF_CURVE.to_vec(),
+                ),
+                (
+                    iota_types::SignatureScheme::Secp256r1,
+                    SECP256R1_OFF_CURVE.to_vec(),
+                ),
+                (
+                    iota_types::SignatureScheme::PasskeyAuthenticator,
+                    SECP256R1_OFF_CURVE.to_vec(),
+                ),
+            ] {
+                let key = PublicKey::new_unchecked(scheme, raw_bytes.clone());
+                assert!(
+                    matches!(
+                        key.validate(),
+                        Err(AccountPublicKeyError::InvalidCurvePoint { scheme: s }) if s == scheme
+                    ),
+                    "{scheme}"
+                );
+                assert!(
+                    matches!(
+                        PublicKey::new(scheme, raw_bytes),
+                        Err(AccountPublicKeyError::InvalidCurvePoint { scheme: s }) if s == scheme
+                    ),
+                    "{scheme}"
+                );
+            }
+        }
+
+        /// The secp256r1 generator point in the SEC1 compact encoding (first byte `0x05`), which
+        /// decodes to the generator point.
+        #[cfg(any(feature = "crypto", all(feature = "hash", feature = "serde")))]
+        const SECP256R1_G_COMPACT: [u8; 33] = [
+            0x05, 0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5, 0x63,
+            0xa4, 0x40, 0xf2, 0x77, 0x03, 0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0, 0xf4, 0xa1, 0x39,
+            0x45, 0xd8, 0x98, 0xc2, 0x96,
+        ];
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn new_and_validate_reject_the_sec1_compact_encoding() {
+            use iota_crypto::secp256r1::Secp256r1VerifyingKey;
+
+            // The curve check alone accepts this form.
+            assert!(
+                Secp256r1VerifyingKey::new(&iota_types::Secp256r1PublicKey::new(
+                    SECP256R1_G_COMPACT
+                ))
+                .is_ok()
+            );
+            for scheme in [
+                iota_types::SignatureScheme::Secp256r1,
+                iota_types::SignatureScheme::PasskeyAuthenticator,
+            ] {
+                let key = PublicKey::new_unchecked(scheme, SECP256R1_G_COMPACT.to_vec());
+                assert!(
+                    matches!(
+                        key.validate(),
+                        Err(AccountPublicKeyError::CompactEncoding { scheme: s }) if s == scheme
+                    ),
+                    "{scheme}"
+                );
+                assert!(
+                    matches!(
+                        PublicKey::new(scheme, SECP256R1_G_COMPACT.to_vec()),
+                        Err(AccountPublicKeyError::CompactEncoding { scheme: s }) if s == scheme
+                    ),
+                    "{scheme}"
+                );
+            }
+        }
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn validate_rejects_what_new_rejects() {
+            let multisig = SignatureScheme {
+                flag: iota_types::SignatureScheme::Multisig.to_u8(),
+            };
+
+            let short = PublicKey {
+                scheme: SignatureScheme { flag: 0x00 },
+                raw_bytes: vec![1; 31],
+            };
+            assert!(matches!(
+                short.validate(),
+                Err(AccountPublicKeyError::Length {
+                    expected: 32,
+                    actual: 31,
+                    ..
+                })
+            ));
+
+            let unknown_scheme = PublicKey {
+                scheme: SignatureScheme { flag: 0x05 },
+                raw_bytes: vec![1; 32],
+            };
+            assert!(matches!(
+                unknown_scheme.validate(),
+                Err(AccountPublicKeyError::Scheme(
+                    AccountSignatureSchemeError::Unsupported(0x05)
+                ))
+            ));
+
+            let mut trailing = bcs::to_bytes(&committee(2)).unwrap();
+            trailing.push(0);
+            let trailing = PublicKey {
+                scheme: multisig,
+                raw_bytes: trailing,
+            };
+            assert!(matches!(
+                trailing.validate(),
+                Err(AccountPublicKeyError::MultisigCommitteeEncoding(_))
+            ));
+
+            // A threshold above the total weight fails `MultisigCommittee::validate`.
+            let invalid_committee = PublicKey {
+                scheme: multisig,
+                raw_bytes: bcs::to_bytes(&committee(3)).unwrap(),
+            };
+            assert!(matches!(
+                invalid_committee.validate(),
+                Err(AccountPublicKeyError::MultisigCommittee(_))
+            ));
+        }
+
+        #[cfg(feature = "crypto")]
+        #[test]
+        fn validate_does_not_check_the_keys_of_multisig_members() {
+            use iota_types::{MultisigMember, Secp256k1PublicKey, Secp256r1PublicKey};
+            let committee = iota_types::MultisigCommittee::new_unchecked(
+                vec![
+                    MultisigMember::new(Secp256k1PublicKey::new(SECP256K1_OFF_CURVE), 1),
+                    MultisigMember::new(Secp256r1PublicKey::new(SECP256R1_OFF_CURVE), 1),
+                    MultisigMember::new(Secp256r1PublicKey::new(SECP256R1_G_COMPACT), 1),
+                ],
+                3,
+            );
+            let key = PublicKey::new_multisig(&committee).unwrap();
+            assert!(key.validate().is_ok());
+        }
     }
 }
 
 /// Types from `0x2::builtin_authenticator_functions`.
 #[cfg(feature = "unstable")]
 pub mod builtin_authenticator_functions {
-    use super::{object::ID, public_key::PublicKey};
+    use iota_types::ObjectId;
+
+    use super::{
+        authenticator_function::AuthenticatorFunctionRefV1, object::ID, public_key::PublicKey,
+    };
+    use crate::move_stdlib::ascii;
 
     /// Rust version of the Move `iota::builtin_authenticator_functions::PublicKeyAttached` event
     /// type.
@@ -2446,6 +3091,73 @@ pub mod builtin_authenticator_functions {
     )]
     pub struct PublicKeyFieldName {
         dummy_field: bool,
+    }
+
+    const MODULE_NAME: &[u8] = b"builtin_authenticator_functions";
+    const FUNCTION_V1_NAME: &[u8] = b"builtin_authenticator_v1";
+
+    /// Returns the reference to the built-in authenticator, the value the Move
+    /// `builtin_authenticator_functions::builtin_authenticator_function_ref_v1` function returns.
+    pub fn builtin_authenticator_function_ref_v1<Account>() -> AuthenticatorFunctionRefV1<Account> {
+        AuthenticatorFunctionRefV1::new(
+            ID::new(ObjectId::FRAMEWORK),
+            ascii::String::new(MODULE_NAME.to_vec()),
+            ascii::String::new(FUNCTION_V1_NAME.to_vec()),
+        )
+    }
+
+    /// Returns true if `authenticator_function_ref` references the built-in authenticator, which
+    /// checks signatures against the public key attached to the account.
+    pub fn is_builtin_authenticator_function_ref<Account>(
+        authenticator_function_ref: &AuthenticatorFunctionRefV1<Account>,
+    ) -> bool {
+        authenticator_function_ref.package == ID::new(ObjectId::FRAMEWORK)
+            && authenticator_function_ref.module_name.bytes == MODULE_NAME
+            && authenticator_function_ref.function_name.bytes == FUNCTION_V1_NAME
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[cfg(target_arch = "wasm32")]
+        use wasm_bindgen_test::wasm_bindgen_test as test;
+
+        use super::*;
+        use crate::iota_framework::smart_account::SmartAccount;
+
+        #[test]
+        fn builtin_ref_names_the_framework_function() {
+            let builtin = builtin_authenticator_function_ref_v1::<SmartAccount>();
+            assert_eq!(builtin.package, ID::new(ObjectId::FRAMEWORK));
+            assert_eq!(
+                builtin.module_name.bytes,
+                b"builtin_authenticator_functions"
+            );
+            assert_eq!(builtin.function_name.bytes, b"builtin_authenticator_v1");
+            assert!(is_builtin_authenticator_function_ref(&builtin));
+        }
+
+        #[test]
+        fn other_refs_are_not_builtin() {
+            let builtin = builtin_authenticator_function_ref_v1::<SmartAccount>();
+            let other_package = AuthenticatorFunctionRefV1::<SmartAccount>::new(
+                ID::new(ObjectId::new([7; 32])),
+                builtin.module_name.clone(),
+                builtin.function_name.clone(),
+            );
+            let other_module = AuthenticatorFunctionRefV1::<SmartAccount>::new(
+                builtin.package.clone(),
+                ascii::String::new(b"authenticator_function".to_vec()),
+                builtin.function_name.clone(),
+            );
+            let other_function = AuthenticatorFunctionRefV1::<SmartAccount>::new(
+                builtin.package,
+                builtin.module_name,
+                ascii::String::new(b"builtin_authenticator_v2".to_vec()),
+            );
+            for other in [other_package, other_module, other_function] {
+                assert!(!is_builtin_authenticator_function_ref(&other));
+            }
+        }
     }
 }
 

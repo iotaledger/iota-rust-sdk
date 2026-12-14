@@ -21,9 +21,63 @@ use iota_grpc_types::{
 };
 use iota_types::{ObjectId, TransactionDigest, Version};
 use serde::Serialize;
+use tracing::Instrument;
 
 use super::MetadataEnvelope;
 use crate::checked_channel::OutdatedClientError;
+
+const RPC_SPAN: &str = "grpc_request";
+
+/// Run `rpc` in a DEBUG span and log a DEBUG event when it completes. The
+/// interceptor fills in the method with [`record_rpc`].
+pub(crate) async fn in_rpc_span<T>(rpc: impl Future<Output = GrpcResult<T>>) -> GrpcResult<T> {
+    let span = tracing::debug_span!(
+        RPC_SPAN,
+        "rpc.method" = tracing::field::Empty,
+        "rpc.grpc.status_code" = tracing::field::Empty,
+    );
+    async {
+        let start = std::time::Instant::now();
+        let result = rpc.await;
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+        match &result {
+            Ok(_) => {
+                span.record("rpc.grpc.status_code", tonic::Code::Ok as i32);
+                tracing::debug!(elapsed_ms, "ok");
+            }
+            Err(error) => {
+                // A per-item error arrives in a response the call returned successfully.
+                let code = match error {
+                    GrpcError::Server(_) => Some(tonic::Code::Ok as i32),
+                    _ => error.status_code(),
+                };
+                span.record("rpc.grpc.status_code", code);
+                tracing::debug!(elapsed_ms, %error, "failed");
+            }
+        }
+        result
+    }
+    .instrument(span.clone())
+    .await
+}
+
+/// The current span if [`in_rpc_span`] opened it, a disabled span otherwise.
+pub(crate) fn rpc_span() -> tracing::Span {
+    let span = tracing::Span::current();
+    if span
+        .metadata()
+        .is_some_and(|m| m.name() == RPC_SPAN && m.target() == module_path!())
+    {
+        span
+    } else {
+        tracing::Span::none()
+    }
+}
+
+/// Record the RPC being sent on the span [`in_rpc_span`] opened.
+pub(crate) fn record_rpc(method: &tonic::GrpcMethod<'_>) {
+    rpc_span().record("rpc.method", method.method());
+}
 
 /// Errors that can occur during gRPC client API operations.
 #[derive(Debug, thiserror::Error)]
@@ -78,6 +132,14 @@ impl GrpcError {
             GrpcError::Server(status) => status.code == i32::from(tonic::Code::NotFound),
             GrpcError::Grpc(status) => status.code() == tonic::Code::NotFound,
             _ => false,
+        }
+    }
+
+    /// The status the server sent for the call, if it sent one.
+    pub(crate) fn status_code(&self) -> Option<i32> {
+        match self {
+            GrpcError::Grpc(status) => Some(status.code() as i32),
+            _ => None,
         }
     }
 }
@@ -196,6 +258,23 @@ pub type GrpcResult<T> = std::result::Result<T, GrpcError>;
 /// 64-bit platforms.
 pub fn saturating_usize_to_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+/// The page size `collect` requests: the caller's page size, capped to the items still missing
+/// when a limit is set.
+///
+/// A page size or limit of 0 gives `Some(0)`, so the node rejects the request as it would any
+/// other page size of 0. Otherwise `collected` must be lower than `limit`.
+pub(crate) fn collect_page_size(
+    page_size: Option<u32>,
+    limit: Option<u32>,
+    collected: usize,
+) -> Option<u32> {
+    let remaining = limit.map(|limit| limit.saturating_sub(saturating_usize_to_u32(collected)));
+    match (page_size, remaining) {
+        (Some(page_size), Some(remaining)) => Some(page_size.min(remaining)),
+        (page_size, remaining) => page_size.or(remaining),
+    }
 }
 
 /// A trait for proto result types that follow the pattern of having `Some(Result::Value)`,
@@ -477,7 +556,7 @@ macro_rules! define_query {
             >;
 
             fn into_future(self) -> Self::IntoFuture {
-                Box::pin(self.send())
+                Box::pin($crate::api::in_rpc_span(self.send()))
             }
         }
     };
@@ -626,7 +705,8 @@ macro_rules! define_list_query {
                 }
             }
 
-            /// Set the maximum number of items per page.
+            /// Set the maximum number of items per page. Must be greater than 0; leave it unset to
+            /// get the node's default page size.
             pub fn page_size(mut self, page_size: u32) -> Self {
                 self.page_size = Some(page_size);
                 self
@@ -643,7 +723,8 @@ macro_rules! define_list_query {
 
             /// Auto-paginate through all pages, collecting up to `limit` items.
             ///
-            /// If `limit` is `None`, collects all items across all pages.
+            /// If `limit` is `None`, collects all items across all pages. A limit of 0 is sent to
+            /// the node as a page size of 0, which the node rejects.
             pub async fn collect(
                 self,
                 limit: impl Into<Option<u32>>,
@@ -657,21 +738,9 @@ macro_rules! define_list_query {
                 loop {
                     let mut request = self.base_request.clone();
 
-                    // Cap page_size to the remaining items needed when a limit is set, so we don't
-                    // over-fetch from the server.
-                    let effective_page_size = match (self.page_size, limit) {
-                        (Some(ps), Some(l)) => {
-                            let remaining = (l as usize).saturating_sub(all_items.len());
-                            Some(ps.min(remaining as u32))
-                        }
-                        (Some(ps), None) => Some(ps),
-                        (None, Some(l)) => {
-                            let remaining = (l as usize).saturating_sub(all_items.len());
-                            Some(remaining as u32)
-                        }
-                        (None, None) => None,
-                    };
-                    if let Some(ps) = effective_page_size {
+                    if let Some(ps) =
+                        $crate::api::collect_page_size(self.page_size, limit, all_items.len())
+                    {
                         request = request.with_page_size(ps);
                     }
                     if let Some(token) = next_page_token.take() {
@@ -683,19 +752,31 @@ macro_rules! define_list_query {
                         );
                     }
 
-                    let response = service_client.$rpc_method(request).await?;
-                    let (body, metadata) =
-                        $crate::api::MetadataEnvelope::from(response).into_parts();
+                    // Items past the limit must not be able to fail `collect`: a server may ignore
+                    // the page size.
+                    let missing = limit.map_or(usize::MAX, |l| {
+                        (l as usize).saturating_sub(all_items.len())
+                    });
+                    let (items, page_token, metadata) = $crate::api::in_rpc_span(async {
+                        let response = service_client.$rpc_method(request).await?;
+                        let (body, metadata) =
+                            $crate::api::MetadataEnvelope::from(response).into_parts();
+                        let map_item = $map_item;
+                        let items = body
+                            .$items_field
+                            .into_iter()
+                            .take(missing)
+                            .map(map_item)
+                            .collect::<$crate::api::GrpcResult<Vec<$item_type>>>()?;
+                        Ok((items, body.next_page_token, metadata))
+                    })
+                    .await?;
                     if result_metadata.is_none() {
                         result_metadata = Some(metadata);
                     }
+                    all_items.extend(items);
 
-                    let map_item = $map_item;
-                    for item in body.$items_field {
-                        all_items.push(map_item(item)?);
-                    }
-
-                    match body.next_page_token {
+                    match page_token {
                         Some(token) => next_page_token = Some(token),
                         None => break,
                     }
@@ -704,7 +785,6 @@ macro_rules! define_list_query {
                         break;
                     }
                 }
-
                 Ok($crate::api::MetadataEnvelope::new(
                     all_items,
                     result_metadata.unwrap_or_default(),
@@ -796,7 +876,7 @@ mod tests {
     use super::{
         BcsData, ExecutedTransaction, GrpcError, GrpcResult, ObjectResult, ProtoTransaction,
         ProtocolError, ViewFunctionCallOutputs, ViewFunctionCallResult, check_object_identity,
-        check_transaction_identity, into_item_results, proto_object_id,
+        check_transaction_identity, collect_page_size, into_item_results, proto_object_id,
     };
 
     #[test]
@@ -1021,5 +1101,22 @@ mod tests {
         assert!(call_level.is_not_found());
         assert!(!other.is_not_found());
         assert!(!GrpcError::EmptyRequest.is_not_found());
+    }
+
+    #[test]
+    fn collect_page_size_caps_the_page_size_to_the_missing_items() {
+        assert_eq!(collect_page_size(Some(50), Some(120), 100), Some(20));
+        assert_eq!(collect_page_size(Some(10), Some(120), 100), Some(10));
+        assert_eq!(collect_page_size(None, Some(120), 100), Some(20));
+        assert_eq!(collect_page_size(Some(10), None, 100), Some(10));
+        assert_eq!(collect_page_size(None, None, 100), None);
+    }
+
+    #[test]
+    fn collect_page_size_passes_a_zero_page_size_or_limit_to_the_node() {
+        assert_eq!(collect_page_size(Some(0), Some(5), 0), Some(0));
+        assert_eq!(collect_page_size(Some(0), None, 0), Some(0));
+        assert_eq!(collect_page_size(None, Some(0), 0), Some(0));
+        assert_eq!(collect_page_size(Some(10), Some(0), 0), Some(0));
     }
 }

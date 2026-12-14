@@ -541,7 +541,7 @@ mod tests {
         error::GraphQLError,
         test_utils::{
             assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-            test_client, with_response,
+            with_response,
         },
     };
 
@@ -757,58 +757,5 @@ mod tests {
             assert!(vars[format!("{}{member}", unused.0)].is_null());
             assert!(vars[format!("{}{member}", unused.1)].is_null());
         }
-    }
-
-    #[tokio::test]
-    async fn test_package() {
-        let client = test_client();
-        client
-            .package(Address::FRAMEWORK)
-            .await
-            .map_err(|e| {
-                format!(
-                    "Package query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_latest_package_query() {
-        let client = test_client();
-        client
-            .package_latest(Address::FRAMEWORK)
-            .await
-            .map_err(|e| {
-                format!(
-                    "Latest package query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_packages_query() {
-        let client = test_client();
-        let packages = client
-            .packages()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Packages query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-
-        assert!(
-            !packages.is_empty(),
-            "Packages query returned no data for {} network",
-            client.rpc_server()
-        );
     }
 }

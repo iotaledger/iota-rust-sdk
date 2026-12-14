@@ -679,7 +679,9 @@ pub mod ledger_service_server {
         ) -> std::result::Result<
             tonic::Response<super::GetHealthResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
         /// Query the service for general information about its current state.
         async fn get_service_info(
             &self,
@@ -687,7 +689,9 @@ pub mod ledger_service_server {
         ) -> std::result::Result<
             tonic::Response<super::GetServiceInfoResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
         /// Server streaming response type for the GetObjects method.
         type GetObjectsStream: tonic::codegen::tokio_stream::Stream<
                 Item = std::result::Result<super::GetObjectsResponse, tonic::Status>,
@@ -762,7 +766,9 @@ pub mod ledger_service_server {
         ) -> std::result::Result<
             tonic::Response<super::GetEpochResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
     }
     #[derive(Debug)]
     pub struct LedgerServiceServer<T> {

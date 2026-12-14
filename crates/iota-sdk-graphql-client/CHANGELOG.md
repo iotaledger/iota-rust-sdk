@@ -1,3 +1,23 @@
+## [1.1.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(graphql-client)* Decode oldestAvailableCheckpoint on DATA_PRUNED errors (#1851)
+- *(graphql)* Sync the schema and gate the ClaimAccount kind behind unstable (#1864)
+
+### 🐛 Bug Fixes
+
+- *(graphql-client)* Fail a list query stream whose pages do not advance (#1805)
+- *(graphql-client)* Return errors for missing or malformed response fields (#1636)
+- *(graphql-client)* Return an error for objects, packages and effects without bcs (#1749)
+- *(graphql-client)* Report an outdated client when the indexer refuses the subscription upgrade (#1875)
+- Keep endpoint credentials out of Debug, error and log output (#1748)
+
+### ⚙️ Miscellaneous Tasks
+
+- Wrap comments at 100 columns (#1836)
+- Require url 2.5.9 and ignore RUSTSEC-2026-0620 in cargo deny (#1870)
+
 ## [1.0.0] - 2026-11-20
 
 ### 🚀 Features

@@ -62,7 +62,12 @@ pub struct GrpcPackageVersionPage {
 impl GrpcClient {
     /// List a single page of versions of a Move package.
     ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
+    ///
     /// Pass the returned `next_page_token` back in to retrieve the next page.
+    ///
+    /// `page_size` must be greater than 0; leave it unset to get the node's default page size.
     #[uniffi::method(default(page_size = None, page_token = None))]
     pub async fn package_versions(
         &self,
@@ -91,6 +96,11 @@ impl GrpcClient {
 
     /// List all versions of a Move package, auto-paginating up to `limit` versions. If `limit` is
     /// `None`, all versions are returned.
+    ///
+    /// A `limit` of 0 is sent to the node as a page size of 0, which the node rejects.
+    ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
     #[uniffi::method(default(limit = None))]
     pub async fn all_package_versions(
         &self,

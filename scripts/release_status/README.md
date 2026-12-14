@@ -7,7 +7,8 @@ Each crate is compared against the tag of the version in its `Cargo.toml`
 (`<crate>-v<version>`), which `.github/workflows/release.yml` creates when the
 release PR is merged. A crate is marked `RELEASE` when, since that tag:
 
-- `source`: a file that `cargo package` ships changed. The commits are listed.
+- `source`: a file that `cargo package` ships, other than `CHANGELOG.md`,
+  changed. The commits are listed.
 - `manifest`: a `[workspace.dependencies]` entry the crate inherits moved out
   of the caret range of the published requirement, such as a major bump or a
   pre-release of another version, so the published crate can't follow it.
@@ -24,7 +25,9 @@ as `1.0.0-rc.1` to `1.0.0-rc.2` is compatible too. A dependent that had to be
 adapted to a dependency change shows that as a change of its own, and an
 unchanged dependent ships the very source the workspace already builds against
 the new dependency. Files that don't ship, such as the nested example packages,
-don't count either. Re-run after each release lands.
+don't count either, and neither does `CHANGELOG.md`: the release PR writes it,
+so a change after the tag only corrects past entries and goes out with the next
+release. Re-run after each release lands.
 
 ## Usage
 

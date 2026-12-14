@@ -7,8 +7,8 @@
 //! Unlike the paginated `events` / `transactions` page methods, these stream data as it arrives.
 //! The stream transparently reconnects on disconnect, resuming from the last item it delivered via
 //! the subscription's `startAfter` cursor. It only ends after yielding
-//! [`GraphQLError::OutdatedClient`], since reconnecting would fail the same way until the SDK is
-//! upgraded.
+//! [`GraphQLError::OutdatedClient`] or [`GraphQLError::SubscriptionTls`], since reconnecting would
+//! fail the same way until the SDK is upgraded or the build or system is fixed.
 
 use std::{future::Future, time::Duration};
 
@@ -19,7 +19,7 @@ use reqwest::Url;
 
 use crate::{
     GraphQLClient,
-    client::response_to_result,
+    client::{mask_credentials, response_to_result},
     error::{GraphQLError, GraphQLResult, query_error},
     query_types::{
         Event, EventSubscriptionPayload, EventsSubscription, EventsSubscriptionArgs,
@@ -83,14 +83,18 @@ impl EventsSubscriptionBuilder {
     }
 
     /// Open the subscription. The stream yields events as they arrive and reconnects automatically
-    /// on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`].
+    /// on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`] or
+    /// [`GraphQLError::SubscriptionTls`].
     pub fn subscribe(self) -> impl Stream<Item = GraphQLResult<Event>> + Unpin {
         let Self {
             client,
             filter,
             start_after,
         } = self;
+        let url = client.ws_url().ok().map(|url| mask_credentials(&url));
         reconnecting_subscription(
+            "EventsSubscription",
+            url,
             move |cursor| {
                 let filter = filter.clone().map(Into::into);
                 let client = client.clone();
@@ -163,14 +167,18 @@ impl TransactionsSubscriptionBuilder {
     }
 
     /// Open the subscription. The stream yields transactions as they arrive and reconnects
-    /// automatically on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`].
+    /// automatically on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`] or
+    /// [`GraphQLError::SubscriptionTls`].
     pub fn subscribe(self) -> impl Stream<Item = GraphQLResult<SignedTransaction>> + Unpin {
         let Self {
             client,
             filter,
             start_after,
         } = self;
+        let url = client.ws_url().ok().map(|url| mask_credentials(&url));
         reconnecting_subscription(
+            "TransactionsSubscription",
+            url,
             move |cursor| {
                 let filter = filter.clone().map(Into::into);
                 let client = client.clone();
@@ -299,8 +307,32 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
         "Sec-WebSocket-Protocol",
         HeaderValue::from_static(WS_PROTOCOL),
     );
+    #[cfg(any(feature = "tls-ring", feature = "tls-aws-lc"))]
+    let connector = if url.scheme() == "wss" {
+        let tls = crate::tls::websocket_tls_config()
+            .map_err(|error| GraphQLError::SubscriptionTls(error.into()))?;
+        Some(tokio_tungstenite::Connector::Rustls(std::sync::Arc::new(
+            tls,
+        )))
+    } else {
+        None
+    };
+    // Without a provider feature `tokio-tungstenite` builds its own rustls
+    // configuration from the process-default provider, which has to be
+    // installed already.
+    #[cfg(not(any(feature = "tls-ring", feature = "tls-aws-lc")))]
+    let connector = {
+        if url.scheme() == "wss" && rustls::crypto::CryptoProvider::get_default().is_none() {
+            return Err(GraphQLError::SubscriptionTls(
+                "`wss` needs a rustls crypto provider: enable the `tls-ring` or `tls-aws-lc` \
+                 feature, or install one for the process"
+                    .into(),
+            ));
+        }
+        None
+    };
     let (connection, response) =
-        tokio_tungstenite::connect_async(request)
+        tokio_tungstenite::connect_async_tls_with_config(request, None, false, connector)
             .await
             .map_err(|error| {
                 // A refused upgrade can still name a minimum SDK version, and reconnecting would
@@ -329,8 +361,10 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
 /// `connect` is called with the current resume cursor on every (re)connection and must yield a
 /// stream of decoded [`Outcome`]s. Connection and transport errors are surfaced to the consumer and
 /// then trigger a backed-off reconnect. The stream only ends after yielding
-/// [`GraphQLError::OutdatedClient`].
+/// [`GraphQLError::OutdatedClient`] or [`GraphQLError::SubscriptionTls`].
 fn reconnecting_subscription<'a, T, C, Fut, S>(
+    operation: &'static str,
+    url: Option<Url>,
     connect: C,
     initial_cursor: Option<String>,
 ) -> impl Stream<Item = GraphQLResult<T>> + Unpin + 'a
@@ -341,38 +375,64 @@ where
     S: Stream<Item = GraphQLResult<Outcome<T>>> + Unpin + 'a,
 {
     Box::pin(async_stream::stream! {
+        let span = tracing::debug_span!(
+            "subscription",
+            "graphql.operation.name" = operation,
+            "url.full" = url.map(tracing::field::display),
+        );
         let mut cursor = initial_cursor;
         let mut backoff = INITIAL_BACKOFF;
         loop {
             match connect(cursor.clone()).await {
                 Ok(mut subscription) => {
-                    while let Some(item) = subscription.next().await {
-                        match item {
-                            Ok(Outcome::Item { value, cursor: next }) => {
+                    span.in_scope(|| tracing::debug!(cursor = cursor.as_deref(), "connected"));
+                    loop {
+                        match subscription.next().await {
+                            Some(Ok(Outcome::Item { value, cursor: next })) => {
                                 if next.is_some() {
                                     cursor = next;
                                 }
                                 backoff = INITIAL_BACKOFF;
                                 yield Ok(value);
                             }
-                            // A negative count cannot happen; report 0 rather than its magnitude.
-                            Ok(Outcome::Lagged(count)) => yield Err(GraphQLError::Lagged {
-                                count: u32::try_from(count).unwrap_or(0),
-                            }),
-                            Ok(Outcome::Skip) => {}
-                            Err(error) => {
+                            Some(Ok(Outcome::Lagged(count))) => {
+                                span.in_scope(|| tracing::debug!(count, "lagged"));
+                                // A negative count cannot happen; report 0 rather than its magnitude.
+                                yield Err(GraphQLError::Lagged {
+                                    count: u32::try_from(count).unwrap_or(0),
+                                });
+                            }
+                            Some(Ok(Outcome::Skip)) => {}
+                            Some(Err(error)) => {
+                                span.in_scope(|| tracing::debug!(%error, "failed"));
                                 yield Err(error);
+                                break;
+                            }
+                            None => {
+                                span.in_scope(|| tracing::debug!("closed by server"));
                                 break;
                             }
                         }
                     }
                 }
-                Err(error @ GraphQLError::OutdatedClient { .. }) => {
+                Err(error) => {
+                    span.in_scope(|| tracing::debug!(%error, "connect failed"));
+                    let fatal = matches!(
+                        error,
+                        GraphQLError::OutdatedClient { .. } | GraphQLError::SubscriptionTls(_)
+                    );
                     yield Err(error);
-                    return;
+                    if fatal {
+                        return;
+                    }
                 }
-                Err(error) => yield Err(error),
             }
+            span.in_scope(|| {
+                tracing::debug!(
+                    backoff_ms = backoff.as_millis() as u64,
+                    "reconnecting after backoff"
+                )
+            });
             crate::wait::sleep(backoff).await;
             backoff = (backoff * 2).min(MAX_BACKOFF);
         }
@@ -588,6 +648,8 @@ mod tests {
     ) -> (Vec<GraphQLError>, usize) {
         let attempts = std::cell::Cell::new(0);
         let stream = reconnecting_subscription(
+            "Test",
+            None,
             |_| {
                 attempts.set(attempts.get() + 1);
                 async move { Err::<futures::stream::Empty<GraphQLResult<Outcome<()>>>, _>(error()) }
@@ -617,6 +679,19 @@ mod tests {
         assert_eq!(attempts, 1);
         assert!(
             matches!(errors[..], [GraphQLError::OutdatedClient { .. }]),
+            "{errors:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn subscription_ends_when_tls_setup_fails() {
+        let (errors, attempts) = subscription_failing_to_connect(|| {
+            GraphQLError::SubscriptionTls("no crypto provider".into())
+        })
+        .await;
+        assert_eq!(attempts, 1);
+        assert!(
+            matches!(errors[..], [GraphQLError::SubscriptionTls(_)]),
             "{errors:?}"
         );
     }
