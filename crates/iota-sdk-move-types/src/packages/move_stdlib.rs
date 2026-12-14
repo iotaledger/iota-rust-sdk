@@ -32,6 +32,7 @@ pub mod fixed_point32 {
     }
 
     impl crate::MoveType for FixedPoint32 {
+        /// `0x1::fixed_point32::FixedPoint32`.
         fn type_tag() -> iota_types::TypeTag {
             iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
                 iota_types::Address::STD,
@@ -72,6 +73,7 @@ pub mod ascii {
     }
 
     impl crate::MoveType for String {
+        /// `0x1::ascii::String`.
         fn type_tag() -> iota_types::TypeTag {
             iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new_ascii_string()))
         }
@@ -111,6 +113,7 @@ pub mod ascii {
     }
 
     impl crate::MoveType for Char {
+        /// `0x1::ascii::Char`.
         fn type_tag() -> iota_types::TypeTag {
             iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
                 iota_types::Address::STD,
@@ -177,6 +180,7 @@ pub mod string {
     }
 
     impl crate::MoveType for String {
+        /// `0x1::string::String`.
         fn type_tag() -> iota_types::TypeTag {
             iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new_string()))
         }
@@ -236,6 +240,7 @@ pub mod uq32_32 {
     }
 
     impl crate::MoveType for UQ32_32 {
+        /// `0x1::uq32_32::UQ32_32`.
         fn type_tag() -> iota_types::TypeTag {
             iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
                 iota_types::Address::STD,
@@ -276,6 +281,7 @@ pub mod uq64_64 {
     }
 
     impl crate::MoveType for UQ64_64 {
+        /// `0x1::uq64_64::UQ64_64`.
         fn type_tag() -> iota_types::TypeTag {
             iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
                 iota_types::Address::STD,
@@ -315,6 +321,7 @@ pub mod bit_vector {
     }
 
     impl crate::MoveType for BitVector {
+        /// `0x1::bit_vector::BitVector`.
         fn type_tag() -> iota_types::TypeTag {
             iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
                 iota_types::Address::STD,
@@ -358,6 +365,7 @@ pub mod type_name {
     }
 
     impl crate::MoveType for TypeName {
+        /// `0x1::type_name::TypeName`.
         fn type_tag() -> iota_types::TypeTag {
             iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
                 iota_types::Address::STD,
@@ -399,6 +407,7 @@ pub mod option {
     }
 
     impl<Element: crate::MoveType> crate::MoveType for Option<Element> {
+        /// `0x1::option::Option<Element>`.
         fn type_tag() -> iota_types::TypeTag {
             iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new_option(
                 <Element as crate::MoveType>::type_tag(),
