@@ -1789,8 +1789,8 @@ pub mod package {
         pub id: UID,
         /// (Mutable) ID of the package that can be upgraded.
         pub package: ID,
-        /// (Mutable) Number of upgrades that have been applied to the original package.
-        /// Initially 0.
+        /// (Mutable) The version of the package at `package`: 1 when the package is published,
+        /// plus one for each upgrade applied to it.
         #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
         pub version: u64,
         /// What kind of upgrades are allowed.
