@@ -8,7 +8,7 @@ use iota_types::{Address, ObjectId, TransactionDigest};
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tracing::{debug, error};
+use tracing::debug;
 
 use crate::{WaitForTransaction, client::mask_credentials};
 
@@ -188,22 +188,21 @@ impl FaucetClient {
                     Ok(faucet_resp.task)
                 }
             }
-            StatusCode::TOO_MANY_REQUESTS => {
-                error!("Faucet service received too many requests from this IP address.");
-                Err(FaucetError::TooManyRequests)
-            }
-            StatusCode::SERVICE_UNAVAILABLE => {
-                error!("Faucet service is currently overloaded or unavailable.");
-                Err(FaucetError::Unavailable)
-            }
+            StatusCode::TOO_MANY_REQUESTS => Err(FaucetError::TooManyRequests),
+            StatusCode::SERVICE_UNAVAILABLE => Err(FaucetError::Unavailable),
             status_code => {
-                let error = resp
+                match resp
                     .json::<FaucetResponse>()
                     .await
                     .ok()
-                    .and_then(|json| json.error);
-                error!("Faucet request was unsuccessful: {status_code}");
-                Err(error.map_or(FaucetError::StatusCode(status_code), FaucetError::Request))
+                    .and_then(|json| json.error)
+                {
+                    Some(err) => {
+                        debug!(error = %err, "faucet request rejected");
+                        Err(FaucetError::Request(err))
+                    }
+                    None => Err(FaucetError::StatusCode(status_code)),
+                }
             }
         }
     }
@@ -308,6 +307,12 @@ impl FaucetClient {
         let response = self.inner.get(status_url).send().await?;
 
         let status_code = response.status();
+        if !status_code.is_success() {
+            debug!(
+                "http.response.status_code" = status_code.as_u16(),
+                "faucet status request failed"
+            );
+        }
         match status_code {
             StatusCode::TOO_MANY_REQUESTS => return Err(FaucetError::TooManyRequests),
             StatusCode::BAD_GATEWAY => return Err(FaucetError::BadGateway),
@@ -316,13 +321,18 @@ impl FaucetClient {
         }
 
         if !status_code.is_success() {
-            let error = response
+            return match response
                 .json::<BatchStatusFaucetResponse>()
                 .await
                 .ok()
-                .and_then(|json| json.error);
-            error!("Faucet status request was unsuccessful: {status_code}");
-            return Err(error.map_or(FaucetError::StatusCode(status_code), FaucetError::Request));
+                .and_then(|json| json.error)
+            {
+                Some(error) => {
+                    debug!(%error, "faucet status request rejected");
+                    Err(FaucetError::Request(error))
+                }
+                None => Err(FaucetError::StatusCode(status_code)),
+            };
         }
 
         let json = response.json::<BatchStatusFaucetResponse>().await?;
@@ -331,7 +341,7 @@ impl FaucetClient {
                 status: None,
                 error: Some(error),
             } => {
-                error!("Faucet status request was unsuccessful: {error}");
+                debug!(%error, "faucet status request rejected");
                 Err(FaucetError::Request(error))
             }
             json => Ok(json.status),
