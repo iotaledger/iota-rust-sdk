@@ -410,7 +410,7 @@ pub mod option {
         /// `0x1::option::Option<Element>`.
         fn type_tag() -> iota_types::TypeTag {
             iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new_option(
-                <Element as crate::MoveType>::type_tag(),
+                Element::type_tag(),
             )))
         }
     }
