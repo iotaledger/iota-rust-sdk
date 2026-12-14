@@ -159,10 +159,51 @@ jobs:
           private-key: ${{ secrets.IOTA_GH_APP_PRIVATE_KEY }}
           owner: iotaledger
           repositories: iota
-          permission-actions: write
+          permission-contents: write
+          permission-pull-requests: write
 
-      - name: Start the Rust SDK update in iota
+      - name: Checkout iota
         if: ${{ !cancelled() && steps.iota-token.outcome == 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: iotaledger/iota
+          ref: develop
+          path: iota
+          token: ${{ steps.iota-token.outputs.token }}
+
+      - name: Open or update the iota PR pinning the latest SDK releases
+        if: ${{ !cancelled() && steps.iota-token.outcome == 'success' }}
+        working-directory: iota
         env:
           GH_TOKEN: ${{ steps.iota-token.outputs.token }}
-        run: gh workflow run update_rust_sdk.yml --repo iotaledger/iota --ref develop
+          GH_REPO: iotaledger/iota
+          BRANCH: chore/update-rust-sdk
+          TITLE: "chore(deps): update the iota-rust-sdk crates"
+        run: |
+          open=$(gh api "repos/$GH_REPO/pulls?head=iotaledger:$BRANCH&state=open" --jq length)
+          if [ "$open" != 0 ]; then
+            git fetch --quiet origin "$BRANCH"
+            git checkout -B "$BRANCH" FETCH_HEAD
+          else
+            git checkout -B "$BRANCH"
+          fi
+
+          scripts/update_rust_sdk.sh
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "iota already uses the latest SDK releases"
+            exit 0
+          fi
+
+          git add -A
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "$TITLE"
+
+          if [ "$open" != 0 ]; then
+            git push origin "$BRANCH"
+          else
+            git push --force origin "$BRANCH"
+            gh api "repos/$GH_REPO/pulls" -f head="$BRANCH" -f base=develop -f title="$TITLE" \
+              -f body="Pins the iota-rust-sdk crates to their latest crates.io releases, opened by the iota-rust-sdk release workflow." \
+              --jq .html_url
+          fi
