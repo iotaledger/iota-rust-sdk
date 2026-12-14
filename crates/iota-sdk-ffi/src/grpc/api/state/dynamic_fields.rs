@@ -53,10 +53,9 @@ pub struct GrpcDynamicField {
     pub name_bcs: Option<Vec<u8>>,
     /// The BCS representation of the dynamic field's value.
     ///
-    /// For regular dynamic fields this contains the BCS-encoded value whose
-    /// type is given by `value_type`. For dynamic *object* fields this
-    /// contains the BCS-encoded id of the child object; use `child_object`
-    /// to access the full object.
+    /// For regular dynamic fields this contains the BCS-encoded value whose type is given by
+    /// `value_type`. For dynamic *object* fields this contains the BCS-encoded id of the child
+    /// object; use `child_object` to access the full object.
     pub value_bcs: Option<Vec<u8>>,
     /// The type of the dynamic field's value.
     pub value_type: Option<String>,
@@ -132,7 +131,12 @@ pub struct GrpcDynamicFieldPage {
 impl GrpcClient {
     /// List a single page of dynamic fields of an object.
     ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
+    ///
     /// Pass the returned `next_page_token` back in to retrieve the next page.
+    ///
+    /// `page_size` must be greater than 0; leave it unset to get the node's default page size.
     ///
     /// The optional `read_mask` controls which fields the server returns.
     /// If `None`, the parent and field id are returned.
@@ -166,8 +170,12 @@ impl GrpcClient {
         })
     }
 
-    /// List all dynamic fields of an object, auto-paginating up to `limit`
-    /// fields. If `limit` is `None`, all fields are returned.
+    /// List all dynamic fields of an object, auto-paginating up to `limit` fields. If `limit` is
+    /// `None`, all fields are returned.
+    /// A `limit` of 0 is sent to the node as a page size of 0, which the node rejects.
+    ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
     ///
     /// The optional `read_mask` controls which fields the server returns.
     /// If `None`, the parent and field id are returned.

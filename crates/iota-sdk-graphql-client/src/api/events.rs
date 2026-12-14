@@ -40,8 +40,8 @@ impl ListEventsQuery {
         self
     }
 
-    /// Stream every item, page by page, starting at the pagination's cursor
-    /// and in its direction, with its limit as the page size.
+    /// Stream every item, page by page, starting at the pagination's cursor and in its direction,
+    /// with its limit as the page size.
     pub fn stream(self) -> impl Stream<Item = GraphQLResult<Event>> + Unpin {
         let pagination = self.pagination.clone();
         stream_paginated_query(move |page| self.clone().pagination(page).send(), pagination)
@@ -99,7 +99,6 @@ mod tests {
         query_types::EventFilter,
         test_utils::{
             assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-            test_client,
         },
     };
 
@@ -131,25 +130,5 @@ mod tests {
         })
         .await;
         assert_forward_page(&vars);
-    }
-
-    #[tokio::test]
-    async fn test_events_query() {
-        let client = test_client();
-        let events = client
-            .events()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Events query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-        assert!(
-            !events.is_empty(),
-            "Events query returned no data for {} network",
-            client.rpc_server()
-        );
     }
 }

@@ -21,8 +21,63 @@ use iota_grpc_types::{
 };
 use iota_types::{ObjectId, TransactionDigest, Version};
 use serde::Serialize;
+use tracing::Instrument;
 
 use super::MetadataEnvelope;
+use crate::checked_channel::OutdatedClientError;
+
+const RPC_SPAN: &str = "grpc_request";
+
+/// Run `rpc` in a DEBUG span and log a DEBUG event when it completes. The
+/// interceptor fills in the method with [`record_rpc`].
+pub(crate) async fn in_rpc_span<T>(rpc: impl Future<Output = GrpcResult<T>>) -> GrpcResult<T> {
+    let span = tracing::debug_span!(
+        RPC_SPAN,
+        "rpc.method" = tracing::field::Empty,
+        "rpc.grpc.status_code" = tracing::field::Empty,
+    );
+    async {
+        let start = std::time::Instant::now();
+        let result = rpc.await;
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+        match &result {
+            Ok(_) => {
+                span.record("rpc.grpc.status_code", tonic::Code::Ok as i32);
+                tracing::debug!(elapsed_ms, "ok");
+            }
+            Err(error) => {
+                // A per-item error arrives in a response the call returned successfully.
+                let code = match error {
+                    GrpcError::Server(_) => Some(tonic::Code::Ok as i32),
+                    _ => error.status_code(),
+                };
+                span.record("rpc.grpc.status_code", code);
+                tracing::debug!(elapsed_ms, %error, "failed");
+            }
+        }
+        result
+    }
+    .instrument(span.clone())
+    .await
+}
+
+/// The current span if [`in_rpc_span`] opened it, a disabled span otherwise.
+pub(crate) fn rpc_span() -> tracing::Span {
+    let span = tracing::Span::current();
+    if span
+        .metadata()
+        .is_some_and(|m| m.name() == RPC_SPAN && m.target() == module_path!())
+    {
+        span
+    } else {
+        tracing::Span::none()
+    }
+}
+
+/// Record the RPC being sent on the span [`in_rpc_span`] opened.
+pub(crate) fn record_rpc(method: &tonic::GrpcMethod<'_>) {
+    rpc_span().record("rpc.method", method.method());
+}
 
 /// Errors that can occur during gRPC client API operations.
 #[derive(Debug, thiserror::Error)]
@@ -32,8 +87,7 @@ pub enum GrpcError {
     #[error("proto conversion error: {0}")]
     ProtoConversion(#[from] Box<TryFromProtoError>),
 
-    /// Per-item error returned by the server (preserves code, message,
-    /// details).
+    /// Per-item error returned by the server (preserves code, message, details).
     #[error("server error (code {code}): {msg}", code = .0.code, msg = .0.message)]
     Server(RpcStatus),
 
@@ -56,25 +110,36 @@ pub enum GrpcError {
     /// gRPC transport or protocol error.
     #[error("grpc error: {0}")]
     Grpc(Box<tonic::Status>),
+
+    /// The node requires a newer `iota-sdk-grpc-client` than this one, so the response was rejected
+    /// before its body was decoded. Upgrade the crate.
+    #[error(transparent)]
+    OutdatedClient(OutdatedClientError),
 }
 
 impl GrpcError {
-    /// Returns `true` if the error carries a `NOT_FOUND` status, whether the
-    /// server reported it for the call or for a single item of a batched
-    /// request.
+    /// Returns `true` if the error carries a `NOT_FOUND` status, whether the server reported it for
+    /// the call or for a single item of a batched request.
     ///
-    /// **Warning:** do not test the outer error of a batched read to decide
-    /// that an item is absent. Those calls report an absent item against the
-    /// request that asked for it, so a `NOT_FOUND` for the call means the
-    /// endpoint is wrong; treating it as a missing item turns a misconfigured
-    /// endpoint into a normal "not there" answer. Test the per-item result
-    /// instead. Calls returning a single response, such as fetching a
-    /// checkpoint, do report absence at the call level.
+    /// **Warning:** do not test the outer error of a batched read to decide that an item is absent.
+    /// Those calls report an absent item against the request that asked for it, so a `NOT_FOUND`
+    /// for the call means the endpoint is wrong; treating it as a missing item turns a
+    /// misconfigured endpoint into a normal "not there" answer. Test the per-item result instead.
+    /// Calls returning a single response, such as fetching a checkpoint, do report absence at the
+    /// call level.
     pub fn is_not_found(&self) -> bool {
         match self {
             GrpcError::Server(status) => status.code == i32::from(tonic::Code::NotFound),
             GrpcError::Grpc(status) => status.code() == tonic::Code::NotFound,
             _ => false,
+        }
+    }
+
+    /// The status the server sent for the call, if it sent one.
+    pub(crate) fn status_code(&self) -> Option<i32> {
+        match self {
+            GrpcError::Grpc(status) => Some(status.code() as i32),
+            _ => None,
         }
     }
 }
@@ -87,6 +152,14 @@ impl From<TryFromProtoError> for GrpcError {
 
 impl From<tonic::Status> for GrpcError {
     fn from(status: tonic::Status) -> Self {
+        // A layer wrapped around the channel, such as tower's `Buffer`, can put its own error
+        // between the status and the version error.
+        if let Some(error) =
+            std::iter::successors(std::error::Error::source(&status), |error| error.source())
+                .find_map(|error| error.downcast_ref::<OutdatedClientError>())
+        {
+            return GrpcError::OutdatedClient(error.clone());
+        }
         GrpcError::Grpc(Box::new(status))
     }
 }
@@ -109,6 +182,7 @@ impl From<GrpcError> for tonic::Status {
                 tonic::Status::internal("stream ended unexpectedly: has_next was true")
             }
             GrpcError::Grpc(status) => *status,
+            GrpcError::OutdatedClient(error) => error.into_status(Default::default()),
         }
     }
 }
@@ -129,13 +203,12 @@ pub enum ProtocolError {
     #[error("checkpoint stream error: {0}")]
     CheckpointStream(#[from] CheckpointStreamError),
 
-    /// A batched read returned a number of results that does not match the
-    /// number of requested items.
+    /// A batched read returned a number of results that does not match the number of requested
+    /// items.
     #[error("expected {expected} results, got {actual}")]
     UnexpectedResultCount { expected: usize, actual: usize },
 
-    /// `objects()` answered a position with a different object than the one
-    /// requested there.
+    /// `objects()` answered a position with a different object than the one requested there.
     #[error("requested object {expected} at position {position}, but got {actual}")]
     UnexpectedObject {
         position: usize,
@@ -143,8 +216,8 @@ pub enum ProtocolError {
         actual: ObjectId,
     },
 
-    /// `transactions()` answered a position with a different transaction than
-    /// the one requested there.
+    /// `transactions()` answered a position with a different transaction than the one requested
+    /// there.
     #[error("requested transaction {expected} at position {position}, but got {actual}")]
     UnexpectedTransaction {
         position: usize,
@@ -181,17 +254,34 @@ pub enum CheckpointStreamError {
 /// Result type alias for API operations.
 pub type GrpcResult<T> = std::result::Result<T, GrpcError>;
 
-/// Safely convert a `usize` to `u32`, saturating at `u32::MAX` instead of
-/// silently truncating on 64-bit platforms.
+/// Safely convert a `usize` to `u32`, saturating at `u32::MAX` instead of silently truncating on
+/// 64-bit platforms.
 pub fn saturating_usize_to_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-/// A trait for proto result types that follow the pattern of having
-/// `Some(Result::Value)`, `Some(Result::Error)`, or `None`.
+/// The page size `collect` requests: the caller's page size, capped to the items still missing
+/// when a limit is set.
 ///
-/// This allows generic handling of gRPC response results that can be either
-/// a success value, a server error, or missing.
+/// A page size or limit of 0 gives `Some(0)`, so the node rejects the request as it would any
+/// other page size of 0. Otherwise `collected` must be lower than `limit`.
+pub(crate) fn collect_page_size(
+    page_size: Option<u32>,
+    limit: Option<u32>,
+    collected: usize,
+) -> Option<u32> {
+    let remaining = limit.map(|limit| limit.saturating_sub(saturating_usize_to_u32(collected)));
+    match (page_size, remaining) {
+        (Some(page_size), Some(remaining)) => Some(page_size.min(remaining)),
+        (page_size, remaining) => page_size.or(remaining),
+    }
+}
+
+/// A trait for proto result types that follow the pattern of having `Some(Result::Value)`,
+/// `Some(Result::Error)`, or `None`.
+///
+/// This allows generic handling of gRPC response results that can be either a success value, a
+/// server error, or missing.
 pub trait ProtoResult {
     /// The success value type.
     type Value;
@@ -200,22 +290,19 @@ pub trait ProtoResult {
     fn into_result(self) -> GrpcResult<Self::Value>;
 }
 
-/// Convert a batch of proto results into one result per requested item,
-/// preserving request order.
+/// Convert a batch of proto results into one result per requested item, preserving request order.
 ///
-/// The batched RPCs report a failure for a single item as a `google.rpc.Status`
-/// in that item's slot, so the outcome for one item is independent of the
-/// others: a caller that needs every item can
-/// `collect::<GrpcResult<Vec<_>>>()`, while one that tolerates gaps can inspect
-/// each slot.
+/// The batched RPCs report a failure for a single item as a `google.rpc.Status` in that item's
+/// slot, so the outcome for one item is independent of the others: a caller that needs every item
+/// can `collect::<GrpcResult<Vec<_>>>()`, while one that tolerates gaps can inspect each slot.
 pub fn into_item_results<T: ProtoResult>(batch: Vec<T>) -> Vec<GrpcResult<T::Value>> {
     batch.into_iter().map(ProtoResult::into_result).collect()
 }
 
 /// Check that a batched read answered every requested item.
 ///
-/// Callers pair results with requests by position, so a count that does not
-/// match the request leaves no way to tell which item each result belongs to.
+/// Callers pair results with requests by position, so a count that does not match the request
+/// leaves no way to tell which item each result belongs to.
 pub fn check_result_count<T>(results: &[T], expected: usize) -> GrpcResult<()> {
     if results.len() == expected {
         Ok(())
@@ -229,9 +316,8 @@ pub fn check_result_count<T>(results: &[T], expected: usize) -> GrpcResult<()> {
 
 /// Check that each answered object is the one requested in that position.
 ///
-/// A matching count only says how many results came back, not that position `i`
-/// holds object `i`, so the pairing callers rely on is checked rather than
-/// trusted.
+/// A matching count only says how many results came back, not that position `i` holds object `i`,
+/// so the pairing callers rely on is checked rather than trusted.
 pub fn check_object_identity(
     results: &[GrpcResult<ProtoObject>],
     requested: &[(ObjectId, Option<Version>)],
@@ -254,8 +340,7 @@ pub fn check_object_identity(
 
 /// Check that each answered transaction is the one requested in that position.
 ///
-/// See [`check_object_identity`] for why the pairing is checked rather than
-/// trusted.
+/// See [`check_object_identity`] for why the pairing is checked rather than trusted.
 pub fn check_transaction_identity(
     results: &[GrpcResult<ExecutedTransaction>],
     requested: &[TransactionDigest],
@@ -276,9 +361,8 @@ pub fn check_transaction_identity(
     Ok(())
 }
 
-/// The id of an answered object, taken from its reference or, when the read
-/// mask left that out, from its BCS. `None` when it carries neither, leaving
-/// nothing to compare.
+/// The id of an answered object, taken from its reference or, when the read mask left that out,
+/// from its BCS. `None` when it carries neither, leaving nothing to compare.
 fn answered_object_id(object: &ProtoObject) -> GrpcResult<Option<ObjectId>> {
     if let Some(id) = object
         .reference
@@ -293,9 +377,9 @@ fn answered_object_id(object: &ProtoObject) -> GrpcResult<Option<ObjectId>> {
     Ok(None)
 }
 
-/// The digest of an answered transaction, taken from the response or, when the
-/// read mask left it out, computed from the transaction's BCS. `None` when it
-/// carries neither, leaving nothing to compare.
+/// The digest of an answered transaction, taken from the response or, when the read mask left it
+/// out, computed from the transaction's BCS. `None` when it carries neither, leaving nothing to
+/// compare.
 fn answered_transaction_digest(
     transaction: &ExecutedTransaction,
 ) -> GrpcResult<Option<TransactionDigest>> {
@@ -388,15 +472,13 @@ impl ProtoResult for ViewFunctionCallResult {
 
 /// Collect all items from a paginated gRPC stream into a single `Vec`.
 ///
-/// This handles the common pattern of iterating over a `tonic::Streaming<T>`,
-/// extracting items from each message via the `extract` closure, and checking
-/// that the stream was not truncated (i.e. `has_next` is `false` on the last
-/// message).
+/// This handles the common pattern of iterating over a `tonic::Streaming<T>`, extracting items from
+/// each message via the `extract` closure, and checking that the stream was not truncated (i.e.
+/// `has_next` is `false` on the last message).
 ///
-/// The `extract` closure receives each stream message and must return
-/// `(has_next, items)`.  Because some streams require fallible per-item
-/// conversion (e.g. via [`ProtoResult`]), the closure itself returns
-/// `GrpcResult<…>`.
+/// The `extract` closure receives each stream message and must return `(has_next, items)`.  Because
+/// some streams require fallible per-item conversion (e.g. via [`ProtoResult`]), the closure itself
+/// returns `GrpcResult<…>`.
 pub async fn collect_stream<T, I, F>(
     mut stream: tonic::Streaming<T>,
     metadata: tonic::metadata::MetadataMap,
@@ -423,8 +505,8 @@ where
 
 /// A single page of results from a paginated list endpoint.
 ///
-/// Returned when awaiting a list query builder directly (single-page mode).
-/// Contains the items from this page plus an optional continuation token.
+/// Returned when awaiting a list query builder directly (single-page mode). Contains the items from
+/// this page plus an optional continuation token.
 #[derive(Clone, Debug)]
 pub struct Page<T> {
     /// The items returned in this page.
@@ -435,9 +517,9 @@ pub struct Page<T> {
 
 /// Generate a query object: a struct that runs its query when awaited.
 ///
-/// The struct's [`IntoFuture`](std::future::IntoFuture) boxes the future of
-/// `send(self) -> $output`, which each invocation writes by hand in an
-/// inherent impl.
+/// The struct's [`IntoFuture`](std::future::IntoFuture) boxes the future of `send(self) ->
+/// $output`, which each invocation writes by hand in an inherent impl. An optional `read_mask:
+/// $mask;` adds a `read_mask: $mask` field and its `read_mask` setter.
 macro_rules! define_query {
     (
         $(#[$meta:meta])*
@@ -445,12 +527,27 @@ macro_rules! define_query {
             $($field:ident: $field_ty:ty),* $(,)?
         }
         output: $output:ty;
+        $(read_mask: $read_mask:ty;)?
     ) => {
         $(#[$meta])*
         #[must_use]
         pub struct $name $(<$generic>)? {
             $($field: $field_ty,)*
+            $(read_mask: $read_mask,)?
         }
+
+        $(
+            impl $name {
+                /// Set the field mask controlling the returned fields.
+                pub fn read_mask(
+                    mut self,
+                    read_mask: impl ::iota_grpc_types::read_mask_fields::IntoReadMask<$read_mask>,
+                ) -> Self {
+                    self.read_mask = read_mask.into_read_mask();
+                    self
+                }
+            }
+        )?
 
         impl $(<$generic: $bound + 'static>)? ::std::future::IntoFuture for $name $(<$generic>)? {
             type Output = $output;
@@ -459,7 +556,7 @@ macro_rules! define_query {
             >;
 
             fn into_future(self) -> Self::IntoFuture {
-                Box::pin(self.send())
+                Box::pin($crate::api::in_rpc_span(self.send()))
             }
         }
     };
@@ -469,22 +566,20 @@ pub(crate) use define_query;
 
 /// Generate a paginated query builder for a list endpoint.
 ///
-/// The generated struct implements [`IntoFuture`](std::future::IntoFuture) for
-/// single-page retrieval and provides a [`collect`] method for auto-pagination.
+/// The generated struct implements [`IntoFuture`](std::future::IntoFuture) for single-page
+/// retrieval and provides a [`collect`] method for auto-pagination.
 ///
 /// # Parameters
 ///
-/// - `$query_name` — name of the generated builder struct, optionally with a
-///   single bounded type parameter (e.g. `ListOwnedMoveObjectsQuery<T:
-///   MoveObject>`) usable in `item` and `map_item`
+/// - `$query_name` — name of the generated builder struct, optionally with a single bounded type
+///   parameter (e.g. `ListOwnedMoveObjectsQuery<T: MoveObject>`) usable in `item` and `map_item`
 /// - `$service_client_type` — the tonic service client type
 /// - `$item_type` — the item type exposed by the builder
 /// - `$rpc_method` — the RPC method name on the service client
 /// - `$items_field` — the field name on the response containing the items vec
-/// - `map_item` (optional) — a fallible `fn(&ProtoItem) ->
-///   GrpcResult<$item_type>` applied to each response element. When omitted,
-///   items are passed through unchanged (so `$item_type` must be the response
-///   field's element type).
+/// - `map_item` (optional) — a fallible `fn(&ProtoItem) -> GrpcResult<$item_type>` applied to each
+///   response element. When omitted, items are passed through unchanged (so `$item_type` must be
+///   the response field's element type).
 ///
 /// # Example
 ///
@@ -540,8 +635,8 @@ macro_rules! define_list_query {
         }
     };
 
-    // Conversion variant: each response element is mapped through `$map_item`,
-    // a fallible `fn(&ProtoItem) -> GrpcResult<$item_type>`.
+    // Conversion variant: each response element is mapped through `$map_item`, a fallible
+    // `fn(&ProtoItem) -> GrpcResult<$item_type>`.
     (
         $(#[$meta:meta])*
         pub struct $query_name:ident $(<$generic:ident: $bound:path>)? {
@@ -610,7 +705,8 @@ macro_rules! define_list_query {
                 }
             }
 
-            /// Set the maximum number of items per page.
+            /// Set the maximum number of items per page. Must be greater than 0; leave it unset to
+            /// get the node's default page size.
             pub fn page_size(mut self, page_size: u32) -> Self {
                 self.page_size = Some(page_size);
                 self
@@ -627,7 +723,8 @@ macro_rules! define_list_query {
 
             /// Auto-paginate through all pages, collecting up to `limit` items.
             ///
-            /// If `limit` is `None`, collects all items across all pages.
+            /// If `limit` is `None`, collects all items across all pages. A limit of 0 is sent to
+            /// the node as a page size of 0, which the node rejects.
             pub async fn collect(
                 self,
                 limit: impl Into<Option<u32>>,
@@ -641,21 +738,9 @@ macro_rules! define_list_query {
                 loop {
                     let mut request = self.base_request.clone();
 
-                    // Cap page_size to the remaining items needed when a
-                    // limit is set, so we don't over-fetch from the server.
-                    let effective_page_size = match (self.page_size, limit) {
-                        (Some(ps), Some(l)) => {
-                            let remaining = (l as usize).saturating_sub(all_items.len());
-                            Some(ps.min(remaining as u32))
-                        }
-                        (Some(ps), None) => Some(ps),
-                        (None, Some(l)) => {
-                            let remaining = (l as usize).saturating_sub(all_items.len());
-                            Some(remaining as u32)
-                        }
-                        (None, None) => None,
-                    };
-                    if let Some(ps) = effective_page_size {
+                    if let Some(ps) =
+                        $crate::api::collect_page_size(self.page_size, limit, all_items.len())
+                    {
                         request = request.with_page_size(ps);
                     }
                     if let Some(token) = next_page_token.take() {
@@ -667,19 +752,31 @@ macro_rules! define_list_query {
                         );
                     }
 
-                    let response = service_client.$rpc_method(request).await?;
-                    let (body, metadata) =
-                        $crate::api::MetadataEnvelope::from(response).into_parts();
+                    // Items past the limit must not be able to fail `collect`: a server may ignore
+                    // the page size.
+                    let missing = limit.map_or(usize::MAX, |l| {
+                        (l as usize).saturating_sub(all_items.len())
+                    });
+                    let (items, page_token, metadata) = $crate::api::in_rpc_span(async {
+                        let response = service_client.$rpc_method(request).await?;
+                        let (body, metadata) =
+                            $crate::api::MetadataEnvelope::from(response).into_parts();
+                        let map_item = $map_item;
+                        let items = body
+                            .$items_field
+                            .into_iter()
+                            .take(missing)
+                            .map(map_item)
+                            .collect::<$crate::api::GrpcResult<Vec<$item_type>>>()?;
+                        Ok((items, body.next_page_token, metadata))
+                    })
+                    .await?;
                     if result_metadata.is_none() {
                         result_metadata = Some(metadata);
                     }
+                    all_items.extend(items);
 
-                    let map_item = $map_item;
-                    for item in body.$items_field {
-                        all_items.push(map_item(item)?);
-                    }
-
-                    match body.next_page_token {
+                    match page_token {
                         Some(token) => next_page_token = Some(token),
                         None => break,
                     }
@@ -688,7 +785,6 @@ macro_rules! define_list_query {
                         break;
                     }
                 }
-
                 Ok($crate::api::MetadataEnvelope::new(
                     all_items,
                     result_metadata.unwrap_or_default(),
@@ -780,7 +876,7 @@ mod tests {
     use super::{
         BcsData, ExecutedTransaction, GrpcError, GrpcResult, ObjectResult, ProtoTransaction,
         ProtocolError, ViewFunctionCallOutputs, ViewFunctionCallResult, check_object_identity,
-        check_transaction_identity, into_item_results, proto_object_id,
+        check_transaction_identity, collect_page_size, into_item_results, proto_object_id,
     };
 
     #[test]
@@ -810,8 +906,8 @@ mod tests {
         assert_eq!(into_item_results(batch).len(), 2);
     }
 
-    /// Each view function call runs in its own transaction, so a call the node
-    /// refuses fails only its own slot.
+    /// Each view function call runs in its own transaction, so a call the node refuses fails only
+    /// its own slot.
     #[test]
     fn a_rejected_view_function_call_keeps_the_surrounding_calls() {
         let batch = vec![
@@ -831,9 +927,8 @@ mod tests {
         assert!(matches!(items[1], Err(GrpcError::Server(_))));
     }
 
-    /// A call that ran and aborted is not a failed *request*: it occupies the
-    /// `Ok` slot, and the abort is read off the outputs. Only a call the node
-    /// refused to run yields `Err`.
+    /// A call that ran and aborted is not a failed *request*: it occupies the `Ok` slot, and the
+    /// abort is read off the outputs. Only a call the node refused to run yields `Err`.
     #[test]
     fn an_aborted_view_function_call_reports_through_its_outputs() {
         let batch = vec![
@@ -875,8 +970,7 @@ mod tests {
         TransactionDigest::new([byte; TransactionDigest::LENGTH])
     }
 
-    /// A proto object carrying just its reference, as the default read mask
-    /// requests.
+    /// A proto object carrying just its reference, as the default read mask requests.
     fn answered(id: ObjectId) -> GrpcResult<Object> {
         let mut object = Object::default();
         object.reference =
@@ -907,8 +1001,7 @@ mod tests {
         answered
     }
 
-    /// A proto transaction carrying just its digest, as the default read mask
-    /// requests.
+    /// A proto transaction carrying just its digest, as the default read mask requests.
     fn answered_transaction(digest: TransactionDigest) -> ExecutedTransaction {
         ExecutedTransaction::default()
             .with_transaction(ProtoTransaction::default().with_digest(digest))
@@ -1008,5 +1101,22 @@ mod tests {
         assert!(call_level.is_not_found());
         assert!(!other.is_not_found());
         assert!(!GrpcError::EmptyRequest.is_not_found());
+    }
+
+    #[test]
+    fn collect_page_size_caps_the_page_size_to_the_missing_items() {
+        assert_eq!(collect_page_size(Some(50), Some(120), 100), Some(20));
+        assert_eq!(collect_page_size(Some(10), Some(120), 100), Some(10));
+        assert_eq!(collect_page_size(None, Some(120), 100), Some(20));
+        assert_eq!(collect_page_size(Some(10), None, 100), Some(10));
+        assert_eq!(collect_page_size(None, None, 100), None);
+    }
+
+    #[test]
+    fn collect_page_size_passes_a_zero_page_size_or_limit_to_the_node() {
+        assert_eq!(collect_page_size(Some(0), Some(5), 0), Some(0));
+        assert_eq!(collect_page_size(Some(0), None, 0), Some(0));
+        assert_eq!(collect_page_size(None, Some(0), 0), Some(0));
+        assert_eq!(collect_page_size(Some(10), Some(0), 0), Some(0));
     }
 }

@@ -1,9 +1,8 @@
 // Copyright (c) 2026 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-//! Async `sleep` / `timeout`. Tokio's time driver isn't available on wasm32,
-//! so on that target we drive a cancelable `setTimeout`-backed future
-//! instead.
+//! Async `sleep` / `timeout`. Tokio's time driver isn't available on wasm32, so on that target we
+//! drive a cancelable `setTimeout`-backed future instead.
 
 use std::{future::Future, time::Duration};
 
@@ -32,6 +31,24 @@ pub(crate) async fn timeout<F: Future>(duration: Duration, f: F) -> Result<F::Ou
     match futures::future::select(work, timer).await {
         Either::Left((v, _)) => Ok(v),
         Either::Right((_, _)) => Err(Elapsed),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use std::time::Instant;
+
+/// `std::time::Instant` panics on wasm32, so the wall clock stands in for it.
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct Instant(f64);
+
+#[cfg(target_arch = "wasm32")]
+impl Instant {
+    pub(crate) fn now() -> Self {
+        Self(js_sys::Date::now())
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
+        Duration::from_secs_f64((js_sys::Date::now() - self.0).max(0.0) / 1000.0)
     }
 }
 
@@ -73,8 +90,8 @@ mod wasm_time {
         waker: Cell<Option<Waker>>,
     }
 
-    /// Cancelable sleep — `clearTimeout` on drop so Node's event loop
-    /// doesn't stay alive past a future that's been raced out.
+    /// Cancelable sleep — `clearTimeout` on drop so Node's event loop doesn't stay alive past a
+    /// future that's been raced out.
     pub(super) struct Sleep {
         state: Rc<State>,
         handle: Option<JsValue>,

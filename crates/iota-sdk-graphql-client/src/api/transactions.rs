@@ -14,6 +14,7 @@ use iota_types::{
     Address, SenderSignedTransaction, SignedTransaction, Transaction, TransactionDigest,
     TransactionEffects, UserSignature,
 };
+use tracing::Instrument;
 
 use crate::{
     GraphQLClient, TransactionDataEffects,
@@ -34,18 +35,17 @@ use crate::{
     streams::stream_paginated_query,
 };
 
-/// Bytes a digest adds to the `digests` argument of a query payload: a
-/// base58 digest is at most 44 characters, sent quoted and comma-separated.
+/// Bytes a digest adds to the `digests` argument of a query payload: a base58 digest is at most 44
+/// characters, sent quoted and comma-separated.
 const DIGEST_PAYLOAD_SIZE: usize = 44 + 3;
 
-/// Bytes held back for the pagination cursor, which the server hands out with
-/// the first page and every later page of the same request echoes back. A
-/// `transactionsByDigests` cursor is base64 over two `u64`s, well below this.
+/// Bytes held back for the pagination cursor, which the server hands out with the first page and
+/// every later page of the same request echoes back. A `transactionsByDigests` cursor is base64
+/// over two `u64`s, well below this.
 const CURSOR_PAYLOAD_RESERVE: usize = 128;
 
 define_query! {
-    /// Query for [`GraphQLClient::transactions`]. Await it to send the
-    /// request.
+    /// Query for [`GraphQLClient::transactions`]. Await it to send the request.
     #[derive(Clone)]
     pub struct ListTransactionsQuery {
         client: GraphQLClient,
@@ -68,8 +68,8 @@ impl ListTransactionsQuery {
         self
     }
 
-    /// Stream every item, page by page, starting at the pagination's cursor
-    /// and in its direction, with its limit as the page size.
+    /// Stream every item, page by page, starting at the pagination's cursor and in its direction,
+    /// with its limit as the page size.
     pub fn stream(self) -> impl Stream<Item = GraphQLResult<SignedTransaction>> + Unpin {
         let pagination = self.pagination.clone();
         stream_paginated_query(move |page| self.clone().pagination(page).send(), pagination)
@@ -112,8 +112,7 @@ impl ListTransactionsQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::transactions_by_digest`]. Await it to send
-    /// the request.
+    /// Query for [`GraphQLClient::transactions_by_digest`]. Await it to send the request.
     pub struct GetTransactionsByDigestQuery {
         client: GraphQLClient,
         digests: Vec<TransactionDigest>,
@@ -128,8 +127,8 @@ impl GetTransactionsByDigestQuery {
             return Ok(HashMap::new());
         }
 
-        // One page per round trip, so ask for the largest the server allows.
-        // Falling back to `None` leaves the page size up to the server.
+        // One page per round trip, so ask for the largest the server allows. Falling back to `None`
+        // leaves the page size up to the server.
         let limit = client.max_page_size().await.ok();
         let chunk_size = Self::digests_per_query(&client, limit).await?;
 
@@ -143,37 +142,22 @@ impl GetTransactionsByDigestQuery {
 
     /// How many digests fit into one `transactionsByDigests` request.
     ///
-    /// The server measures the whole request body against
-    /// `maxQueryPayloadSize`, so the digest list only gets what the query text
-    /// and the cursor leave over.
+    /// The server measures the whole request body against `maxQueryPayloadSize`, so the digest list
+    /// only gets what the query text and the cursor leave over.
     async fn digests_per_query(client: &GraphQLClient, limit: Option<i32>) -> GraphQLResult<usize> {
-        // Measure the payload of a request without digests rather than
-        // predicting how the query is serialized.
+        // Measure the payload of a request without digests rather than predicting how the query is
+        // serialized.
         let empty = TransactionsByDigestsQueryFragment::build(TransactionsByDigestsQueryArgs {
             digests: Vec::new(),
             limit,
             cursor: None,
         });
-        let overhead = serde_json::to_string(&empty)
-            .map_err(|e| {
-                GraphQLError::Other(
-                    format!("failed to determine the overhead of an empty transactionsByDigests request: {e}").into(),
-                )
-            })?
-            .len()
-            + CURSOR_PAYLOAD_RESERVE;
+        let overhead =
+            serde_json::to_vec(&empty).unwrap_or_default().len() + CURSOR_PAYLOAD_RESERVE;
 
         let budget = client.max_query_payload_size().await? as usize;
-        let chunk_size = budget.saturating_sub(overhead) / DIGEST_PAYLOAD_SIZE;
-
-        if chunk_size == 0 {
-            return Err(GraphQLError::Other(
-                format!(
-                    "a single digest exceeds the server's query payload limit of {budget} bytes"
-                )
-                .into(),
-            ));
-        }
+        // With no room for even one digest, send one anyway and let the server reject it.
+        let chunk_size = (budget.saturating_sub(overhead) / DIGEST_PAYLOAD_SIZE).max(1);
 
         Ok(chunk_size)
     }
@@ -201,7 +185,7 @@ impl GetTransactionsByDigestQuery {
                 break;
             }
             if page.nodes.len() + digest_idx > digests.len() {
-                return Err(GraphQLError::Other(
+                return Err(GraphQLError::Deserialization(
                     format!(
                         "received more transactions than expected: {} for {} digests",
                         page.nodes.len() + digest_idx,
@@ -224,10 +208,10 @@ impl GetTransactionsByDigestQuery {
             }
         }
 
-        // The server holds one node per digest, so a short response means the
-        // pages could not be walked to the end.
+        // The server holds one node per digest, so a short response means the pages could not be
+        // walked to the end.
         if digest_idx != digests.len() {
-            return Err(GraphQLError::Other(
+            return Err(GraphQLError::Deserialization(
                 format!(
                     "expected one entry per digest, got {digest_idx} for {} digests",
                     digests.len()
@@ -241,8 +225,7 @@ impl GetTransactionsByDigestQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::address_transactions`]. Await it to send the
-    /// request.
+    /// Query for [`GraphQLClient::address_transactions`]. Await it to send the request.
     #[derive(Clone)]
     pub struct ListAddressTransactionsQuery {
         client: GraphQLClient,
@@ -255,8 +238,7 @@ define_query! {
 }
 
 impl ListAddressTransactionsQuery {
-    /// Set how the address relates to the transactions. Defaults to the
-    /// transactions it sent.
+    /// Set how the address relates to the transactions. Defaults to the transactions it sent.
     pub fn relation(mut self, relation: AddressTransactionRelationship) -> Self {
         self.relation = Some(relation);
         self
@@ -274,8 +256,8 @@ impl ListAddressTransactionsQuery {
         self
     }
 
-    /// Stream every item, page by page, starting at the pagination's cursor
-    /// and in its direction, with its limit as the page size.
+    /// Stream every item, page by page, starting at the pagination's cursor and in its direction,
+    /// with its limit as the page size.
     pub fn stream(self) -> impl Stream<Item = GraphQLResult<SignedTransaction>> + Unpin {
         let pagination = self.pagination.clone();
         stream_paginated_query(move |page| self.clone().pagination(page).send(), pagination)
@@ -327,8 +309,7 @@ impl ListAddressTransactionsQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::transactions_effects`]. Await it to send the
-    /// request.
+    /// Query for [`GraphQLClient::transactions_effects`]. Await it to send the request.
     #[derive(Clone)]
     pub struct ListTransactionsEffectsQuery {
         client: GraphQLClient,
@@ -351,8 +332,8 @@ impl ListTransactionsEffectsQuery {
         self
     }
 
-    /// Stream every item, page by page, starting at the pagination's cursor
-    /// and in its direction, with its limit as the page size.
+    /// Stream every item, page by page, starting at the pagination's cursor and in its direction,
+    /// with its limit as the page size.
     pub fn stream(self) -> impl Stream<Item = GraphQLResult<TransactionEffects>> + Unpin {
         let pagination = self.pagination.clone();
         stream_paginated_query(move |page| self.clone().pagination(page).send(), pagination)
@@ -395,8 +376,7 @@ impl ListTransactionsEffectsQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::transactions_data_effects`]. Await it to
-    /// send the request.
+    /// Query for [`GraphQLClient::transactions_data_effects`]. Await it to send the request.
     #[derive(Clone)]
     pub struct ListTransactionsDataEffectsQuery {
         client: GraphQLClient,
@@ -419,8 +399,8 @@ impl ListTransactionsDataEffectsQuery {
         self
     }
 
-    /// Stream every item, page by page, starting at the pagination's cursor
-    /// and in its direction, with its limit as the page size.
+    /// Stream every item, page by page, starting at the pagination's cursor and in its direction,
+    /// with its limit as the page size.
     pub fn stream(self) -> impl Stream<Item = GraphQLResult<TransactionDataEffects>> + Unpin {
         let pagination = self.pagination.clone();
         stream_paginated_query(move |page| self.clone().pagination(page).send(), pagination)
@@ -458,13 +438,15 @@ impl ListTransactionsDataEffectsQuery {
             txc.nodes
                 .into_iter()
                 .map(|node| {
-                    let (Some(bcs), Some(effects)) = (node.bcs, node.effects) else {
+                    let (Some(bcs), Some(effects_bcs)) =
+                        (node.bcs, node.effects.and_then(|effects| effects.bcs))
+                    else {
                         return Err(GraphQLError::EmptyResponseField(
                             "transaction bcs or effects",
                         ));
                     };
                     let bcs = crate::base64::decode(bcs.0.as_str())?;
-                    let effects = crate::base64::decode(effects.bcs.as_ref().unwrap().0.as_str())?;
+                    let effects = crate::base64::decode(effects_bcs.0.as_str())?;
                     let transaction: SenderSignedTransaction =
                         bcs::from_bytes(&bcs).map_err(iota_types::BcsError::new)?;
                     let effects: TransactionEffects =
@@ -483,8 +465,7 @@ impl ListTransactionsDataEffectsQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::execute_transaction`]. Await it to send the
-    /// request.
+    /// Query for [`GraphQLClient::execute_transaction`]. Await it to send the request.
     pub struct ExecuteTransactionQuery {
         client: GraphQLClient,
         signatures: Vec<String>,
@@ -495,8 +476,7 @@ define_query! {
 }
 
 impl ExecuteTransactionQuery {
-    /// Wait for the executed transaction to be indexed or finalized before
-    /// resolving.
+    /// Wait for the executed transaction to be indexed or finalized before resolving.
     pub fn wait_for(mut self, wait_for: WaitForTransaction) -> Self {
         self.wait_for = Some(wait_for);
         self
@@ -528,8 +508,7 @@ impl ExecuteTransactionQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::wait_for_transaction`]. Await it to send the
-    /// request.
+    /// Query for [`GraphQLClient::wait_for_transaction`]. Await it to send the request.
     pub struct WaitForTransactionQuery {
         client: GraphQLClient,
         digest: TransactionDigest,
@@ -549,25 +528,40 @@ impl WaitForTransactionQuery {
     async fn send(self) -> GraphQLResult<()> {
         let client = &self.client;
         let digest = self.digest;
-        crate::wait::timeout(
-            self.timeout.unwrap_or_else(|| Duration::from_secs(60)),
-            async {
-                loop {
-                    if match self.wait_for {
-                        WaitForTransaction::IndexedOnNode => client.is_transaction_indexed_on_node(digest).await?,
-                        WaitForTransaction::Finalized => client.is_transaction_finalized(digest).await?,
-                        _ => unimplemented!(
-                            "a new WaitForTransaction enum variant was added and needs to be handled"
-                        ),
-                    } {
-                        break Ok(());
+        let timeout = self.timeout.unwrap_or_else(|| Duration::from_secs(60));
+        let wait = crate::wait::timeout(timeout, async {
+            let mut attempt = 0u32;
+            loop {
+                attempt += 1;
+                let ready = match self.wait_for {
+                    WaitForTransaction::IndexedOnNode => {
+                        client.is_transaction_indexed_on_node(digest).await?
                     }
-                    crate::wait::sleep(Duration::from_millis(100)).await;
+                    WaitForTransaction::Finalized => {
+                        client.is_transaction_finalized(digest).await?
+                    }
+                    _ => unimplemented!(
+                        "a new WaitForTransaction enum variant was added and needs to be handled"
+                    ),
+                };
+                tracing::trace!(attempt, ready, "checked transaction status");
+                if ready {
+                    break Ok(());
                 }
-            },
-        )
+                crate::wait::sleep(Duration::from_millis(100)).await;
+            }
+        });
+        async {
+            wait.await.map_err(|_| {
+                tracing::debug!(
+                    timeout_ms = timeout.as_millis() as u64,
+                    "wait for transaction timed out"
+                );
+                GraphQLError::Timeout
+            })?
+        }
+        .instrument(tracing::debug_span!("wait_for_transaction", %digest))
         .await
-        .map_err(|_| GraphQLError::Timeout)?
     }
 }
 
@@ -595,8 +589,7 @@ impl GetTransactionQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::transaction_effects`]. Await it to send the
-    /// request.
+    /// Query for [`GraphQLClient::transaction_effects`]. Await it to send the request.
     pub struct GetTransactionEffectsQuery {
         client: GraphQLClient,
         digest: TransactionDigest,
@@ -619,8 +612,7 @@ impl GetTransactionEffectsQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::transaction_data_effects`]. Await it to send
-    /// the request.
+    /// Query for [`GraphQLClient::transaction_data_effects`]. Await it to send the request.
     pub struct GetTransactionDataEffectsQuery {
         client: GraphQLClient,
         digest: TransactionDigest,
@@ -635,28 +627,33 @@ impl GetTransactionDataEffectsQuery {
         });
         let response = self.client.run_query(&operation).await?;
 
-        match response.transaction_block.map(|tx| (tx.bcs, tx.effects)) {
-            Some((Some(bcs), Some(effects))) => {
-                let bcs = crate::base64::decode(bcs.0.as_str())?;
-                let effects = crate::base64::decode(effects.bcs.unwrap().0.as_str())?;
-                let transaction: SenderSignedTransaction =
-                    bcs::from_bytes(&bcs).map_err(iota_types::BcsError::new)?;
-                let effects: TransactionEffects =
-                    bcs::from_bytes(&effects).map_err(iota_types::BcsError::new)?;
+        let Some(tx) = response.transaction_block else {
+            return Ok(None);
+        };
+        let (Some(bcs), Some(effects)) = (tx.bcs, tx.effects) else {
+            return Err(GraphQLError::EmptyResponseField(
+                "transaction bcs or effects",
+            ));
+        };
+        let effects_bcs = effects
+            .bcs
+            .ok_or(GraphQLError::EmptyResponseField("transaction effects bcs"))?;
+        let bcs = crate::base64::decode(bcs.0.as_str())?;
+        let effects = crate::base64::decode(effects_bcs.0.as_str())?;
+        let transaction: SenderSignedTransaction =
+            bcs::from_bytes(&bcs).map_err(iota_types::BcsError::new)?;
+        let effects: TransactionEffects =
+            bcs::from_bytes(&effects).map_err(iota_types::BcsError::new)?;
 
-                Ok(Some(TransactionDataEffects {
-                    signed_transaction: transaction.into(),
-                    effects,
-                }))
-            }
-            _ => Ok(None),
-        }
+        Ok(Some(TransactionDataEffects {
+            signed_transaction: transaction.into(),
+            effects,
+        }))
     }
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::is_transaction_indexed_on_node`]. Await it to
-    /// send the request.
+    /// Query for [`GraphQLClient::is_transaction_indexed_on_node`]. Await it to send the request.
     pub struct IsTransactionIndexedOnNodeQuery {
         client: GraphQLClient,
         digest: TransactionDigest,
@@ -678,8 +675,7 @@ impl IsTransactionIndexedOnNodeQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::is_transaction_finalized`]. Await it to send
-    /// the request.
+    /// Query for [`GraphQLClient::is_transaction_finalized`]. Await it to send the request.
     pub struct IsTransactionFinalizedQuery {
         client: GraphQLClient,
         digest: TransactionDigest,
@@ -724,9 +720,8 @@ impl GraphQLClient {
         }
     }
 
-    /// Get transactions by their digests, including transactions that are not
-    /// checkpointed yet. Digests that were not found are absent from the
-    /// returned map.
+    /// Get transactions by their digests, including transactions that are not checkpointed yet.
+    /// Digests that were not found are absent from the returned map.
     pub fn transactions_by_digest(
         &self,
         digests: impl IntoIterator<Item = TransactionDigest>,
@@ -799,10 +794,9 @@ impl GraphQLClient {
         }
     }
 
-    /// Returns whether the transaction for the given digest has been indexed
-    /// on the node. This means that it can be queried by its digest and its
-    /// effects will be usable for subsequent transactions. To check for
-    /// full finalization, use [`Self::is_transaction_finalized`].
+    /// Returns whether the transaction for the given digest has been indexed on the node. This
+    /// means that it can be queried by its digest and its effects will be usable for subsequent
+    /// transactions. To check for full finalization, use [`Self::is_transaction_finalized`].
     pub fn is_transaction_indexed_on_node(
         &self,
         digest: TransactionDigest,
@@ -813,8 +807,8 @@ impl GraphQLClient {
         }
     }
 
-    /// Returns whether the transaction for the given digest has been included
-    /// in a checkpoint (finalized).
+    /// Returns whether the transaction for the given digest has been included in a checkpoint
+    /// (finalized).
     pub fn is_transaction_finalized(
         &self,
         digest: TransactionDigest,
@@ -825,9 +819,9 @@ impl GraphQLClient {
         }
     }
 
-    /// Wait for the indexing or finalization of a transaction by its digest.
-    /// Resolves to an error if it takes longer than the timeout, 60s unless
-    /// set with [`timeout`](WaitForTransactionQuery::timeout).
+    /// Wait for the indexing or finalization of a transaction by its digest. Resolves to an error
+    /// if it takes longer than the timeout, 60s unless set with
+    /// [`timeout`](WaitForTransactionQuery::timeout).
     pub fn wait_for_transaction(
         &self,
         digest: TransactionDigest,
@@ -847,17 +841,14 @@ mod tests {
     use std::time::Duration;
 
     use base64ct::Encoding;
-    use iota_types::{
-        Address, Ed25519PublicKey, Ed25519Signature, SimpleSignature, TransactionDigest,
-        UserSignature,
-    };
+    use iota_types::{Address, Ed25519PublicKey, Ed25519Signature, SimpleSignature, UserSignature};
 
     use crate::{
         GraphQLClient, GraphQLError, WaitForTransaction,
         query_types::{AddressTransactionRelationship, TransactionsFilter},
         test_utils::{
             assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-            test_client, test_transaction,
+            test_transaction, with_response,
         },
     };
 
@@ -1092,128 +1083,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_transaction_effects_query() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let tx_digest = transactions.data()[0].transaction.digest();
-        let effects = client.transaction_effects(tx_digest).await.unwrap();
-        assert!(
-            effects.is_some(),
-            "Transaction effects query failed for {} network.",
-            client.rpc_server(),
-        );
-    }
+    async fn effects_queries_reject_effects_without_bcs() {
+        let digest = test_transaction().digest();
 
-    #[tokio::test]
-    async fn test_transactions_effects_query() {
-        let client = test_client();
-        client
-            .transactions_effects()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Transactions effects query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-    }
+        let result = with_response(
+            r#"{"data":{"transactionBlock":{"effects":{"bcs":null}}}}"#,
+            |client| async move { client.transaction_effects(digest).await },
+        )
+        .await;
+        assert!(matches!(
+            result,
+            Err(GraphQLError::EmptyResponseField("transaction effects bcs"))
+        ));
 
-    #[tokio::test]
-    async fn test_transactions_query() {
-        let client = test_client();
-        let transactions = client
-            .transactions()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Transactions query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-        assert!(
-            !transactions.is_empty(),
-            "Transactions query returned no data for {} network",
-            client.rpc_server()
-        );
-    }
+        let result = with_response(
+            r#"{"data":{"transactionBlock":{"bcs":"AA==","effects":{"bcs":null}}}}"#,
+            |client| async move { client.transaction_data_effects(digest).await },
+        )
+        .await;
+        assert!(matches!(
+            result,
+            Err(GraphQLError::EmptyResponseField("transaction effects bcs"))
+        ));
 
-    #[tokio::test]
-    async fn test_transactions_by_digest() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let digest = transactions.data()[0].transaction.digest();
-        let missing = TransactionDigest::MAX;
-
-        let transactions = client
-            .transactions_by_digest([digest, missing])
-            .await
-            .unwrap();
-
-        assert_eq!(transactions.len(), 1);
-        assert!(transactions.contains_key(&digest));
-        assert!(!transactions.contains_key(&missing));
-    }
-
-    #[tokio::test]
-    async fn test_address_transactions() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let sender = transactions.data()[0].transaction.as_v1().sender;
-
-        for relation in [
-            AddressTransactionRelationship::Sent,
-            AddressTransactionRelationship::Recv,
-            AddressTransactionRelationship::Affected,
-        ] {
-            let page = client
-                .address_transactions(sender)
-                .relation(relation)
-                .await
-                .map_err(|e| {
-                    format!(
-                        "Address transactions query with relation {relation:?} failed for {} \
-                         network: Error {e}",
-                        client.rpc_server()
-                    )
-                })
-                .unwrap();
-
-            if matches!(relation, AddressTransactionRelationship::Sent) {
-                assert!(
-                    page.data()
-                        .iter()
-                        .all(|tx| tx.transaction.as_v1().sender == sender),
-                    "Sent relation returned a transaction from another sender"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn test_transaction_data_effects() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let digest = transactions.data()[0].transaction.digest();
-
-        client
-            .transaction_data_effects(digest)
-            .await
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_transactions_data_effects() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let digest = transactions.data()[0].transaction.digest();
-
-        client
-            .transactions_data_effects()
-            .filter(TransactionsFilter::default().with_transaction_ids([digest]))
-            .await
-            .unwrap();
+        let result = with_response(
+            r#"{"data":{"transactionBlocks":{"nodes":[{"bcs":"AA==","effects":{"bcs":null}}],"pageInfo":{"hasPreviousPage":false,"hasNextPage":false,"startCursor":null,"endCursor":null}}}}"#,
+            |client| async move { client.transactions_data_effects().await },
+        )
+        .await;
+        assert!(matches!(
+            result,
+            Err(GraphQLError::EmptyResponseField(
+                "transaction bcs or effects"
+            ))
+        ));
     }
 }

@@ -1,14 +1,14 @@
 // Copyright (c) 2026 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-//! Implementation of the transaction builder client traits for the GRPC
-//! [`GrpcClient`].
+//! Implementation of the transaction builder client traits for the GRPC [`GrpcClient`].
 
 use std::time::Duration;
 
 use iota_grpc_types::{
     read_mask_fields::{
-        EpochField, EpochReadMask, SimulateField, TransactionField, TransactionReadMask,
+        EpochField, EpochReadMask, ServiceInfoField, SimulateField, TransactionField,
+        TransactionReadMask,
     },
     v1::transaction_execution_service::SimulatedTransaction,
 };
@@ -21,29 +21,27 @@ use iota_types::{
     Address, Object, ObjectId, SignedTransaction, StructTag, Transaction, TransactionDigest,
     TransactionEffects, UserSignature, Version,
 };
+use tracing::Instrument;
 
 use crate::{
-    GrpcClient,
+    GrpcClient, ResponseExt,
     api::{GrpcError, GrpcResult, MetadataEnvelope, check_result_count, saturating_usize_to_u32},
 };
 
-/// How long [`TransactionBuilderExecutionClient::wait_for_transaction`] polls
-/// before giving up.
+/// How long [`TransactionBuilderExecutionClient::wait_for_transaction`] polls before giving up.
 const WAIT_FOR_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(60);
-/// Interval between polls in
-/// [`TransactionBuilderExecutionClient::wait_for_transaction`].
+/// Interval between polls in [`TransactionBuilderExecutionClient::wait_for_transaction`].
 const WAIT_FOR_TRANSACTION_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Extract the result for the single item of a one-item batch request.
 ///
-/// A `NOT_FOUND` for the item maps to `None`, since these callers treat a
-/// missing object or transaction as an absence rather than a failure. A failure
-/// of the call itself still propagates — including a `NOT_FOUND`, which says
-/// the endpoint is wrong rather than that the item is absent.
+/// A `NOT_FOUND` for the item maps to `None`, since these callers treat a missing object or
+/// transaction as an absence rather than a failure. A failure of the call itself still propagates —
+/// including a `NOT_FOUND`, which says the endpoint is wrong rather than that the item is absent.
 ///
-/// Anything other than exactly one result is a protocol error, not an absent
-/// item: the batched reads answer every request, so an empty batch says the
-/// server broke that promise rather than that the item is missing.
+/// Anything other than exactly one result is a protocol error, not an absent item: the batched
+/// reads answer every request, so an empty batch says the server broke that promise rather than
+/// that the item is missing.
 fn single_item<T>(
     response: GrpcResult<MetadataEnvelope<Vec<GrpcResult<T>>>>,
 ) -> GrpcResult<Option<T>> {
@@ -62,6 +60,44 @@ impl GrpcClient {
     pub fn transaction_builder(&self, sender: Address) -> TransactionBuilder<&Self> {
         TransactionBuilder::new(sender).with_client(self)
     }
+
+    /// Whether the transaction has reached `wait_for`, reading it with `mask`.
+    async fn is_transaction_ready(
+        &self,
+        digest: TransactionDigest,
+        wait_for: &WaitForTransaction,
+        mask: &TransactionReadMask,
+    ) -> GrpcResult<bool> {
+        let response = self.transactions([digest]).read_mask(mask.clone()).await;
+        let header_height = response
+            .as_ref()
+            .ok()
+            .and_then(|response| response.metadata().checkpoint_height());
+
+        // An absent transaction is not indexed yet.
+        let Some(tx) = single_item(response)? else {
+            return Ok(false);
+        };
+        match wait_for {
+            WaitForTransaction::IndexedOnNode => Ok(true),
+            WaitForTransaction::Finalized => {
+                let Ok(checkpoint) = tx.checkpoint_sequence_number() else {
+                    return Ok(false);
+                };
+                let executed = match header_height {
+                    Some(height) => height,
+                    None => self
+                        .service_info()
+                        .read_mask(ServiceInfoField::EXECUTED_CHECKPOINT_HEIGHT)
+                        .await?
+                        .into_inner()
+                        .checkpoint_executed()?,
+                };
+                Ok(executed >= checkpoint)
+            }
+            _ => unreachable!("checked in wait_for_transaction"),
+        }
+    }
 }
 
 impl TransactionBuilderClientBase for GrpcClient {
@@ -74,8 +110,8 @@ impl TransactionBuilderLedgerClient for GrpcClient {
         object_id: ObjectId,
         version: impl Into<Option<Version>>,
     ) -> Result<Option<Object>, Self::Error> {
-        // Default read mask (`reference` + `bcs`) provides everything needed to
-        // reconstruct the SDK object.
+        // Default read mask (`reference` + `bcs`) provides everything needed to reconstruct the SDK
+        // object.
         let response = self
             .objects_with_versions([(object_id, version.into())])
             .await;
@@ -93,9 +129,8 @@ impl TransactionBuilderLedgerClient for GrpcClient {
         if object_ids.is_empty() {
             return Ok(Vec::new());
         }
-        // Default read mask (`reference` + `bcs`) provides everything needed to
-        // reconstruct the SDK objects, which `objects` returns in request
-        // order.
+        // Default read mask (`reference` + `bcs`) provides everything needed to reconstruct the SDK
+        // objects, which `objects` returns in request order.
         self.objects_with_versions(object_ids.iter().copied())
             .await?
             .into_inner()
@@ -171,8 +206,7 @@ impl TransactionBuilderSimulationClient for GrpcClient {
         &self,
         transaction: &Transaction,
     ) -> Result<Option<u64>, Self::Error> {
-        // Simulate with relaxed checks and read the gas used from the resulting
-        // effects.
+        // Simulate with relaxed checks and read the gas used from the resulting effects.
         let simulated = self
             .simulate_transaction(transaction.clone())
             .skip_checks(true)
@@ -234,9 +268,9 @@ impl TransactionBuilderExecutionClient for GrpcClient {
         digest: TransactionDigest,
         wait_for: WaitForTransaction,
     ) -> Result<(), Self::Error> {
-        // Request only the field that proves the desired condition: any
-        // transaction field confirms it is indexed on the node, while
-        // `checkpoint` is only populated once it has been finalized.
+        // Any transaction field confirms the node returns it by digest. `checkpoint` is populated
+        // once it has been finalized, but the node records it before indexing that checkpoint, so
+        // `Finalized` also waits for the executed checkpoint height to reach it.
         let mask = match wait_for {
             WaitForTransaction::IndexedOnNode => {
                 TransactionReadMask::from(TransactionField::TRANSACTION_DIGEST)
@@ -253,32 +287,34 @@ impl TransactionBuilderExecutionClient for GrpcClient {
 
         let poll = async {
             let mut interval = tokio::time::interval(WAIT_FOR_TRANSACTION_POLL_INTERVAL);
+            let mut attempt = 0u32;
             loop {
                 interval.tick().await;
-                let response = self.transactions([digest]).read_mask(mask.clone()).await;
-
-                // An absent transaction is not indexed yet — keep polling.
-                if let Some(tx) = single_item(response)? {
-                    let ready = match wait_for {
-                        WaitForTransaction::IndexedOnNode => true,
-                        WaitForTransaction::Finalized => tx.checkpoint_sequence_number().is_ok(),
-                        _ => unreachable!("checked above"),
-                    };
-                    if ready {
-                        return Ok(());
-                    }
+                attempt += 1;
+                let ready = self.is_transaction_ready(digest, &wait_for, &mask).await?;
+                tracing::trace!(attempt, ready, "checked transaction status");
+                if ready {
+                    return Ok(());
                 }
             }
         };
 
-        tokio::time::timeout(WAIT_FOR_TRANSACTION_TIMEOUT, poll)
-            .await
-            .map_err(|_| {
-                GrpcError::from(tonic::Status::deadline_exceeded(format!(
-                    "timed out waiting for transaction {digest} after {}s",
-                    WAIT_FOR_TRANSACTION_TIMEOUT.as_secs()
-                )))
-            })?
+        async {
+            tokio::time::timeout(WAIT_FOR_TRANSACTION_TIMEOUT, poll)
+                .await
+                .map_err(|_| {
+                    tracing::debug!(
+                        timeout_ms = WAIT_FOR_TRANSACTION_TIMEOUT.as_millis() as u64,
+                        "wait for transaction timed out"
+                    );
+                    GrpcError::from(tonic::Status::deadline_exceeded(format!(
+                        "timed out waiting for transaction {digest} after {}s",
+                        WAIT_FOR_TRANSACTION_TIMEOUT.as_secs()
+                    )))
+                })?
+        }
+        .instrument(tracing::debug_span!("wait_for_transaction", %digest))
+        .await
     }
 
     async fn transaction_effects(

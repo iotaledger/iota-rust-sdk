@@ -1,0 +1,140 @@
+# Definitions the node only serves on devnet, stripped from the schema unless the `unstable` feature
+# is enabled. Delete them from here once the node serves them on testnet and mainnet.
+# `extend <kind> <Name> { ... }`, with a closing `}` on its own line, removes those lines from a
+# definition; `extend union <Name> = A | B` removes members from a union; anything else is a
+# definition removed as is.
+
+# Claiming the sender's address as an account object, iotaledger/iota#13774.
+"""
+The type of account created by a claim.
+"""
+union AccountClaimKind = SmartAccountClaim
+
+"""
+A transaction that claims the sender's address as an account object.
+"""
+type ClaimAccountTransaction {
+	"""
+	The type of account created by the claim.
+	"""
+	kind: AccountClaimKind!
+}
+
+"""
+Parameters the claimed SmartAccount was created with.
+"""
+type SmartAccountClaim {
+	"""
+	The signature scheme flag byte of the public key (0=Ed25519,
+	1=Secp256k1, 2=Secp256r1, 3=MultiSig, 6=Passkey).
+	"""
+	publicKeyScheme: Int!
+	"""
+	Raw public key bytes of the claimed address, without the scheme flag
+	prefix. For MultiSig this is a BCS-encoded multisig public key.
+	"""
+	publicKeyRawBytes: Base64!
+}
+
+extend union TransactionBlockKind = ClaimAccountTransaction
+
+extend enum TransactionBlockKindInput {
+	"""
+	A claim of the sender's address as an account object.
+	"""
+	CLAIM_ACCOUNT
+}
+
+# Transaction dependency inputs, iotaledger/iota#13499.
+"""
+The transaction this transaction depends on: it executes after that
+transaction, and fails if that transaction failed. No command can use this input.
+"""
+type TransactionDependencyInput {
+	"""
+	Digest of the transaction depended on.
+	"""
+	digest: String!
+}
+
+extend union TransactionInput = TransactionDependencyInput
+
+# Listing the smart accounts of a public key, iotaledger/iota#13946.
+extend type Query {
+	"""
+	The live `SmartAccount` objects that can be controlled by the public key
+	whose hash is given in `filter`. Pages are not a snapshot, every page
+	serves the current live data.
+	"""
+	smartAccounts(first: Int, after: String, last: Int, before: String, filter: SmartAccountFilter!): MoveObjectConnection!
+}
+
+"""
+Selects the `SmartAccount`s by the public key attached to them.
+"""
+input SmartAccountFilter {
+	"""
+	The hash of the public key, Base58 encoded:
+	blake2b256(scheme flag || raw public key bytes).
+	"""
+	keyId: String!
+}
+
+# Ledger views, iotaledger/iota#13974.
+extend type Query {
+	"""
+	View on the ledger that object queries read.
+	
+	This applies to objects, coins, balances, dynamic fields and name registrations.
+	
+	A `LIVE` view always reads the latest state of objects. In this case `max` represents the
+	latest fully indexed checkpoint in the database. This implies that two consecutive pages
+	of results might not reflect the same state of the ledger.
+	
+	A `CONSISTENT` view reads a pinned snapshot of objects at any checkpoint
+	from `min` to `max`.
+	"""
+	ledgerView: LedgerView!
+}
+
+"""
+View on the ledger that object queries read.
+
+This applies to objects, coins, balances, dynamic fields and name registrations.
+
+A `LIVE` view always reads the latest state of objects. In this case `max` represents the
+latest fully indexed checkpoint in the database. This implies that two consecutive pages
+of results might not reflect the same state of the ledger.
+
+A `CONSISTENT` view reads a pinned snapshot of objects at any checkpoint
+from `min` to `max`.
+"""
+type LedgerView {
+	"""
+	Whether the view is live or consistent.
+	"""
+	kind: LedgerViewKind!
+	"""
+	The lowest checkpoint of a consistent view, or `null` for a live view.
+	"""
+	min: Checkpoint
+	"""
+	The latest fully indexed checkpoint in the database when the view is live,
+	or the highest checkpoint of a consistent view.
+	"""
+	max: Checkpoint
+}
+
+"""
+The kind of a view on the ledger.
+"""
+enum LedgerViewKind {
+	"""
+	Rolling view over the latest state of objects.
+	"""
+	LIVE
+	"""
+	Consistent view at any checkpoint in a range.
+	"""
+	CONSISTENT
+}

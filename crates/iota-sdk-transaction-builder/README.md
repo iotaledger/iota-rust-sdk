@@ -192,10 +192,51 @@ let station = GasStation::builder("http://0.0.0.0:9527".parse()?)
     .build();
 ```
 
-Pass `http_client` to control timeouts, proxies or TLS roots; otherwise reqwest's defaults are
-used. Requests carry `Content-Type: application/json` unless a header overrides it.
+Pass `http_client` to control timeouts, proxies or TLS roots; otherwise `GasStationBuilder::build`
+creates a client from the TLS features below, and `GasStationBuilder::try_build` returns an error
+instead of panicking when that client cannot be built. Requests carry
+`Content-Type: application/json` unless a header overrides it.
+
+### TLS
+
+The features below configure the gas station's default HTTP client and are all off by default, so
+on its own `GasStation` reaches only `http` addresses. `iota-sdk-graphql-client` enables the
+matching feature here for each of its own `tls-*` features.
+
+| Feature            | Effect                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tls-ring`         | `ring` as the `rustls` crypto provider                                                                                                                        |
+| `tls-aws-lc`       | `aws-lc-rs` instead; `tls-ring` wins if both are on                                                                                                           |
+| `tls-native-roots` | trust the platform store; its effect is to merge rather than replace when `tls-webpki-roots` is also on                                                       |
+| `tls-webpki-roots` | add the bundled Mozilla roots, merged into the platform store when `tls-native-roots` is also on. Android cannot merge them, so it uses the bundled set alone |
+
+If another crate in the build enables `reqwest`'s `rustls-no-provider` feature, the default client
+needs a crypto provider: enable `tls-ring` or `tls-aws-lc`, install one for the process before
+calling `GasStationBuilder::build` or `GasStationBuilder::try_build`, or pass your own client.
+Otherwise `reqwest` panics while building the client, and `GasStationBuilder::try_build` panics
+with it rather than returning an error.
 
 Implement `GasSponsor` yourself to sponsor through a service this crate does not ship.
+
+## Ledger Signing
+
+The `ledger` feature implements `TransactionSigner` for the
+[`iota-sdk-ledger`](https://crates.io/crates/iota-sdk-ledger) `LedgerSigner`. When it executes a
+transaction, the builder passes the signer the objects the transaction reads, reusing those it
+fetched while building, and the signer sends the device the gas coins and immutable or owned inputs
+so it can show what the transaction does; execution fails if any of them cannot be fetched. When the
+builder has no client, or the IOTA app is too old to clear-sign, the signer blind-signs with a
+warning, which the app only allows when blind signing is enabled in its settings:
+
+```rust,ignore
+let signer = ledger.into_signer(path).await?;
+builder.execute(&signer, WaitForTransaction::Finalized).await?;
+```
+
+With the Speculos transport, signing blocks the thread polling it until the emulator answers.
+
+Signers that use the objects a transaction reads implement `uses_objects` and
+`sign_with_objects`; the others are given none.
 
 ## Traits and Helpers
 

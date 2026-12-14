@@ -13,6 +13,8 @@ mod epoch;
 mod events;
 mod execute_transaction;
 mod iota_names;
+#[cfg(feature = "unstable")]
+mod ledger_view;
 mod move_view_call;
 mod normalized_move;
 mod object;
@@ -54,6 +56,10 @@ pub(crate) use iota_names::{
     ResolveIotaNamesAddressQueryFragment,
 };
 use iota_types::{Address, ObjectId};
+#[cfg(feature = "unstable")]
+pub(crate) use ledger_view::LedgerViewQueryFragment;
+#[cfg(feature = "unstable")]
+pub use ledger_view::{LedgerView, LedgerViewKind};
 pub use move_view_call::MoveViewResult;
 pub(crate) use move_view_call::{MoveViewCallArgs, MoveViewCallQueryFragment};
 pub(crate) use normalized_move::{

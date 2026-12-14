@@ -4,6 +4,8 @@
 
 use thiserror::Error;
 
+#[cfg(feature = "unstable")]
+use super::TransactionDigest;
 use super::{Address, Digest, Identifier, ObjectId};
 
 /// The status of an executed Transaction
@@ -21,10 +23,9 @@ pub enum ExecutionStatus {
     Success,
     /// The Transaction didn't execute successfully.
     ///
-    /// Failed transactions are still committed to the blockchain but any
-    /// intended effects are rolled back to prior to this transaction
-    /// executing with the caveat that gas objects are still smashed and gas
-    /// usage is still charged.
+    /// Failed transactions are still committed to the blockchain but any intended effects are
+    /// rolled back to prior to this transaction executing with the caveat that gas objects are
+    /// still smashed and gas usage is still charged.
     Failure {
         /// The error encountered during execution.
         error: ExecutionError,
@@ -107,6 +108,66 @@ fn display_move_location_opt(location: &Option<MoveLocation>) -> impl core::fmt:
     W(location)
 }
 
+#[cfg(feature = "serde")]
+fn deserialize_move_authentication_error<'de, D>(
+    deserializer: D,
+) -> Result<Box<ExecutionError>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::{self, EnumAccess, IntoDeserializer, value::EnumAccessDeserializer};
+    use strum::VariantNames;
+
+    // Hands the variant that was already read, and the rest of the input, to the derived decoder.
+    struct Decoded<A> {
+        variant: ExecutionErrorVariant,
+        contents: A,
+    }
+
+    impl<'de, A: de::VariantAccess<'de>> EnumAccess<'de> for Decoded<A> {
+        type Error = A::Error;
+        type Variant = A;
+
+        fn variant_seed<S: de::DeserializeSeed<'de>>(
+            self,
+            seed: S,
+        ) -> Result<(S::Value, A), A::Error> {
+            let variant = seed.deserialize((self.variant as u32).into_deserializer())?;
+            Ok((variant, self.contents))
+        }
+    }
+
+    struct Visitor;
+
+    impl<'de> de::Visitor<'de> for Visitor {
+        type Value = ExecutionError;
+
+        fn expecting(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
+            formatter.write_str("enum ExecutionError")
+        }
+
+        // Reject a nested error before decoding its contents, so that formats without a depth
+        // limit don't recurse through a long chain of wrapped errors. If a new variant is added
+        // later which also contains a nested Move authentication error, this will need to be
+        // adapted so that it is not possible to alternate between them.
+        fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<ExecutionError, A::Error> {
+            let (variant, contents) = data.variant()?;
+            if variant == ExecutionErrorVariant::MoveAuthentication {
+                return Err(de::Error::custom(
+                    "a Move authentication error cannot wrap another Move authentication error",
+                ));
+            }
+            <ExecutionError as serde::Deserialize>::deserialize(EnumAccessDeserializer::new(
+                Decoded { variant, contents },
+            ))
+        }
+    }
+
+    deserializer
+        .deserialize_enum("ExecutionError", ExecutionErrorVariant::VARIANTS, Visitor)
+        .map(Box::new)
+}
+
 fn display_congested_objects(objects: &[ObjectId]) -> impl core::fmt::Display + '_ {
     struct W<'a>(&'a [ObjectId]);
     impl core::fmt::Display for W<'_> {
@@ -129,13 +190,24 @@ fn display_congested_objects(objects: &[ObjectId]) -> impl core::fmt::Display + 
 // determines its BCS discriminant (the integer sent over the wire).
 // Reordering or inserting variants will break protocol compatibility.
 // New variants MUST be added at the end.
-// The `execution_error_bcs_discriminants` snapshot test enforces this.
+// CI enforces this through `bcs-schema.abnf`: `make bcs-schema` regenerates it, and a changed
+// discriminant fails the dirty check. Variants behind `unstable` are not in the schema.
 /// # BCS
 ///
 /// The BCS serialized form of this type is specified in
 /// [`bcs-schema.abnf`](https://github.com/iotaledger/iota-rust-sdk/blob/develop/crates/iota-sdk-types/bcs-schema.abnf).
 #[derive(Clone, Debug, Eq, Error, PartialEq, strum::AsRefStr)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(strum::EnumDiscriminants),
+    strum_discriminants(
+        name(ExecutionErrorVariant),
+        vis(pub(crate)),
+        derive(serde::Deserialize, strum::VariantNames),
+        serde(variant_identifier)
+    )
+)]
 #[cfg_attr(feature = "proptest", derive(test_strategy::Arbitrary))]
 #[cfg_attr(feature = "bcs-schema", derive(iota_bcs_schema::BcsSchema))]
 #[non_exhaustive]
@@ -275,9 +347,9 @@ pub enum ExecutionError {
     PublishUpgradeMissingDependency,
     /// Publish or Upgrade dependency downgrade.
     ///
-    /// Indirect (transitive) dependency of published or upgraded package has
-    /// been assigned an on-chain version that is less than the version
-    /// required by one of the package's transitive dependencies.
+    /// Indirect (transitive) dependency of published or upgraded package has been assigned an
+    /// on-chain version that is less than the version required by one of the package's transitive
+    /// dependencies.
     #[error(
         "Publish/Upgrade Error, Dependency downgrade. Indirect (transitive) dependency of published or upgraded package has been assigned an on-chain version that is less than the version required by one of the package's transitive dependencies."
     )]
@@ -316,8 +388,7 @@ pub enum ExecutionError {
     /// Coin type is globally paused for use
     #[error("Coin type is globally paused for use: {coin_type}")]
     CoinTypeGlobalPause { coin_type: String },
-    /// Certificate is canceled because randomness could not be generated this
-    /// epoch
+    /// Certificate is canceled because randomness could not be generated this epoch
     #[error("Certificate is canceled because randomness could not be generated this epoch")]
     ExecutionCanceledDueToRandomnessUnavailable,
     /// Certificate is canceled due to congestion on shared objects;
@@ -331,20 +402,27 @@ pub enum ExecutionError {
         #[cfg_attr(feature = "serde", serde(with = "crate::_serde::ReadableDisplay"))]
         suggested_gas_price: u64,
     },
-    /// A valid linkage was unable to be determined for the transaction or one
-    /// of its commands.
+    /// A valid linkage was unable to be determined for the transaction or one of its commands.
     #[error("A valid linkage was unable to be determined for the transaction")]
     InvalidLinkage,
-    /// The transaction's Move-based authentication failed while executing an
-    /// authenticator, before the programmable transaction was run. The
-    /// wrapped error is the failure produced by the authenticator's
-    /// execution.
+    /// The transaction's Move-based authentication failed while executing an authenticator, before
+    /// the programmable transaction was run. The wrapped error is the failure produced by the
+    /// authenticator's execution.
+    ///
+    /// The wrapped error is never itself a `MoveAuthentication` error, and deserializing one that
+    /// is fails.
     #[error("Move authentication failed: {error}")]
     #[cfg_attr(feature = "proptest", weight(0))]
-    MoveAuthentication { error: Box<ExecutionError> },
-    /// Certificate is canceled because the execution workers are congested;
-    /// suggested gas price can be used to give this certificate more priority.
-    /// No individual object is responsible, so none is reported.
+    MoveAuthentication {
+        #[cfg_attr(
+            feature = "serde",
+            serde(deserialize_with = "deserialize_move_authentication_error")
+        )]
+        error: Box<ExecutionError>,
+    },
+    /// Certificate is canceled because the execution workers are congested; suggested gas price can
+    /// be used to give this certificate more priority. No individual object is responsible, so none
+    /// is reported.
     #[error(
         "Certificate is canceled due to execution-worker congestion. To give this certificate more priority to be executed, its gas price can be increased to at least {suggested_gas_price}."
     )]
@@ -352,8 +430,8 @@ pub enum ExecutionError {
         #[cfg_attr(feature = "serde", serde(with = "crate::_serde::ReadableDisplay"))]
         suggested_gas_price: u64,
     },
-    /// Move vector element (passed to MakeMoveVec) is larger than the maximum
-    /// size. The maximum is scaled based on the type of the vector element.
+    /// Move vector element (passed to MakeMoveVec) is larger than the maximum size. The maximum is
+    /// scaled based on the type of the vector element.
     #[error(
         "Move vector element (passed to MakeMoveVec) with size {value_size} is larger than the maximum size {max_scaled_size}. Note that this maximum is scaled based on the type of the vector element."
     )]
@@ -363,9 +441,8 @@ pub enum ExecutionError {
         #[cfg_attr(feature = "serde", serde(with = "crate::_serde::ReadableDisplay"))]
         max_scaled_size: u64,
     },
-    /// Move value (possibly an upgrade ticket or a dev-inspect value) is larger
-    /// than the maximum size. The maximum is scaled based on the type of the
-    /// value.
+    /// Move value (possibly an upgrade ticket or a dev-inspect value) is larger than the maximum
+    /// size. The maximum is scaled based on the type of the value.
     #[error(
         "Move value (possibly an upgrade ticket or a dev-inspect value) with size {value_size} is larger than the maximum size {max_scaled_size}. Note that this maximum is scaled based on the type of the value."
     )]
@@ -375,17 +452,33 @@ pub enum ExecutionError {
         #[cfg_attr(feature = "serde", serde(with = "crate::_serde::ReadableDisplay"))]
         max_scaled_size: u64,
     },
-    /// The account object named by a Move authenticator has no authenticator
-    /// function: the object has no authenticator function field, or the field
-    /// cannot be read. Nothing can authenticate the transaction.
+    /// The account object named by a Move authenticator has no authenticator function: the object
+    /// has no authenticator function field, or the field cannot be read. Nothing can authenticate
+    /// the transaction.
     #[error("Account object {object_id} has no authenticator function")]
     AuthenticatorFunctionNotFound { object_id: ObjectId },
-    /// The account object named by a Move authenticator is not a shared
-    /// object: it is immutable, or owned by an address or by another object.
-    /// An account must be shared so that a transaction carrying a Move
-    /// authenticator is ordered by consensus.
+    /// The account object named by a Move authenticator is not a shared object: it is immutable, or
+    /// owned by an address or by another object. An account must be shared so that a transaction
+    /// carrying a Move authenticator is ordered by consensus.
     #[error("Account {object_id} is not a shared object")]
     AccountNotSharedObject { object_id: ObjectId },
+    // Keep the gated variants last while they are gated: BCS tags follow variant order, so a
+    // variant after them would get another tag without `unstable`.
+    /// The transaction named as a dependency did not execute successfully, so this transaction
+    /// failed without running its commands.
+    #[cfg(feature = "unstable")]
+    #[error(
+        "Transaction {dependency} that this transaction depends on did not execute successfully"
+    )]
+    TransactionDependencyFailed { dependency: TransactionDigest },
+    /// Transaction is canceled because the transaction named as its dependency was still pending
+    /// when this transaction could not be deferred any longer. A higher gas price does not make
+    /// the dependency execute sooner; the transaction can be submitted again.
+    #[cfg(feature = "unstable")]
+    #[error(
+        "Transaction is canceled because the transaction it depends on was still pending. It can be submitted again."
+    )]
+    ExecutionCanceledDueToPendingTransactionDependency,
 }
 
 impl ExecutionError {
@@ -442,6 +535,14 @@ impl ExecutionError {
     }
 }
 
+#[cfg(feature = "unstable")]
+impl ExecutionError {
+    crate::def_is!(
+        TransactionDependencyFailed,
+        ExecutionCanceledDueToPendingTransactionDependency,
+    );
+}
+
 /// Location in move bytecode where an error occurred
 ///
 /// # BCS
@@ -459,8 +560,8 @@ pub struct MoveLocation {
     pub module: Identifier,
     /// The function index
     pub function: u16,
-    /// Index into the code stream for a jump. The offset is relative to the
-    /// beginning of the instruction stream.
+    /// Index into the code stream for a jump. The offset is relative to the beginning of the
+    /// instruction stream.
     pub instruction: u16,
     /// The name of the function if available
     pub function_name: Option<Identifier>,
@@ -557,15 +658,14 @@ pub enum CommandArgumentError {
     /// Immutable objects cannot be passed by mutable reference, &mut.
     #[error("Immutable objects cannot be passed by mutable reference, &mut")]
     InvalidObjectByMutRef,
-    /// Shared object operations such a wrapping, freezing, or converting to
-    /// owned are not allowed.
+    /// Shared object operations such a wrapping, freezing, or converting to owned are not allowed.
     #[error(
         "Shared object operations such a wrapping, freezing, or converting to owned are not \
         allowed."
     )]
     SharedObjectOperationNotAllowed,
-    /// Invalid argument arity. Expected a single argument but found a result
-    /// that expanded to multiple arguments.
+    /// Invalid argument arity. Expected a single argument but found a result that expanded to
+    /// multiple arguments.
     #[error(
         "Invalid argument arity. Expected a single argument but found a result that expanded to \
         multiple arguments."
@@ -587,6 +687,7 @@ impl CommandArgumentError {
         InvalidObjectByValue,
         InvalidObjectByMutRef,
         SharedObjectOperationNotAllowed,
+        InvalidArgumentArity,
     );
 }
 
@@ -757,5 +858,127 @@ mod serialization {
                 })
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    #[cfg(feature = "proptest")]
+    mod proptests {
+        use test_strategy::proptest;
+
+        use super::{super::ExecutionError, move_authentication};
+
+        #[cfg_attr(target_arch = "wasm32", proptest(cases = 50))]
+        #[cfg_attr(not(target_arch = "wasm32"), proptest)]
+        fn roundtrip_wrapped_error(error: ExecutionError) {
+            let error = move_authentication(error);
+            let bytes = bcs::to_bytes(&error).unwrap();
+            assert_eq!(bcs::from_bytes::<ExecutionError>(&bytes).unwrap(), error);
+            let json = serde_json::to_string(&error).unwrap();
+            assert_eq!(
+                serde_json::from_str::<ExecutionError>(&json).unwrap(),
+                error
+            );
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::*;
+
+    fn move_authentication(error: ExecutionError) -> ExecutionError {
+        ExecutionError::MoveAuthentication {
+            error: Box::new(error),
+        }
+    }
+
+    #[test]
+    fn move_authentication_error_does_not_nest() {
+        let error = move_authentication(ExecutionError::InsufficientGas);
+        let bytes = bcs::to_bytes(&error).unwrap();
+        assert_eq!(bcs::from_bytes::<ExecutionError>(&bytes).unwrap(), error);
+        let json = serde_json::to_string(&error).unwrap();
+        assert_eq!(
+            serde_json::from_str::<ExecutionError>(&json).unwrap(),
+            error
+        );
+
+        let nested = move_authentication(error);
+        let bytes = bcs::to_bytes(&nested).unwrap();
+        assert!(bcs::from_bytes::<ExecutionError>(&bytes).is_err());
+        let json = serde_json::to_string(&nested).unwrap();
+        assert!(serde_json::from_str::<ExecutionError>(&json).is_err());
+    }
+
+    #[test]
+    fn nested_move_authentication_error_is_rejected_before_its_contents() {
+        let variant =
+            bcs::to_bytes(&move_authentication(ExecutionError::InsufficientGas)).unwrap()[0];
+        // The input ends right after the second variant tag, so decoding any further would fail
+        // with an end-of-input error instead.
+        let error = bcs::from_bytes::<ExecutionError>(&[variant, variant]).unwrap_err();
+        assert!(
+            error.to_string().contains("cannot wrap"),
+            "unexpected error: {error}"
+        );
+
+        // A rejected input doesn't affect decoding the next one.
+        let error = move_authentication(ExecutionError::InsufficientGas);
+        let bytes = bcs::to_bytes(&error).unwrap();
+        assert_eq!(bcs::from_bytes::<ExecutionError>(&bytes).unwrap(), error);
+    }
+
+    struct DecodesAnotherValue<'a> {
+        data: &'a [u8],
+        position: usize,
+        results: Vec<bool>,
+    }
+
+    impl std::io::Read for DecodesAnotherValue<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.position == self.data.len() || buf.is_empty() {
+                return Ok(0);
+            }
+            self.results
+                .push(bcs::from_bytes::<ExecutionError>(self.data).is_ok());
+            buf[0] = self.data[self.position];
+            self.position += 1;
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn decode_started_inside_a_wrapped_error_is_unaffected() {
+        let bytes = bcs::to_bytes(&move_authentication(ExecutionError::InsufficientGas)).unwrap();
+        let mut source = DecodesAnotherValue {
+            data: &bytes,
+            position: 0,
+            results: Vec::new(),
+        };
+        bcs::from_reader::<ExecutionError>(&mut source).unwrap();
+        assert_eq!(source.results, [true, true]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn long_chain_of_wrapped_errors_is_rejected_on_a_small_stack() {
+        let variant =
+            bcs::to_bytes(&move_authentication(ExecutionError::InsufficientGas)).unwrap()[0];
+        let mut bytes = vec![variant; 600];
+        bytes.push(0);
+        std::thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(move || {
+                let error = bcs::from_bytes::<ExecutionError>(&bytes).unwrap_err();
+                assert!(
+                    error.to_string().contains("cannot wrap"),
+                    "unexpected error: {error}"
+                );
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }

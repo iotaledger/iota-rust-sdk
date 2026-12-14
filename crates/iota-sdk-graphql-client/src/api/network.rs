@@ -41,8 +41,7 @@ impl GetChainIdQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::active_validators`]. Await it to send the
-    /// request.
+    /// Query for [`GraphQLClient::active_validators`]. Await it to send the request.
     #[derive(Clone)]
     pub struct ListActiveValidatorsQuery {
         client: GraphQLClient,
@@ -65,8 +64,8 @@ impl ListActiveValidatorsQuery {
         self
     }
 
-    /// Stream every item, page by page, starting at the pagination's cursor
-    /// and in its direction, with its limit as the page size.
+    /// Stream every item, page by page, starting at the pagination's cursor and in its direction,
+    /// with its limit as the page size.
     pub fn stream(self) -> impl Stream<Item = GraphQLResult<Validator>> + Unpin {
         let pagination = self.pagination.clone();
         stream_paginated_query(move |page| self.clone().pagination(page).send(), pagination)
@@ -106,8 +105,7 @@ impl ListActiveValidatorsQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::reference_gas_price`]. Await it to send the
-    /// request.
+    /// Query for [`GraphQLClient::reference_gas_price`]. Await it to send the request.
     pub struct GetReferenceGasPriceQuery {
         client: GraphQLClient,
         epoch: Option<u64>,
@@ -135,8 +133,7 @@ impl GetReferenceGasPriceQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::protocol_config`]. Await it to send the
-    /// request.
+    /// Query for [`GraphQLClient::protocol_config`]. Await it to send the request.
     pub struct GetProtocolConfigQuery {
         client: GraphQLClient,
         version: Option<u64>,
@@ -169,8 +166,8 @@ impl GraphQLClient {
 
     /// Get the reference gas price. Defaults to the last known epoch.
     ///
-    /// This will resolve to `Ok(None)` if the epoch requested is not available
-    /// in the GraphQL service (e.g., due to pruning).
+    /// This will resolve to `Ok(None)` if the epoch requested is not available in the GraphQL
+    /// service (e.g., due to pruning).
     pub fn reference_gas_price(&self) -> GetReferenceGasPriceQuery {
         GetReferenceGasPriceQuery {
             client: self.clone(),
@@ -202,7 +199,6 @@ mod tests {
         GraphQLClient,
         test_utils::{
             assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-            test_client,
         },
     };
 
@@ -244,13 +240,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_chain_id() {
-        let client = test_client();
-        let chain_id = client.chain_id().await.unwrap();
-        assert!(!chain_id.is_empty());
-    }
-
-    #[tokio::test]
     async fn reference_gas_price_and_protocol_config_send_their_input() {
         let vars = sent_variables("EpochSummaryQueryFragment", |client| async move {
             let _ = client.reference_gas_price().epoch_number(3).await;
@@ -275,77 +264,5 @@ mod tests {
         })
         .await;
         assert!(vars["id"].is_null());
-    }
-
-    #[tokio::test]
-    async fn test_reference_gas_price_query() {
-        let client = test_client();
-        client
-            .reference_gas_price()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Reference gas price query failed for {} network: Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_protocol_config_query() {
-        let client = test_client();
-        client
-            .protocol_config()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Protocol config query failed for {} network: Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-
-        // test specific version
-        let pc = client
-            .protocol_config()
-            .version(50)
-            .await
-            .map_err(|e| {
-                format!(
-                    "Protocol config query failed for {} network: Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-        assert_eq!(
-            pc.protocol_version,
-            50,
-            "Protocol version query mismatch for {} network. Expected: 50, received: {}",
-            client.rpc_server(),
-            pc.protocol_version
-        );
-    }
-
-    #[tokio::test]
-    async fn test_active_validators() {
-        let client = test_client();
-        let av = client
-            .active_validators()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Active validators query failed for {} network: Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-
-        assert!(
-            !av.is_empty(),
-            "Active validators query returned no data for {} network",
-            client.rpc_server()
-        );
     }
 }

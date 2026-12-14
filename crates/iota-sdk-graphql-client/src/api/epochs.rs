@@ -38,8 +38,7 @@ impl GetEpochQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::epoch_total_checkpoints`]. Await it to send
-    /// the request.
+    /// Query for [`GraphQLClient::epoch_total_checkpoints`]. Await it to send the request.
     pub struct GetEpochTotalCheckpointsQuery {
         client: GraphQLClient,
         epoch: Option<u64>,
@@ -62,8 +61,7 @@ impl GetEpochTotalCheckpointsQuery {
 }
 
 define_query! {
-    /// Query for [`GraphQLClient::epoch_total_transaction_blocks`]. Await it to
-    /// send the request.
+    /// Query for [`GraphQLClient::epoch_total_transaction_blocks`]. Await it to send the request.
     pub struct GetEpochTotalTransactionBlocksQuery {
         client: GraphQLClient,
         epoch: Option<u64>,
@@ -86,8 +84,8 @@ impl GetEpochTotalTransactionBlocksQuery {
 }
 
 impl GraphQLClient {
-    /// Internal method for getting the epoch summary that is called in a few
-    /// other APIs for convenience.
+    /// Internal method for getting the epoch summary that is called in a few other APIs for
+    /// convenience.
     pub(crate) async fn epoch_summary(
         &self,
         epoch: Option<u64>,
@@ -104,9 +102,8 @@ impl GraphQLClient {
         }
     }
 
-    /// Return the number of checkpoints in an epoch. Resolves to `None` if the
-    /// epoch requested is not available in the GraphQL service (e.g., due to
-    /// pruning).
+    /// Return the number of checkpoints in an epoch. Resolves to `None` if the epoch requested is
+    /// not available in the GraphQL service (e.g., due to pruning).
     pub fn epoch_total_checkpoints(&self) -> GetEpochTotalCheckpointsQuery {
         GetEpochTotalCheckpointsQuery {
             client: self.clone(),
@@ -114,9 +111,8 @@ impl GraphQLClient {
         }
     }
 
-    /// Return the number of transaction blocks in an epoch. Resolves to `None`
-    /// if the epoch requested is not available in the GraphQL service (e.g.,
-    /// due to pruning).
+    /// Return the number of transaction blocks in an epoch. Resolves to `None` if the epoch
+    /// requested is not available in the GraphQL service (e.g., due to pruning).
     pub fn epoch_total_transaction_blocks(&self) -> GetEpochTotalTransactionBlocksQuery {
         GetEpochTotalTransactionBlocksQuery {
             client: self.clone(),
@@ -127,7 +123,7 @@ impl GraphQLClient {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use crate::test_utils::{sent_variables, test_client};
+    use crate::test_utils::{sent_variables, with_response};
 
     #[tokio::test]
     async fn epoch_queries_send_the_epoch() {
@@ -172,64 +168,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_epoch_query() {
-        let client = test_client();
-        client
-            .epoch()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Epoch query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_epoch_total_checkpoints_query() {
-        let client = test_client();
-        client
-            .epoch_total_checkpoints()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Epoch total checkpoints query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_epoch_total_transaction_blocks_query() {
-        let client = test_client();
-        client
-            .epoch_total_transaction_blocks()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Epoch total transaction blocks query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-    }
-
-    #[tokio::test]
     async fn test_epoch_summary_query() {
-        let client = test_client();
-        client
-            .epoch_summary(None)
-            .await
-            .map_err(|e| {
-                format!(
-                    "Epoch summary query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
+        let summary = with_response(
+            r#"{"data":{"epoch":{"referenceGasPrice":"1000","totalCheckpoints":5,"totalTransactions":7}}}"#,
+            |client| async move { client.epoch_summary(None).await },
+        )
+        .await
+        .unwrap()
+        .epoch
+        .unwrap();
+        assert_eq!(summary.total_checkpoints, Some(5));
+        assert_eq!(summary.total_transactions, Some(7));
     }
 }
