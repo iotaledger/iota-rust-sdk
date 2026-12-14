@@ -25,6 +25,7 @@ jobs:
           filters: |
             isBindings:
               - ".github/workflows/bindings.yml"
+              - ".github/actions/start-local-network/**"
               - "bindings/**"
               - "crates/iota-sdk-ffi/**"
               - "Makefile"

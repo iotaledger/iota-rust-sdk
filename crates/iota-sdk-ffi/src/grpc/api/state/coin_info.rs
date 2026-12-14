@@ -258,6 +258,9 @@ impl GrpcClient {
     ///
     /// `coin_type` is the inner type `T` of `Coin<T>`, e.g. `0x2::iota::IOTA`, not the `Coin<T>`
     /// wrapper.
+    ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
     pub async fn coin_info(&self, coin_type: &StructTag) -> Result<GrpcCoinInfo> {
         (&self
             .client()

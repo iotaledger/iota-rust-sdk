@@ -79,3 +79,62 @@ input SmartAccountFilter {
 	"""
 	keyId: String!
 }
+
+# Ledger views, iotaledger/iota#13974.
+extend type Query {
+	"""
+	View on the ledger that object queries read.
+	
+	This applies to objects, coins, balances, dynamic fields and name registrations.
+	
+	A `LIVE` view always reads the latest state of objects. In this case `max` represents the
+	latest fully indexed checkpoint in the database. This implies that two consecutive pages
+	of results might not reflect the same state of the ledger.
+	
+	A `CONSISTENT` view reads a pinned snapshot of objects at any checkpoint
+	from `min` to `max`.
+	"""
+	ledgerView: LedgerView!
+}
+
+"""
+View on the ledger that object queries read.
+
+This applies to objects, coins, balances, dynamic fields and name registrations.
+
+A `LIVE` view always reads the latest state of objects. In this case `max` represents the
+latest fully indexed checkpoint in the database. This implies that two consecutive pages
+of results might not reflect the same state of the ledger.
+
+A `CONSISTENT` view reads a pinned snapshot of objects at any checkpoint
+from `min` to `max`.
+"""
+type LedgerView {
+	"""
+	Whether the view is live or consistent.
+	"""
+	kind: LedgerViewKind!
+	"""
+	The lowest checkpoint of a consistent view, or `null` for a live view.
+	"""
+	min: Checkpoint
+	"""
+	The latest fully indexed checkpoint in the database when the view is live,
+	or the highest checkpoint of a consistent view.
+	"""
+	max: Checkpoint
+}
+
+"""
+The kind of a view on the ledger.
+"""
+enum LedgerViewKind {
+	"""
+	Rolling view over the latest state of objects.
+	"""
+	LIVE
+	"""
+	Consistent view at any checkpoint in a range.
+	"""
+	CONSISTENT
+}

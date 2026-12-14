@@ -26,8 +26,13 @@ const MAX_ERROR_BODY_BYTES: usize = 512;
 /// Render a response body as a truncated, UTF-8-lossy string suitable for inclusion in an error
 /// message.
 fn truncated_body(bytes: &[u8]) -> String {
-    let truncated = bytes.len() > MAX_ERROR_BODY_BYTES;
-    let slice = &bytes[..bytes.len().min(MAX_ERROR_BODY_BYTES)];
+    truncated(bytes, MAX_ERROR_BODY_BYTES)
+}
+
+/// Render the first `max` bytes of `bytes` as a UTF-8-lossy string.
+pub(crate) fn truncated(bytes: &[u8], max: usize) -> String {
+    let truncated = bytes.len() > max;
+    let slice = &bytes[..bytes.len().min(max)];
     let mut body = String::from_utf8_lossy(slice).into_owned();
     if truncated {
         body.push_str("… (truncated)");
@@ -164,6 +169,10 @@ pub enum GraphQLError {
     /// The subscription transport failed.
     #[error("subscription error: {0}")]
     Subscription(#[source] BoxError),
+    /// The subscription's TLS could not be set up: no rustls crypto provider is available, or no
+    /// root certificates could be loaded. A subscription ends after this error.
+    #[error("subscription TLS setup failed: {0}")]
+    SubscriptionTls(#[source] BoxError),
     /// The subscription server dropped `count` payloads before the next one because the client
     /// could not keep up. The stream continues after this error.
     #[error("subscription lagged: {count} payload(s) dropped by the server")]

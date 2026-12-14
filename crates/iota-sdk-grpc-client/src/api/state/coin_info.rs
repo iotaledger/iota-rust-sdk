@@ -39,6 +39,11 @@ impl GetCoinInfoQuery {
 impl GrpcClient {
     /// Get information about a coin type.
     ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// ([`WaitForTransaction::Finalized`]).
+    ///
+    /// [`WaitForTransaction::Finalized`]: iota_transaction_builder::WaitForTransaction::Finalized
+    ///
     /// Returns the [`GetCoinInfoResponse`] proto type with metadata, treasury, and regulation
     /// information for the specified coin type.
     ///

@@ -27,17 +27,17 @@ fetch-compiled-packages: ## Fetch the compiled Move packages if missing or out o
 clippy: ## Run Clippy linter
 	cargo clippy --all-features --all-targets
 
-# `iota-sdk-ledger` has no release to diff against until it is first published.
 .PHONY: semver-checks
 semver-checks: ## Check the published crates for breaking API changes
-	cargo semver-checks --workspace --exclude iota-sdk-ledger
+	cargo semver-checks --workspace
 
 .PHONY: test
 test: fetch-compiled-packages ## Run unit tests
 	cargo nextest run --all-features --workspace \
-		--exclude iota-sdk-graphql-client --exclude integration-tests \
+		--exclude integration-tests \
 		--exclude polling-indexer --exclude capture-move-type-fixtures
 	cargo nextest run --no-default-features -p iota-sdk-grpc-client https_without_tls_ring
+	cargo nextest run --no-default-features -p iota-sdk-graphql-client https_skips_the_environment_proxy_without_tls
 
 .PHONY: test-docs
 test-docs: ## Run doc tests
@@ -50,10 +50,9 @@ build-docs: ## Build docs
 package_%.json: crates/integration-tests/%/Move.toml crates/integration-tests/%/sources/*.move ## Generate JSON files for tests
 	cd crates/integration-tests/$(*F) && iota move build --ignore-chain --allow-view-function true --dump-bytecode-as-base64 | grep '^{' > ../../$@
 
-.PHONY: test-with-localnet
-test-with-localnet: package_test_example_v1.json package_test_example_v2.json ## Run tests with localnet
-	cargo nextest run -p iota-sdk-graphql-client -p integration-tests
-	cargo nextest run --no-default-features -p iota-sdk-graphql-client
+.PHONY: integration-test
+integration-test: package_test_example_v1.json package_test_example_v2.json ## Run the integration tests (needs a running localnet)
+	cargo nextest run -p integration-tests
 
 .PHONY: speculos-start
 speculos-start: ## Start the Speculos emulator with the IOTA Ledger app

@@ -370,6 +370,9 @@ mod tests {
             "TransactionDependencyInput",
             "smartAccounts",
             "SmartAccountFilter",
+            "ledgerView:",
+            "LedgerView",
+            "LedgerViewKind",
         ] {
             assert!(!schema.contains(name), "`{name}` is still in the schema");
         }

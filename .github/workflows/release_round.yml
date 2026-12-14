@@ -88,8 +88,8 @@ jobs:
           # develop requires signed commits, which a merge commit or a rebase
           # merge would bring in as they are
           sign-commits: true
-          commit-message: "release: release round ${{ env.DATE }}"
-          title: "release: release round ${{ env.DATE }}"
+          commit-message: "release: ${{ env.DATE }}"
+          title: "release: ${{ env.DATE }}"
           body-path: ${{ runner.temp }}/body.md
           branch: release/round/${{ env.DATE }}
           base: develop
