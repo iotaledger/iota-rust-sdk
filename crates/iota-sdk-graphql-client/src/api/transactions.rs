@@ -935,14 +935,23 @@ mod tests {
         let transaction = test_transaction();
         let signature = test_signature();
         let effects: TransactionEffects = arbitrary();
-        let (requests, result) = scripted(vec![executed(&effects)], |client| async move {
-            client
-                .execute_transaction(&[signature], &transaction)
-                .wait_for(WaitForTransaction::IndexedOnNode)
-                .await
-        })
+        let (requests, result) = scripted(
+            vec![
+                executed(&effects),
+                json!({ "data": null, "errors": [{ "message": "boom" }] }),
+            ],
+            |client| async move {
+                client
+                    .execute_transaction(&[signature], &transaction)
+                    .wait_for(WaitForTransaction::IndexedOnNode)
+                    .await
+            },
+        )
         .await;
-        assert!(result.is_err());
+        let Err(GraphQLError::Query(errors)) = result else {
+            panic!("expected GraphQLError::Query, got {result:?}");
+        };
+        assert_eq!(errors[0].message, "boom");
         assert_eq!(
             requests[1].operation,
             "TransactionBlockIndexedQueryFragment"
