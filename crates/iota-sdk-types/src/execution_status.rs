@@ -130,7 +130,8 @@ fn display_congested_objects(objects: &[ObjectId]) -> impl core::fmt::Display + 
 // determines its BCS discriminant (the integer sent over the wire).
 // Reordering or inserting variants will break protocol compatibility.
 // New variants MUST be added at the end.
-// The `execution_error_bcs_discriminants` snapshot test enforces this.
+// CI enforces this through `bcs-schema.abnf`: `make bcs-schema` regenerates it, and a changed
+// discriminant fails the dirty check. Variants behind `unstable` are not in the schema.
 /// # BCS
 ///
 /// The BCS serialized form of this type is specified in
