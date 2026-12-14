@@ -781,13 +781,14 @@ impl<C, L> TransactionBuilder<C, L> {
         self.reset()
     }
 
-    /// Transfer coins to a recipient address. Multiple coins are merged into the first one.
+    /// Transfer coins to a recipient address.
+    ///
+    /// The selected coins are merged into the first one, and the `amount` is then split off that
+    /// merged coin and sent to the recipient.
+    /// If `amount` is `None`, the entire coins are transferred.
     ///
     /// The `amount` parameter specifies the quantity in NANOS, where 1 IOTA equals 1_000_000_000
     /// NANOS.
-    /// If `amount` is provided, that amount is split from the first coin and sent. The remainder
-    /// stays in that coin.
-    /// If `amount` is `None`, the entire coins are transferred.
     ///
     /// All provided coins must have the same coin type. Mixing coins of different types will result
     /// in an error.
