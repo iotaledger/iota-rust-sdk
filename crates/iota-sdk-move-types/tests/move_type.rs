@@ -1,7 +1,7 @@
 // Copyright (c) 2026 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-//! The type tags of the mirrors that can be dynamic field keys. Dynamic field IDs are hashed from
+//! The type tags of mirrors with a hand-written `MoveType` impl. Dynamic field IDs are hashed from
 //! the key's type tag, so these must not change.
 
 use iota_sdk_move_types::{
