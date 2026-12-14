@@ -108,4 +108,4 @@ enum TransactionKind {
 }
 ```
 
-Definitions nested in a gated message are gated by its predicate too. A field or method using a gated message or enum must only exist when that type does, and the build fails otherwise. Oneof members can't be gated. Remove the option and regenerate once the definition is served on testnet and mainnet.
+Definitions nested in a gated message are gated by its predicate too. A field or method using a gated message or enum must only exist when that type does, and the build fails otherwise. Oneof members can't be gated. Remove the option and regenerate once the definition is served on testnet or mainnet.
