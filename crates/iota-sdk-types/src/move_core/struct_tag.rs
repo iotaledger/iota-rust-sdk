@@ -373,18 +373,14 @@ impl StructTag {
         package_metadata::PackageMetadataV1,
         package_metadata::PackageMetadataKey,
         module_metadata::ModuleMetadata,
-        account::AuthenticatorFunctionRefV1Key
-    );
-    add_struct_tag_ctor!(@with_module FRAMEWORK, deny_list::ConfigKey, deny_list::AddressKey, deny_list::GlobalPauseKey);
-    #[cfg(feature = "unstable")]
-    add_struct_tag_ctor!(
-        FRAMEWORK,
+        account::AuthenticatorFunctionRefV1Key,
         smart_account::SmartAccount,
         builtin_authenticator_functions::PublicKeyFieldName,
         builtin_authenticator_functions::PublicKeyAttached,
         builtin_authenticator_functions::PublicKeyDetached,
         builtin_authenticator_functions::PublicKeyRotated
     );
+    add_struct_tag_ctor!(@with_module FRAMEWORK, deny_list::ConfigKey, deny_list::AddressKey, deny_list::GlobalPauseKey);
     add_struct_tag_ctor!(
         SYSTEM,
         iota_system::IotaSystemState,
@@ -532,7 +528,6 @@ mod tests {
         assert!(!recv_no_params.is_transfer_receiving());
     }
 
-    #[cfg(feature = "unstable")]
     #[test]
     fn builtin_authenticator_event_tags() {
         for (tag, expected) in [

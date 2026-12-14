@@ -363,13 +363,7 @@ mod tests {
             include_str!("../unstable.graphql"),
         );
         for name in [
-            "AccountClaimKind",
-            "ClaimAccountTransaction",
-            "SmartAccountClaim",
-            "CLAIM_ACCOUNT",
             "TransactionDependencyInput",
-            "smartAccounts",
-            "SmartAccountFilter",
             "ledgerView:",
             "LedgerView",
             "LedgerViewKind",

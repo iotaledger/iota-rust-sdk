@@ -2171,7 +2171,6 @@ pub mod account {
 }
 
 /// Types from `0x2::signature_scheme`.
-#[cfg(feature = "unstable")]
 pub mod signature_scheme {
     /// Rust version of the Move `iota::signature_scheme::SignatureScheme` type.
     ///
@@ -2272,7 +2271,6 @@ pub mod signature_scheme {
 }
 
 /// Types from `0x2::public_key`.
-#[cfg(feature = "unstable")]
 pub mod public_key {
     use super::signature_scheme::{AccountSignatureSchemeError, SignatureScheme};
 
@@ -3006,7 +3004,6 @@ pub mod public_key {
 }
 
 /// Types from `0x2::builtin_authenticator_functions`.
-#[cfg(feature = "unstable")]
 pub mod builtin_authenticator_functions {
     use iota_types::ObjectId;
 
@@ -3162,7 +3159,6 @@ pub mod builtin_authenticator_functions {
 }
 
 /// Types from `0x2::smart_account`.
-#[cfg(feature = "unstable")]
 pub mod smart_account {
     use super::{authenticator_function::AuthenticatorFunctionRefV1, object::UID};
 

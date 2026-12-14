@@ -134,7 +134,6 @@ pub struct GetCoinInfoResponse {
 }
 /// Request message for `StateService.ListSmartAccountsByKey`.
 #[allow(clippy::all)]
-#[cfg(feature = "unstable")]
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListSmartAccountsByKeyRequest {
@@ -169,7 +168,6 @@ pub struct ListSmartAccountsByKeyRequest {
 }
 /// Response message for `StateService.ListSmartAccountsByKey`.
 #[allow(clippy::all)]
-#[cfg(feature = "unstable")]
 #[non_exhaustive]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListSmartAccountsByKeyResponse {
@@ -361,7 +359,6 @@ pub mod state_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
-        #[cfg(feature = "unstable")]
         pub async fn list_smart_accounts_by_key(
             &mut self,
             request: impl tonic::IntoRequest<super::ListSmartAccountsByKeyRequest>,
@@ -433,7 +430,6 @@ pub mod state_service_server {
         > {
             Err(tonic::Status::unimplemented("Not yet implemented"))
         }
-        #[cfg(feature = "unstable")]
         async fn list_smart_accounts_by_key(
             &self,
             request: tonic::Request<super::ListSmartAccountsByKeyRequest>,
@@ -657,7 +653,6 @@ pub mod state_service_server {
                     };
                     Box::pin(fut)
                 }
-                #[cfg(feature = "unstable")]
                 "/iota.grpc.v1.state_service.StateService/ListSmartAccountsByKey" => {
                     #[allow(non_camel_case_types)]
                     struct ListSmartAccountsByKeySvc<T: StateService>(pub Arc<T>);

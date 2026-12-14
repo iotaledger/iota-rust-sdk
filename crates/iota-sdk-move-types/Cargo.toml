@@ -28,28 +28,24 @@ rustdoc-args = [
 default = []
 bcs-schema = ["dep:iota-bcs-schema", "serde"]
 # Check that the bytes of an account public key are a point on the curve.
-crypto = []
-hash = ["iota-types/hash"]
-serde = ["dep:bcs", "dep:serde", "dep:thiserror", "iota-types/serde"]
-# Unstable APIs that may change or be removed in any release.
-unstable = [
-  # TODO Move the crypto deps to the crypto feature when stabilizing
-  "crypto",
+crypto = [
   "dep:iota-crypto",
-  "dep:thiserror",
   "iota-crypto/ed25519",
   "iota-crypto/secp256k1",
   "iota-crypto/secp256r1",
-  "iota-types/unstable",
   "serde",
 ]
+hash = ["iota-types/hash"]
+serde = ["dep:bcs", "dep:serde", "iota-types/serde"]
+# Unstable APIs that may change or be removed in any release.
+unstable = ["iota-types/unstable"]
 
 [dependencies]
 # external dependencies
 bcs = { workspace = true, optional = true }
 paste = { workspace = true }
 serde = { workspace = true, features = ["derive"], optional = true }
-thiserror = { workspace = true, optional = true }
+thiserror.workspace = true
 variadics_please.workspace = true
 
 # internal dependencies

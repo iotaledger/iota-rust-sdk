@@ -10,7 +10,6 @@ mod transaction_builder_client;
 // Re-export feature-gated query builders
 #[cfg(feature = "move-types")]
 pub use api::state::move_objects::{ListOwnedMoveObjectsQuery, OwnedMoveObject};
-#[cfg(feature = "unstable")]
 pub use api::state::smart_accounts_by_key::{
     ListSmartAccountIdsByKeyQuery, ListSmartAccountsByKeyQuery,
 };

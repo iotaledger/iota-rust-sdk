@@ -11,5 +11,4 @@ pub mod dynamic_fields;
 #[cfg(feature = "move-types")]
 pub mod move_objects;
 pub mod owned_objects;
-#[cfg(feature = "unstable")]
 pub mod smart_accounts_by_key;
