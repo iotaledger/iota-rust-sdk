@@ -106,7 +106,7 @@ fn expected_entries() -> Vec<Entry> {
     // macro-expansion time into `Shape::TypeParameter(0)`, so the body of `move_shape()` never
     // references the chosen type. `()` keeps the instantiation noise-free.
     use Package::*;
-    vec![
+    let mut entries = vec![
         // -- 0x2 iota-framework -----------------------------------------------
         entry!(IotaFramework, "object", "ID", iota_framework::object::ID),
         entry!(IotaFramework, "object", "UID", iota_framework::object::UID),
@@ -1194,7 +1194,19 @@ fn expected_entries() -> Vec<Entry> {
             "StorageDepositReturnUnlockCondition",
             stardust::storage_deposit_return_unlock_condition::StorageDepositReturnUnlockCondition
         ),
-    ]
+    ];
+    entries.extend(unstable_entries());
+    entries
+}
+
+#[cfg(feature = "unstable")]
+fn unstable_entries() -> Vec<Entry> {
+    Vec::new()
+}
+
+#[cfg(not(feature = "unstable"))]
+fn unstable_entries() -> Vec<Entry> {
+    Vec::new()
 }
 
 // ---------------------------------------------------------------------------
