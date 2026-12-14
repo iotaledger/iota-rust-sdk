@@ -65,6 +65,10 @@ fn move_stdlib_value_types() {
         Option::<ID>::type_tag().to_string(),
         "0x1::option::Option<0x2::object::ID>"
     );
+    assert_eq!(
+        Option::<u64>::type_tag().to_string(),
+        "0x1::option::Option<u64>"
+    );
     assert_eq!(TypeName::type_tag().to_string(), "0x1::type_name::TypeName");
     assert_eq!(UQ32_32::type_tag().to_string(), "0x1::uq32_32::UQ32_32");
     assert_eq!(UQ64_64::type_tag().to_string(), "0x1::uq64_64::UQ64_64");
@@ -78,7 +82,15 @@ fn framework_value_types() {
         "0x2::vec_set::VecSet<0x2::object::ID>"
     );
     assert_eq!(
+        VecSet::<u8>::type_tag().to_string(),
+        "0x2::vec_set::VecSet<u8>"
+    );
+    assert_eq!(
         Entry::<ID, u64>::type_tag().to_string(),
         "0x2::vec_map::Entry<0x2::object::ID, u64>"
+    );
+    assert_eq!(
+        Entry::<u64, ID>::type_tag().to_string(),
+        "0x2::vec_map::Entry<u64, 0x2::object::ID>"
     );
 }
