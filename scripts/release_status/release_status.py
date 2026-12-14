@@ -6,7 +6,8 @@ the version in its Cargo.toml (`<crate>-v<version>`), which the release
 workflow creates when a release PR is merged. A crate is due for a release
 when, since that tag:
 
-- a file that `cargo package` ships changed (the commits are listed), or
+- a file that `cargo package` ships, other than the changelog, changed (the
+  commits are listed), or
 - a `[workspace.dependencies]` entry it inherits moved out of the caret range
   of the published requirement, so the published crate can't follow the bump.
 
@@ -17,6 +18,9 @@ too, while a pre-release of another version, such as `1.1.0-rc.1`, is not.
 A dependent that needed adapting to a dependency change shows that as a
 change of its own; an unchanged dependent ships the source the workspace
 already builds against the new dependency.
+
+The changelog ships too, but the release PR is what writes it, so a change
+after the tag only corrects past entries and goes out with the next release.
 
 The one exception is the BCS schema of `iota-sdk-types`: when its
 `bcs-schema.abnf` changed since a release of the gRPC client or GraphQL
@@ -41,6 +45,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # Files cargo generates into the package; they have no counterpart in git.
 GENERATED = {".cargo_vcs_info.json", "Cargo.lock", "Cargo.toml.orig"}
+# Shipped files whose changes don't call for a release.
+IGNORED = {"CHANGELOG.md"}
 # Leading version of a requirement such as `1.0.0-rc.1`, `0.3` or `^1`, with
 # its pre-release tag when it has one.
 VERSION = re.compile(r"(\d+(?:\.\d+){0,2})(-[0-9A-Za-z.-]+)?")
@@ -98,6 +104,8 @@ class Crate:
     version_tagged: bool = True
     # Changed files that ship in the package, relative to the crate root.
     changed: list[str] = field(default_factory=list)
+    # Changed files in `IGNORED`.
+    ignored: list[str] = field(default_factory=list)
     # Changed files that don't ship (nested packages, excluded paths).
     unpackaged: list[str] = field(default_factory=list)
     # (short hash, subject) of the commits touching `changed`.
@@ -139,12 +147,14 @@ class Crate:
             reasons.append("schema")
         if reasons:
             return reasons
-        ignored = []
+        skipped = []
+        if self.ignored:
+            skipped.append("changelog changes")
         if self.unpackaged:
-            ignored.append("unpackaged changes")
+            skipped.append("unpackaged changes")
         if self.manifest or self.deps_due:
-            ignored.append("compatible bumps")
-        return [" and ".join(ignored) + " only"] if ignored else []
+            skipped.append("compatible bumps")
+        return [" and ".join(skipped) + " only"] if skipped else []
 
 
 def load_crates() -> dict[str, Crate]:
@@ -274,6 +284,9 @@ def inspect_crate(crate: Crate, rev: str, crates: dict[str, Crate]) -> None:
     for line in diff.splitlines():
         status, path = line.split("\t", 1)
         rel = path[len(crate.dir) + 1 :]
+        if rel in IGNORED:
+            crate.ignored.append(rel)
+            continue
         # A deleted file is not in today's package listing, so fall back to
         # whether it lived in a nested package at the tag.
         shipped = not rel.startswith(nested) if status == "D" else rel in packaged
@@ -336,6 +349,8 @@ def report(crates: dict[str, Crate], order: list[str], rev: str, quiet: bool) ->
             print(f"    workspace dependency {key}: {change}")
         if crate.deps_due:
             print(f"    depends on crates due for release: {', '.join(crate.deps_due)}")
+        if crate.ignored:
+            print(f"    ignored: {', '.join(crate.ignored)}")
         if crate.unpackaged:
             print(f"    not shipped, ignored: {', '.join(crate.unpackaged)}")
     due = [name for name in order if crates[name].due]
@@ -358,6 +373,7 @@ def to_json(crates: dict[str, Crate], order: list[str]) -> list[dict]:
                 "reasons": crate.reasons,
                 "commits": [{"sha": sha, "subject": subject} for sha, subject in crate.commits],
                 "changed": crate.changed,
+                "ignored": crate.ignored,
                 "unpackaged": crate.unpackaged,
                 "workspace_dependencies": {
                     key: {"change": change, "compatible": compatible}

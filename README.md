@@ -4,10 +4,6 @@
 
 A Rust SDK for integrating with the [IOTA blockchain](https://docs.iota.org/).
 
-> [!NOTE]
-> This project is under development and many features may still be under
-> development or missing.
-
 ## Overview
 
 This repository contains a collection of libraries for integrating with the IOTA blockchain.

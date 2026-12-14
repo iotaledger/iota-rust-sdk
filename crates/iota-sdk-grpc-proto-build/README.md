@@ -83,3 +83,29 @@ Both options accept a comma-separated list of accessor types:
 - `default` - Generates only `const_default()` and `default_instance()` helper functions
   - **Note:** Cannot be combined with `getter` or `all` (redundant, since getter includes defaults)
   - **Use case:** For fields that need default helpers but don't want getter methods (e.g., `"set,with,default"`)
+
+## Feature-Gated Definitions
+
+A message, field, enum variant or RPC method can be compiled only when a `cfg` predicate holds, written as inside `#[cfg(...)]`. Use it to put definitions the node only serves on devnet behind the `unstable` feature of `iota-sdk-grpc-types`:
+
+```protobuf
+service StateService {
+  rpc ListSmartAccountsByKey(ListSmartAccountsByKeyRequest) returns (ListSmartAccountsByKeyResponse) {
+    option (iota.grpc.method_cfg) = 'feature = "unstable"';
+  }
+}
+
+message ListSmartAccountsByKeyRequest {
+  option (iota.grpc.message_cfg) = 'feature = "unstable"';
+}
+
+message Object {
+  optional bytes new_field = 9 [(iota.grpc.field_cfg) = 'any(feature = "unstable", test)'];
+}
+
+enum TransactionKind {
+  CLAIM_ACCOUNT = 8 [(iota.grpc.enum_variant_cfg) = 'feature = "unstable"'];
+}
+```
+
+Definitions nested in a gated message are gated by its predicate too. A field or method using a gated message or enum must only exist when that type does, and the build fails otherwise. Oneof members can't be gated. Remove the option and regenerate once the definition is served on testnet and mainnet.

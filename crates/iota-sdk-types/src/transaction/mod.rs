@@ -1973,6 +1973,9 @@ pub struct MoveCall {
     /// The package containing the module and function.
     pub package: ObjectId,
     /// The specific module in the package containing the function.
+    ///
+    /// This name is not validated when the command is deserialized from BCS, so it may not be a
+    /// valid Move identifier.
     #[cfg_attr(
         feature = "serde",
         serde(deserialize_with = "serialization::deserialize_ident_unchecked")

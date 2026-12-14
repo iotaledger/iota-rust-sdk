@@ -26,6 +26,7 @@ The **IOTA Rust SDK** is a modular software development kit for integrating with
 9. **Feature flags matter** — the umbrella `iota-sdk` gates everything behind features. Check what's enabled for the code you're modifying before assuming an item exists.
 10. **NEVER hand-edit generated gRPC types** under `crates/iota-sdk-grpc-types/src/proto/` — they are build output. Changes go into the proto sources / `update_grpc_types.sh`.
 11. **Gate devnet-only features behind `unstable`** — new APIs for node features that are still in development or only live on devnet go behind `#[cfg(feature = "unstable")]`. Remove the gate once the feature is deployed to testnet/mainnet.
+12. **Put tests that need a network in `crates/integration-tests`** — a test that talks to a node, whether a localnet or a public network, goes there, never into a crate's unit tests: `make test` must pass with no network, and `make integration-test` runs `integration-tests` against a localnet. A unit test that only checks what a client sends or how it handles a response uses a local mock server instead.
 
 ## Repository Structure
 
@@ -60,7 +61,7 @@ The `iota-sdk` umbrella crate exposes the other crates via modules gated by feat
 # Lint, format, tests
 make test                        # Unit tests (nextest)
 make test-docs                   # Doc tests
-make test-with-localnet          # Tests requiring a running localnet
+make integration-test            # Tests requiring a running localnet
 make clippy                      # Clippy
 make fmt                         # Format Rust code (requires nightly)
 make check-fmt                   # Verify Rust formatting

@@ -7,8 +7,8 @@
 //! Unlike the paginated `events` / `transactions` page methods, these stream data as it arrives.
 //! The stream transparently reconnects on disconnect, resuming from the last item it delivered via
 //! the subscription's `startAfter` cursor. It only ends after yielding
-//! [`GraphQLError::OutdatedClient`], since reconnecting would fail the same way until the SDK is
-//! upgraded.
+//! [`GraphQLError::OutdatedClient`] or [`GraphQLError::SubscriptionTls`], since reconnecting would
+//! fail the same way until the SDK is upgraded or the build or system is fixed.
 
 use std::{future::Future, time::Duration};
 
@@ -19,7 +19,7 @@ use reqwest::Url;
 
 use crate::{
     GraphQLClient,
-    client::response_to_result,
+    client::{mask_credentials, response_to_result},
     error::{GraphQLError, GraphQLResult, query_error},
     query_types::{
         Event, EventSubscriptionPayload, EventsSubscription, EventsSubscriptionArgs,
@@ -83,14 +83,18 @@ impl EventsSubscriptionBuilder {
     }
 
     /// Open the subscription. The stream yields events as they arrive and reconnects automatically
-    /// on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`].
+    /// on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`] or
+    /// [`GraphQLError::SubscriptionTls`].
     pub fn subscribe(self) -> impl Stream<Item = GraphQLResult<Event>> + Unpin {
         let Self {
             client,
             filter,
             start_after,
         } = self;
+        let url = client.ws_url().ok().map(|url| mask_credentials(&url));
         reconnecting_subscription(
+            "EventsSubscription",
+            url,
             move |cursor| {
                 let filter = filter.clone().map(Into::into);
                 let client = client.clone();
@@ -163,14 +167,18 @@ impl TransactionsSubscriptionBuilder {
     }
 
     /// Open the subscription. The stream yields transactions as they arrive and reconnects
-    /// automatically on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`].
+    /// automatically on disconnect. It ends after yielding [`GraphQLError::OutdatedClient`] or
+    /// [`GraphQLError::SubscriptionTls`].
     pub fn subscribe(self) -> impl Stream<Item = GraphQLResult<SignedTransaction>> + Unpin {
         let Self {
             client,
             filter,
             start_after,
         } = self;
+        let url = client.ws_url().ok().map(|url| mask_credentials(&url));
         reconnecting_subscription(
+            "TransactionsSubscription",
+            url,
             move |cursor| {
                 let filter = filter.clone().map(Into::into);
                 let client = client.clone();
@@ -287,7 +295,9 @@ impl GraphQLClient {
 /// constructor argument instead.
 #[cfg(not(target_arch = "wasm32"))]
 async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection + Send + 'static> {
-    use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue};
+    use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http::HeaderValue};
+
+    use crate::version_check::check_client_version;
 
     let mut request = url
         .as_str()
@@ -297,10 +307,44 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
         "Sec-WebSocket-Protocol",
         HeaderValue::from_static(WS_PROTOCOL),
     );
-    let (connection, response) = tokio_tungstenite::connect_async(request)
-        .await
-        .map_err(GraphQLError::subscription)?;
-    crate::version_check::check_client_version(response.headers())?;
+    #[cfg(any(feature = "tls-ring", feature = "tls-aws-lc"))]
+    let connector = if url.scheme() == "wss" {
+        let tls = crate::tls::websocket_tls_config()
+            .map_err(|error| GraphQLError::SubscriptionTls(error.into()))?;
+        Some(tokio_tungstenite::Connector::Rustls(std::sync::Arc::new(
+            tls,
+        )))
+    } else {
+        None
+    };
+    // Without a provider feature `tokio-tungstenite` builds its own rustls
+    // configuration from the process-default provider, which has to be
+    // installed already.
+    #[cfg(not(any(feature = "tls-ring", feature = "tls-aws-lc")))]
+    let connector = {
+        if url.scheme() == "wss" && rustls::crypto::CryptoProvider::get_default().is_none() {
+            return Err(GraphQLError::SubscriptionTls(
+                "`wss` needs a rustls crypto provider: enable the `tls-ring` or `tls-aws-lc` \
+                 feature, or install one for the process"
+                    .into(),
+            ));
+        }
+        None
+    };
+    let (connection, response) =
+        tokio_tungstenite::connect_async_tls_with_config(request, None, false, connector)
+            .await
+            .map_err(|error| {
+                // A refused upgrade can still name a minimum SDK version, and reconnecting would
+                // not get past it either.
+                if let tungstenite::Error::Http(response) = &error
+                    && let Err(outdated) = check_client_version(response.headers())
+                {
+                    return outdated;
+                }
+                GraphQLError::subscription(error)
+            })?;
+    check_client_version(response.headers())?;
     Ok(connection)
 }
 
@@ -317,8 +361,10 @@ async fn connect(url: &Url) -> GraphQLResult<impl graphql_ws_client::Connection 
 /// `connect` is called with the current resume cursor on every (re)connection and must yield a
 /// stream of decoded [`Outcome`]s. Connection and transport errors are surfaced to the consumer and
 /// then trigger a backed-off reconnect. The stream only ends after yielding
-/// [`GraphQLError::OutdatedClient`].
+/// [`GraphQLError::OutdatedClient`] or [`GraphQLError::SubscriptionTls`].
 fn reconnecting_subscription<'a, T, C, Fut, S>(
+    operation: &'static str,
+    url: Option<Url>,
     connect: C,
     initial_cursor: Option<String>,
 ) -> impl Stream<Item = GraphQLResult<T>> + Unpin + 'a
@@ -329,38 +375,64 @@ where
     S: Stream<Item = GraphQLResult<Outcome<T>>> + Unpin + 'a,
 {
     Box::pin(async_stream::stream! {
+        let span = tracing::debug_span!(
+            "subscription",
+            "graphql.operation.name" = operation,
+            "url.full" = url.map(tracing::field::display),
+        );
         let mut cursor = initial_cursor;
         let mut backoff = INITIAL_BACKOFF;
         loop {
             match connect(cursor.clone()).await {
                 Ok(mut subscription) => {
-                    while let Some(item) = subscription.next().await {
-                        match item {
-                            Ok(Outcome::Item { value, cursor: next }) => {
+                    span.in_scope(|| tracing::debug!(cursor = cursor.as_deref(), "connected"));
+                    loop {
+                        match subscription.next().await {
+                            Some(Ok(Outcome::Item { value, cursor: next })) => {
                                 if next.is_some() {
                                     cursor = next;
                                 }
                                 backoff = INITIAL_BACKOFF;
                                 yield Ok(value);
                             }
-                            // A negative count cannot happen; report 0 rather than its magnitude.
-                            Ok(Outcome::Lagged(count)) => yield Err(GraphQLError::Lagged {
-                                count: u32::try_from(count).unwrap_or(0),
-                            }),
-                            Ok(Outcome::Skip) => {}
-                            Err(error) => {
+                            Some(Ok(Outcome::Lagged(count))) => {
+                                span.in_scope(|| tracing::debug!(count, "lagged"));
+                                // A negative count cannot happen; report 0 rather than its magnitude.
+                                yield Err(GraphQLError::Lagged {
+                                    count: u32::try_from(count).unwrap_or(0),
+                                });
+                            }
+                            Some(Ok(Outcome::Skip)) => {}
+                            Some(Err(error)) => {
+                                span.in_scope(|| tracing::debug!(%error, "failed"));
                                 yield Err(error);
+                                break;
+                            }
+                            None => {
+                                span.in_scope(|| tracing::debug!("closed by server"));
                                 break;
                             }
                         }
                     }
                 }
-                Err(error @ GraphQLError::OutdatedClient { .. }) => {
+                Err(error) => {
+                    span.in_scope(|| tracing::debug!(%error, "connect failed"));
+                    let fatal = matches!(
+                        error,
+                        GraphQLError::OutdatedClient { .. } | GraphQLError::SubscriptionTls(_)
+                    );
                     yield Err(error);
-                    return;
+                    if fatal {
+                        return;
+                    }
                 }
-                Err(error) => yield Err(error),
             }
+            span.in_scope(|| {
+                tracing::debug!(
+                    backoff_ms = backoff.as_millis() as u64,
+                    "reconnecting after backoff"
+                )
+            });
             crate::wait::sleep(backoff).await;
             backoff = (backoff * 2).min(MAX_BACKOFF);
         }
@@ -372,7 +444,7 @@ mod tests {
     use cynic::{GraphQlError as CynicError, GraphQlErrorPathSegment, GraphQlResponse};
     use tokio_tungstenite::tungstenite::{
         handshake::server::{Callback, ErrorResponse, Request, Response},
-        http::HeaderValue,
+        http::{HeaderValue, StatusCode},
     };
 
     use super::*;
@@ -484,17 +556,46 @@ mod tests {
         }
     }
 
-    /// Opens a WebSocket to an indexer whose handshake response carries `minimum` in the minimum
-    /// SDK version header.
-    async fn connect_to_indexer_with_minimum(minimum: &'static str) -> GraphQLResult<()> {
+    /// Server side of the WebSocket handshake: refuses the upgrade with a 503, sending its minimum
+    /// SDK version if it has one.
+    struct IndexerRefusingUpgrade(Option<&'static str>);
+
+    impl Callback for IndexerRefusingUpgrade {
+        fn on_request(
+            self,
+            _request: &Request,
+            _response: Response,
+        ) -> Result<Response, ErrorResponse> {
+            let mut response = ErrorResponse::new(Some("unavailable".to_owned()));
+            *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+            if let Some(minimum) = self.0 {
+                response.headers_mut().insert(
+                    crate::X_IOTA_SDK_GRAPHQL_CLIENT_VERSION_MIN,
+                    HeaderValue::from_static(minimum),
+                );
+            }
+            Err(response)
+        }
+    }
+
+    /// Opens a WebSocket to an indexer answering the handshake with `indexer`.
+    async fn connect_to_indexer(
+        indexer: impl Callback + Send + Unpin + 'static,
+    ) -> GraphQLResult<()> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
         let _server = tokio::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
-            let _ = tokio_tungstenite::accept_hdr_async(socket, IndexerWithMinimum(minimum)).await;
+            let _ = tokio_tungstenite::accept_hdr_async(socket, indexer).await;
         });
 
         connect(&url).await.map(drop)
+    }
+
+    /// Opens a WebSocket to an indexer whose handshake response carries `minimum` in the minimum
+    /// SDK version header.
+    async fn connect_to_indexer_with_minimum(minimum: &'static str) -> GraphQLResult<()> {
+        connect_to_indexer(IndexerWithMinimum(minimum)).await
     }
 
     #[tokio::test]
@@ -516,6 +617,30 @@ mod tests {
             .unwrap();
     }
 
+    #[tokio::test]
+    async fn refused_handshake_rejects_indexer_requiring_newer_sdk() {
+        let err = connect_to_indexer(IndexerRefusingUpgrade(Some("999.0.0")))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, GraphQLError::OutdatedClient { .. }),
+            "expected an outdated client error, got {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refused_handshake_is_a_subscription_error_otherwise() {
+        for minimum in [None, Some(crate::CRATE_VERSION)] {
+            let err = connect_to_indexer(IndexerRefusingUpgrade(minimum))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, GraphQLError::Subscription(_)),
+                "expected a subscription error, got {err:?}"
+            );
+        }
+    }
+
     /// Runs a reconnecting subscription whose every connection attempt fails with `error`. Returns
     /// its first two items, or fewer if it ends first, and how often it tried to connect.
     async fn subscription_failing_to_connect(
@@ -523,6 +648,8 @@ mod tests {
     ) -> (Vec<GraphQLError>, usize) {
         let attempts = std::cell::Cell::new(0);
         let stream = reconnecting_subscription(
+            "Test",
+            None,
             |_| {
                 attempts.set(attempts.get() + 1);
                 async move { Err::<futures::stream::Empty<GraphQLResult<Outcome<()>>>, _>(error()) }
@@ -552,6 +679,19 @@ mod tests {
         assert_eq!(attempts, 1);
         assert!(
             matches!(errors[..], [GraphQLError::OutdatedClient { .. }]),
+            "{errors:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn subscription_ends_when_tls_setup_fails() {
+        let (errors, attempts) = subscription_failing_to_connect(|| {
+            GraphQLError::SubscriptionTls("no crypto provider".into())
+        })
+        .await;
+        assert_eq!(attempts, 1);
+        assert!(
+            matches!(errors[..], [GraphQLError::SubscriptionTls(_)]),
             "{errors:?}"
         );
     }

@@ -1,3 +1,21 @@
+## [1.1.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(grpc-proto-build)* Gate proto definitions behind cfg predicates (#1878)
+- *(grpc-types)* Add a ClaimAccount value to the transaction kind filter (#1873)
+- *(grpc-proto-build)* Give unary server trait methods a default body (#1886)
+- *(grpc)* Add ListSmartAccountsByKey to list the SmartAccounts a public key is attached to (#1869)
+
+### 🐛 Bug Fixes
+
+- *(grpc-client)* Keep collect(limit) within the limit (#1881)
+- Tighten read mask paths and BCS nesting depth checks (#1879)
+
+### ⚙️ Miscellaneous Tasks
+
+- Wrap comments at 100 columns (#1836)
+
 ## [1.0.0] - 2026-11-20
 
 ### 🚀 Features

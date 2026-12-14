@@ -1,4 +1,4 @@
-name: Create GitHub release
+name: Release
 
 on:
   pull_request:
@@ -7,12 +7,30 @@ on:
 
 permissions:
   contents: write
+  # To wait for the earlier runs
+  actions: read
 
 jobs:
-  create-release:
+  release:
+    name: Publish the released packages
     if: github.event.pull_request.merged == true && startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
     steps:
+      # One release at a time, so that a run sees the releases of the ones
+      # before. A concurrency group would cancel all but one waiting run.
+      - name: Wait for the earlier runs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          while true; do
+            count=$(gh run list --workflow release.yml --limit 100 --json databaseId,status \
+              --jq "[.[] | select(.databaseId < $GITHUB_RUN_ID and .status != \"completed\")] | length")
+            [ "$count" = 0 ] && break
+            echo "Waiting for $count earlier run(s) to complete"
+            sleep 30
+          done
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,54 +42,110 @@ jobs:
         with:
           tool: git-cliff
 
-      - name: Extract tag/package/version from branch name
+      - name: List the packages to release
+        id: packages
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag=$(echo "${{ github.head_ref }}" | sed -nr 's|release/(.*)/(.*)|\1-v\2|p')
-          echo "Tag: $tag"
-          echo "TAG=$tag" >> $GITHUB_ENV
-
-          package=$(echo "${{ github.head_ref }}" | sed -nr 's|release/(.*)/.*|\1|p')
-          echo "Package: $package"
-          echo "PACKAGE=$package" >> $GITHUB_ENV
-
-          version=$(echo "${{ github.head_ref }}" | sed -nr 's|release/.*/(.*)|\1|p')
-          echo "Version: $version"
-          echo "VERSION=$version" >> $GITHUB_ENV
-
-      - name: Create changelog
-        run: |
-          if [[ "$PACKAGE" == iota-sdk* ]]; then
-            PACKAGE_ROOT="crates/$PACKAGE"
-          elif [[ "$PACKAGE" == "iota-csharp-sdk" ]]; then
-            PACKAGE_ROOT="bindings/csharp"
-          elif [[ "$PACKAGE" == "iota-go-sdk" ]]; then
-            PACKAGE_ROOT="bindings/go"
-          elif [[ "$PACKAGE" == "iota-kotlin-sdk" ]]; then
-            PACKAGE_ROOT="bindings/kotlin"
-          elif [[ "$PACKAGE" == "iota-python-sdk" ]]; then
-            PACKAGE_ROOT="bindings/python"
-          elif [[ "$PACKAGE" == "iota-swift-sdk" ]]; then
-            PACKAGE_ROOT="bindings/swift"
-          elif [[ "$PACKAGE" == "iota-wasm-sdk" ]]; then
-            PACKAGE_ROOT="bindings/wasm"
+          if [[ "$HEAD_REF" == release/round/* ]]; then
+            # The packages whose version the round's branch changed, from the
+            # commit it started from to its head. The head is fetched by commit,
+            # as the branch is deleted on merge, and the start is found from
+            # HEAD~1, as a merge commit has the PR head as a parent.
+            git fetch --no-tags --quiet origin "$PR_HEAD"
+            fork=$(git merge-base "$PR_HEAD" HEAD~1)
+            packages=$(python3 scripts/release_round/release_round.py pending --base "$fork" --head "$PR_HEAD" | cut -d' ' -f1)
+          else
+            # release/<package>/<version>
+            packages=$(echo "$HEAD_REF" | sed -nr 's|release/(.*)/.*|\1|p')
           fi
-          CHANGELOG=$(./.github/gen_changelog.sh "$PACKAGE" "$PACKAGE_ROOT" ${{ github.sha }} "$VERSION")
-          {
-            echo "CHANGELOG<<CHANGELOG_EOF"
-            echo "$CHANGELOG"
-            echo "CHANGELOG_EOF"
-          } >> $GITHUB_ENV
+          # At their version in the merged commit, the one that gets built
+          python3 scripts/release_round/release_round.py versions $packages > "$RUNNER_TEMP/candidates.txt"
 
-      - name: Create GitHub release
+          existing=$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName')
+          : > "$RUNNER_TEMP/crates.txt"
+          : > "$RUNNER_TEMP/bindings.txt"
+          while read -r package version; do
+            if grep -qxF "$package-v$version" <<< "$existing"; then
+              echo "$package-v$version already has a release, skipping"
+            elif [[ "$package" == iota-sdk* ]]; then
+              echo "$package $version" | tee -a "$RUNNER_TEMP/crates.txt"
+            else
+              echo "$package $version" | tee -a "$RUNNER_TEMP/bindings.txt"
+            fi
+          done < "$RUNNER_TEMP/candidates.txt"
+
+          # A crate an earlier run published but didn't release only needs its release
+          unpublished=$(python3 scripts/release_round/release_round.py unpublished < "$RUNNER_TEMP/crates.txt")
+          echo "unpublished=$(echo $unpublished)" >> "$GITHUB_OUTPUT"
+          echo "crates=$([ -s "$RUNNER_TEMP/crates.txt" ] && echo true)" >> "$GITHUB_OUTPUT"
+          echo "bindings=$([ -s "$RUNNER_TEMP/bindings.txt" ] && echo true)" >> "$GITHUB_OUTPUT"
+
+      - name: Install libudev for hidapi
+        if: steps.packages.outputs.unpublished != ''
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev
+
+      - name: Install cargo-release
+        if: steps.packages.outputs.unpublished != ''
+        uses: taiki-e/install-action@5b4d68e2e660441203ab128a23676f1e4faf1532 # v2.86.3
+        with:
+          tool: cargo-release@0.25.20
+
+      - name: Publish the crates to crates.io
+        if: steps.packages.outputs.unpublished != ''
+        env:
+          CRATES: ${{ steps.packages.outputs.unpublished }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: |
+          args=()
+          for crate in $CRATES; do
+            args+=(-p "$crate")
+          done
+
+          # cargo-release publishes in dependency order, and `cargo publish` waits for
+          # each crate to be in the index, so its dependents verify against it
+          echo "Publishing $CRATES"
+          cargo release publish "${args[@]}" --all-features --allow-branch "*" --no-confirm --execute
+
+          echo "Setting owners of $CRATES"
+          cargo release owner "${args[@]}" --allow-branch "*" --no-confirm --execute
+
+      # Also after a failed publish, so that the crates that made it to
+      # crates.io get their release and tag. The default token is enough, as
+      # nothing needs to run on a crate release.
+      - name: Create the crate releases
+        if: ${{ !cancelled() && steps.packages.outputs.crates == 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ env.TAG }}
-          PACKAGE: ${{ env.PACKAGE }}
-          VERSION: ${{ env.VERSION }}
-          CHANGELOG: ${{ env.CHANGELOG }}
         run: |
-          if [[ "$VERSION" =~ .*-alpha\..*  ]] || [[ "$VERSION" =~ .*-beta\..*  ]] || [[ "$VERSION" =~ .*-rc\..*  ]]; then
-            gh release create "$TAG" --title "$TAG" --target ${{ github.sha }} --draft --prerelease --notes "$CHANGELOG"
-          else
-            gh release create "$TAG" --title "$TAG" --target ${{ github.sha }} --draft --notes "$CHANGELOG"
-          fi
+          unpublished=$(python3 scripts/release_round/release_round.py unpublished < "$RUNNER_TEMP/crates.txt")
+          while read -r package version; do
+            if grep -qxF "$package" <<< "$unpublished"; then
+              echo "$package $version is not on crates.io, no release"
+            else
+              ./.github/create_release.sh "$package" "$version" "$GITHUB_SHA"
+            fi
+          done < "$RUNNER_TEMP/crates.txt"
+
+      # A release published with the default token triggers no workflow, so
+      # the binding releases need this token to run their `*_publish.yml`.
+      - name: Generate a GitHub App token
+        id: app-token
+        if: steps.packages.outputs.bindings == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.IOTA_GH_APP_ID }}
+          private-key: ${{ secrets.IOTA_GH_APP_PRIVATE_KEY }}
+
+      # Only once every crate is published and released, in case the crates
+      # need adjusting. A re-run releases the bindings along with the crates.
+      - name: Create the binding releases
+        if: steps.packages.outputs.bindings == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          while read -r package version; do
+            ./.github/create_release.sh "$package" "$version" "$GITHUB_SHA"
+          done < "$RUNNER_TEMP/bindings.txt"

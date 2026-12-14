@@ -79,6 +79,11 @@ impl GasCostSummary {
     }
 
     /// The total gas used, which is the sum of computation and storage costs.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the sum overflows `u64`. Gas costs are bounded by the protocol's maximum
+    /// transaction budget, so effects produced by the network never reach it.
     pub fn gas_used(&self) -> u64 {
         self.computation_cost
             .checked_add(self.storage_cost)
@@ -87,6 +92,12 @@ impl GasCostSummary {
 
     /// The net gas usage, which is the total gas used minus the storage rebate. A positive number
     /// means used gas; negative number means refund.
+    ///
+    /// # Panics
+    ///
+    /// Panics if [`gas_used`](Self::gas_used) panics or the difference overflows `i64`; values
+    /// above `i64::MAX` are also not handled. Effects produced by the network never reach these
+    /// bounds.
     pub fn net_gas_usage(&self) -> i64 {
         (self.gas_used() as i64)
             .checked_sub(self.storage_rebate as i64)

@@ -4,7 +4,7 @@
 
 //! Transaction Builder errors.
 
-use iota_types::{Address, ObjectId, TransactionDigest};
+use iota_types::{Address, ObjectId, Owner, TransactionDigest};
 
 use crate::unresolved::Argument;
 
@@ -37,6 +37,12 @@ pub enum TransactionBuilderError {
     MissingProtocolValue { name: String },
     #[error("Invalid protocol value: {name} = {value}")]
     InvalidProtocolValue { name: String, value: String },
+    #[error("{name} protocol limit {limit} exceeded by gas value {value}")]
+    GasAboveProtocolLimit {
+        name: String,
+        value: u64,
+        limit: u64,
+    },
     #[error("Unknown shared object mutability for object {0}")]
     SharedObjectMutability(ObjectId),
     #[error("only programmable transactions can be converted into a TransactionBuilder")]
@@ -132,5 +138,17 @@ pub enum LookupError {
         requested: usize,
         /// How many objects the client responded with.
         returned: usize,
+    },
+    /// The client returned a gas coin that is not owned by the requested address.
+    #[error(
+        "requested gas coins owned by {requested}, but coin {object_id} is owned by {returned}"
+    )]
+    GasCoinOwnerMismatch {
+        /// The gas coin with the wrong owner.
+        object_id: ObjectId,
+        /// The owner whose gas coins were requested.
+        requested: Address,
+        /// The owner of the returned coin.
+        returned: Owner,
     },
 }

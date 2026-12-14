@@ -32,12 +32,21 @@ pub const FIELD_PATH_WILDCARD: &str = "*";
 /// the name but is never a read-mask target, so it is not affected.
 pub const SERVER_RENDERED_FIELD_NAMES: &[&str] = &["json", "display", "json_name", "json_contents"];
 
+/// Maximum number of components in a field path. The deepest path into the generated messages is
+/// far shorter.
+const MAX_FIELD_PATH_COMPONENTS: usize = 64;
+
 fn is_valid_path(path: &str) -> bool {
     if path == FIELD_PATH_WILDCARD {
         return true;
     }
 
-    path.split(FIELD_SEPARATOR).all(is_valid_path_component)
+    let mut components = path.split(FIELD_SEPARATOR);
+    components
+        .by_ref()
+        .take(MAX_FIELD_PATH_COMPONENTS)
+        .all(is_valid_path_component)
+        && components.next().is_none()
 }
 
 // A valid path component needs to be a valid protobuf identifier which is defined by the following:
@@ -194,5 +203,9 @@ mod tests {
         for (case, expected) in cases {
             assert_eq!(is_valid_path(case), expected);
         }
+
+        let longest = vec!["a"; MAX_FIELD_PATH_COMPONENTS].join(".");
+        assert!(is_valid_path(&longest));
+        assert!(!is_valid_path(&format!("{longest}.a")));
     }
 }

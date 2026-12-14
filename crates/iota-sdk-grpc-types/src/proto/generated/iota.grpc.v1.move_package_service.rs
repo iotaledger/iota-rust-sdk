@@ -13,6 +13,7 @@ pub struct ListPackageVersionsRequest {
     pub package_id: ::core::option::Option<super::types::ObjectId>,
     /// The maximum number of versions to return. The service may return fewer than this value.
     /// If unspecified, at most `1000` entries will be returned.
+    /// A value of `0` is invalid.
     /// The maximum value is `10000`; values above `10000` will be coerced to `10000`.
     #[prost(uint32, optional, tag = "2")]
     pub page_size: ::core::option::Option<u32>,
@@ -196,7 +197,9 @@ pub mod move_package_service_server {
         ) -> std::result::Result<
             tonic::Response<super::ListPackageVersionsResponse>,
             tonic::Status,
-        >;
+        > {
+            Err(tonic::Status::unimplemented("Not yet implemented"))
+        }
     }
     #[derive(Debug)]
     pub struct MovePackageServiceServer<T> {

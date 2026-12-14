@@ -141,6 +141,7 @@ fn parse_root_certificate(der: &[u8]) -> Result<reqwest::Certificate> {
 /// chosen one keeps it.
 #[cfg(not(target_arch = "wasm32"))]
 fn base_builder() -> reqwest::ClientBuilder {
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder().user_agent(USER_AGENT)
 }

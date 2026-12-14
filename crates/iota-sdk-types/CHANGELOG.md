@@ -1,3 +1,23 @@
+## [1.1.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(iota-sdk-types, iota-sdk-ffi)* Add the ClaimAccount transaction, transaction nonce and key proof message behind unstable (#1489)
+- *(iota-sdk-move-types)* Add the Move types of the Default IOTA Account behind unstable (#1853)
+- *(iota-sdk-move-types)* Add the account public key and built-in authenticator helpers of the node (#1877)
+
+### 🐛 Bug Fixes
+
+- *(types)* Make the multisig proptest strategies produce valid committees (#1807)
+- *(iota-sdk-types)* [**breaking**] Reject `<SELF>` as an identifier (#1727)
+- Tighten read mask paths and BCS nesting depth checks (#1879)
+
+### ⚙️ Miscellaneous Tasks
+
+- Wrap comments at 100 columns (#1836)
+- Document when the gas cost summary helpers panic (#1874)
+- Fuzz every BCS schema rule (#1819)
+
 ## [1.0.0] - 2026-11-20
 
 ### 🚀 Features

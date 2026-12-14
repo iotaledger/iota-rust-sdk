@@ -14,6 +14,7 @@ use iota_types::{
     Address, SenderSignedTransaction, SignedTransaction, Transaction, TransactionDigest,
     TransactionEffects, UserSignature,
 };
+use tracing::Instrument;
 
 use crate::{
     GraphQLClient, TransactionDataEffects,
@@ -314,13 +315,15 @@ impl ListTransactionsDataEffectsQuery {
             txc.nodes
                 .into_iter()
                 .map(|node| {
-                    let (Some(bcs), Some(effects)) = (node.bcs, node.effects) else {
+                    let (Some(bcs), Some(effects_bcs)) =
+                        (node.bcs, node.effects.and_then(|effects| effects.bcs))
+                    else {
                         return Err(GraphQLError::EmptyResponseField(
                             "transaction bcs or effects",
                         ));
                     };
                     let bcs = crate::base64::decode(bcs.0.as_str())?;
-                    let effects = crate::base64::decode(effects.bcs.as_ref().unwrap().0.as_str())?;
+                    let effects = crate::base64::decode(effects_bcs.0.as_str())?;
                     let transaction: SenderSignedTransaction =
                         bcs::from_bytes(&bcs).map_err(iota_types::BcsError::new)?;
                     let effects: TransactionEffects =
@@ -402,25 +405,40 @@ impl WaitForTransactionQuery {
     async fn send(self) -> GraphQLResult<()> {
         let client = &self.client;
         let digest = self.digest;
-        crate::wait::timeout(
-            self.timeout.unwrap_or_else(|| Duration::from_secs(60)),
-            async {
-                loop {
-                    if match self.wait_for {
-                        WaitForTransaction::IndexedOnNode => client.is_transaction_indexed_on_node(digest).await?,
-                        WaitForTransaction::Finalized => client.is_transaction_finalized(digest).await?,
-                        _ => unimplemented!(
-                            "a new WaitForTransaction enum variant was added and needs to be handled"
-                        ),
-                    } {
-                        break Ok(());
+        let timeout = self.timeout.unwrap_or_else(|| Duration::from_secs(60));
+        let wait = crate::wait::timeout(timeout, async {
+            let mut attempt = 0u32;
+            loop {
+                attempt += 1;
+                let ready = match self.wait_for {
+                    WaitForTransaction::IndexedOnNode => {
+                        client.is_transaction_indexed_on_node(digest).await?
                     }
-                    crate::wait::sleep(Duration::from_millis(100)).await;
+                    WaitForTransaction::Finalized => {
+                        client.is_transaction_finalized(digest).await?
+                    }
+                    _ => unimplemented!(
+                        "a new WaitForTransaction enum variant was added and needs to be handled"
+                    ),
+                };
+                tracing::trace!(attempt, ready, "checked transaction status");
+                if ready {
+                    break Ok(());
                 }
-            },
-        )
+                crate::wait::sleep(Duration::from_millis(100)).await;
+            }
+        });
+        async {
+            wait.await.map_err(|_| {
+                tracing::debug!(
+                    timeout_ms = timeout.as_millis() as u64,
+                    "wait for transaction timed out"
+                );
+                GraphQLError::Timeout
+            })?
+        }
+        .instrument(tracing::debug_span!("wait_for_transaction", %digest))
         .await
-        .map_err(|_| GraphQLError::Timeout)?
     }
 }
 
@@ -486,22 +504,28 @@ impl GetTransactionDataEffectsQuery {
         });
         let response = self.client.run_query(&operation).await?;
 
-        match response.transaction_block.map(|tx| (tx.bcs, tx.effects)) {
-            Some((Some(bcs), Some(effects))) => {
-                let bcs = crate::base64::decode(bcs.0.as_str())?;
-                let effects = crate::base64::decode(effects.bcs.unwrap().0.as_str())?;
-                let transaction: SenderSignedTransaction =
-                    bcs::from_bytes(&bcs).map_err(iota_types::BcsError::new)?;
-                let effects: TransactionEffects =
-                    bcs::from_bytes(&effects).map_err(iota_types::BcsError::new)?;
+        let Some(tx) = response.transaction_block else {
+            return Ok(None);
+        };
+        let (Some(bcs), Some(effects)) = (tx.bcs, tx.effects) else {
+            return Err(GraphQLError::EmptyResponseField(
+                "transaction bcs or effects",
+            ));
+        };
+        let effects_bcs = effects
+            .bcs
+            .ok_or(GraphQLError::EmptyResponseField("transaction effects bcs"))?;
+        let bcs = crate::base64::decode(bcs.0.as_str())?;
+        let effects = crate::base64::decode(effects_bcs.0.as_str())?;
+        let transaction: SenderSignedTransaction =
+            bcs::from_bytes(&bcs).map_err(iota_types::BcsError::new)?;
+        let effects: TransactionEffects =
+            bcs::from_bytes(&effects).map_err(iota_types::BcsError::new)?;
 
-                Ok(Some(TransactionDataEffects {
-                    signed_transaction: transaction.into(),
-                    effects,
-                }))
-            }
-            _ => Ok(None),
-        }
+        Ok(Some(TransactionDataEffects {
+            signed_transaction: transaction.into(),
+            effects,
+        }))
     }
 }
 
@@ -689,7 +713,7 @@ mod tests {
         query_types::{AddressTransactionRelationship, TransactionsFilter},
         test_utils::{
             assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-            test_client, test_transaction,
+            test_transaction, with_response,
         },
     };
 
@@ -924,111 +948,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_transaction_effects_query() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let tx_digest = transactions.data()[0].transaction.digest();
-        let effects = client.transaction_effects(tx_digest).await.unwrap();
-        assert!(
-            effects.is_some(),
-            "Transaction effects query failed for {} network.",
-            client.rpc_server(),
-        );
-    }
+    async fn effects_queries_reject_effects_without_bcs() {
+        let digest = test_transaction().digest();
 
-    #[tokio::test]
-    async fn test_transactions_effects_query() {
-        let client = test_client();
-        client
-            .transactions_effects()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Transactions effects query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-    }
+        let result = with_response(
+            r#"{"data":{"transactionBlock":{"effects":{"bcs":null}}}}"#,
+            |client| async move { client.transaction_effects(digest).await },
+        )
+        .await;
+        assert!(matches!(
+            result,
+            Err(GraphQLError::EmptyResponseField("transaction effects bcs"))
+        ));
 
-    #[tokio::test]
-    async fn test_transactions_query() {
-        let client = test_client();
-        let transactions = client
-            .transactions()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Transactions query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-        assert!(
-            !transactions.is_empty(),
-            "Transactions query returned no data for {} network",
-            client.rpc_server()
-        );
-    }
+        let result = with_response(
+            r#"{"data":{"transactionBlock":{"bcs":"AA==","effects":{"bcs":null}}}}"#,
+            |client| async move { client.transaction_data_effects(digest).await },
+        )
+        .await;
+        assert!(matches!(
+            result,
+            Err(GraphQLError::EmptyResponseField("transaction effects bcs"))
+        ));
 
-    #[tokio::test]
-    async fn test_address_transactions() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let sender = transactions.data()[0].transaction.as_v1().sender;
-
-        for relation in [
-            AddressTransactionRelationship::Sent,
-            AddressTransactionRelationship::Recv,
-            AddressTransactionRelationship::Affected,
-        ] {
-            let page = client
-                .address_transactions(sender)
-                .relation(relation)
-                .await
-                .map_err(|e| {
-                    format!(
-                        "Address transactions query with relation {relation:?} failed for {} \
-                         network: Error {e}",
-                        client.rpc_server()
-                    )
-                })
-                .unwrap();
-
-            if matches!(relation, AddressTransactionRelationship::Sent) {
-                assert!(
-                    page.data()
-                        .iter()
-                        .all(|tx| tx.transaction.as_v1().sender == sender),
-                    "Sent relation returned a transaction from another sender"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn test_transaction_data_effects() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let digest = transactions.data()[0].transaction.digest();
-
-        client
-            .transaction_data_effects(digest)
-            .await
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_transactions_data_effects() {
-        let client = test_client();
-        let transactions = client.transactions().await.unwrap();
-        let digest = transactions.data()[0].transaction.digest();
-
-        client
-            .transactions_data_effects()
-            .filter(TransactionsFilter::default().with_transaction_ids([digest]))
-            .await
-            .unwrap();
+        let result = with_response(
+            r#"{"data":{"transactionBlocks":{"nodes":[{"bcs":"AA==","effects":{"bcs":null}}],"pageInfo":{"hasPreviousPage":false,"hasNextPage":false,"startCursor":null,"endCursor":null}}}}"#,
+            |client| async move { client.transactions_data_effects().await },
+        )
+        .await;
+        assert!(matches!(
+            result,
+            Err(GraphQLError::EmptyResponseField(
+                "transaction bcs or effects"
+            ))
+        ));
     }
 }

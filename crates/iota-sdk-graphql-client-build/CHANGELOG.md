@@ -1,3 +1,17 @@
+## [1.1.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(graphql)* Sync the schema and gate the ClaimAccount kind behind unstable (#1864)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(graphql)* Sync the schema with the monorepo (#1838)
+- Wrap comments at 100 columns (#1836)
+- *(graphql)* Sync the schema with the monorepo (#1841)
+- *(graphql)* Gate the transaction dependency input behind unstable (#1865)
+- *(graphql)* Sync the schema and keep the removed scanLimit argument (#1867)
+
 ## [1.0.0] - 2026-11-20
 
 ### 🚀 Features

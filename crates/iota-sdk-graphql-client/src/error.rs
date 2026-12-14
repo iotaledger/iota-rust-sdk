@@ -13,7 +13,7 @@ use iota_types::{
 };
 use reqwest::{StatusCode, Url};
 
-use crate::faucet::FaucetError;
+use crate::{client::mask_error_url, faucet::FaucetError};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
@@ -26,8 +26,13 @@ const MAX_ERROR_BODY_BYTES: usize = 512;
 /// Render a response body as a truncated, UTF-8-lossy string suitable for inclusion in an error
 /// message.
 fn truncated_body(bytes: &[u8]) -> String {
-    let truncated = bytes.len() > MAX_ERROR_BODY_BYTES;
-    let slice = &bytes[..bytes.len().min(MAX_ERROR_BODY_BYTES)];
+    truncated(bytes, MAX_ERROR_BODY_BYTES)
+}
+
+/// Render the first `max` bytes of `bytes` as a UTF-8-lossy string.
+pub(crate) fn truncated(bytes: &[u8], max: usize) -> String {
+    let truncated = bytes.len() > max;
+    let slice = &bytes[..bytes.len().min(max)];
     let mut body = String::from_utf8_lossy(slice).into_owned();
     if truncated {
         body.push_str("… (truncated)");
@@ -42,12 +47,16 @@ pub type QueryError = cynic::GraphQlError<ErrorExtensions>;
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 #[serde(crate = "cynic::serde")]
 #[non_exhaustive]
+#[serde(rename_all = "camelCase")]
 pub struct ErrorExtensions {
     /// Machine-readable error kind, e.g. `BAD_USER_INPUT`.
     pub code: Option<String>,
+    /// On a `DATA_PRUNED` error, the oldest checkpoint the request could have found data in;
+    /// anything before it has been pruned.
+    pub oldest_available_checkpoint: Option<u64>,
 }
 
-/// Convert an error whose extensions were not decoded; `code` is `None`.
+/// Convert an error whose extensions were not decoded.
 pub(crate) fn query_error(error: cynic::GraphQlError) -> QueryError {
     QueryError::new(error.message, error.locations, error.path, None)
 }
@@ -72,7 +81,7 @@ fn display_graphql_errors(errors: &[QueryError]) -> String {
 pub enum GraphQLError {
     /// The request could not be sent, or the response could not be read.
     #[error("request error: {0}")]
-    Request(#[from] reqwest::Error),
+    Request(#[source] reqwest::Error),
     /// The server answered with a non-success HTTP status.
     #[error(
         "GraphQL request to {url} failed with HTTP {status} while decoding `{target_type}`, \
@@ -110,6 +119,9 @@ pub enum GraphQLError {
     /// The server returned a variant of a GraphQL union or enum this client does not know.
     #[error("unknown {0} variant")]
     UnknownVariant(&'static str),
+    /// A page announced more pages but gave no cursor that advances past it.
+    #[error("page did not advance: {0}")]
+    PageNotAdvanced(&'static str),
     /// A response value could not be deserialized into its SDK type.
     #[error("deserialization error: {0}")]
     Deserialization(#[source] BoxError),
@@ -157,6 +169,10 @@ pub enum GraphQLError {
     /// The subscription transport failed.
     #[error("subscription error: {0}")]
     Subscription(#[source] BoxError),
+    /// The subscription's TLS could not be set up: no rustls crypto provider is available, or no
+    /// root certificates could be loaded. A subscription ends after this error.
+    #[error("subscription TLS setup failed: {0}")]
+    SubscriptionTls(#[source] BoxError),
     /// The subscription server dropped `count` payloads before the next one because the client
     /// could not keep up. The stream continues after this error.
     #[error("subscription lagged: {count} payload(s) dropped by the server")]
@@ -196,7 +212,8 @@ impl HttpResponse {
         })
     }
 
-    /// URL the request was sent to.
+    /// URL the request was sent to, with its username, password and query values replaced by
+    /// `omitted`.
     pub fn url(&self) -> &Url {
         &self.url
     }
@@ -261,6 +278,12 @@ impl GraphQLError {
 impl From<iota_types::BcsError> for GraphQLError {
     fn from(error: iota_types::BcsError) -> Self {
         Self::Deserialization(error.into())
+    }
+}
+
+impl From<reqwest::Error> for GraphQLError {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Request(mask_error_url(error))
     }
 }
 

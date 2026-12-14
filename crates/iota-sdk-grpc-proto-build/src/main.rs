@@ -10,21 +10,28 @@
 //! 1. [`discover_proto_files`] — collect the `.proto` sources in a stable order.
 //! 2. [`compile_proto_files`] — compile them with `protox` into a descriptor pool (name resolution,
 //!    options) and a file descriptor set.
-//! 3. [`generate_tonic`] — prost/tonic structs, clients and servers.
+//! 3. [`generate_tonic`] — prost/tonic structs, clients and servers, with the `cfg` attributes
+//!    prost-build can place for definitions gated behind a feature (see [`feature_gates`]).
 //! 4. [`add_license_headers`] — license headers and `super::google` rewrites on the files prost
 //!    just wrote.
 //! 5. [`remove_eq_hash_derives`] — drop prost's automatic `Eq`/`Hash` from the messages listed in
 //!    [`STRIP_EQ_HASH_MESSAGES`].
-//! 6. Accessor generation — `with_`/`set_`/getter methods driven by the `iota.grpc.*_accessors`
-//!    proto options.
-//! 7. Service method paths, then field constants and `MessageFields` impls, which together back
-//!    read masks and field path builders.
-//! 8. [`verify_generated_files_committed`] — fail if the output drifted from what is committed.
+//! 6. [`server_method_defaults::add_default_bodies`] — give the server trait methods of unary RPCs
+//!    a default body, so that adding one is not a breaking change.
+//! 7. [`feature_gates::FeatureGates::gate_generated`] — gate the rest of the prost/tonic output for
+//!    those definitions.
+//! 8. Accessor generation — `with_`/`set_`/getter methods driven by the `iota.grpc.*_accessors`
+//!    proto options, gated like the types they belong to.
+//! 9. Service method paths, then field constants and `MessageFields` impls, which together back
+//!    read masks and field path builders, gated like the methods and types they belong to.
+//! 10. [`verify_generated_files_committed`] — fail if the output drifted from what is committed.
 
 mod codegen;
 mod context;
 mod extern_paths;
+mod feature_gates;
 mod ident;
+mod server_method_defaults;
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -116,27 +123,40 @@ fn main() {
 
     let proto_files = discover_proto_files(&proto_dir);
     let descriptor_pool = compile_proto_files(&proto_dir, &proto_files);
+    let feature_gates = feature_gates::FeatureGates::build(&descriptor_pool);
 
-    generate_tonic(&proto_dir, &proto_files, &out_dir);
+    generate_tonic(&proto_dir, &proto_files, &out_dir, &feature_gates);
     add_license_headers(&out_dir);
     remove_eq_hash_derives(
         &out_dir,
         &descriptor_pool,
         &eq_hash_strip_closure(&descriptor_pool, STRIP_EQ_HASH_MESSAGES),
     );
+    server_method_defaults::add_default_bodies(&descriptor_pool, &out_dir);
+    feature_gates.gate_generated(&descriptor_pool, &out_dir);
 
-    codegen::generate_service_methods::generate_service_method_paths(&descriptor_pool, &out_dir);
+    codegen::generate_service_methods::generate_service_method_paths(
+        &descriptor_pool,
+        &feature_gates,
+        &out_dir,
+    );
 
     let context = Context::build(descriptor_pool);
 
     codegen::accessors::generate_accessors(
         &context,
+        &feature_gates,
         &out_dir,
         &prost_boxed_fields,
         &boxed_types_accessor,
     );
 
-    codegen::generate_fields::generate_field_info(&context, &out_dir, &boxed_types_field_info);
+    codegen::generate_fields::generate_field_info(
+        &context,
+        &feature_gates,
+        &out_dir,
+        &boxed_types_field_info,
+    );
 
     verify_generated_files_committed(&out_dir);
 }
@@ -194,8 +214,14 @@ fn compile_proto_files(proto_dir: &Path, proto_files: &[PathBuf]) -> DescriptorP
     compiler.descriptor_pool()
 }
 
-fn generate_tonic(proto_dir: &Path, proto_files: &[PathBuf], out_dir: &Path) {
-    tonic_prost_build::configure()
+fn generate_tonic(
+    proto_dir: &Path,
+    proto_files: &[PathBuf],
+    out_dir: &Path,
+    feature_gates: &feature_gates::FeatureGates,
+) {
+    feature_gates
+        .configure(tonic_prost_build::configure())
         .build_client(true)
         .build_server(true)
         .bytes(".")

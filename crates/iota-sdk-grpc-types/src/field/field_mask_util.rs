@@ -6,7 +6,7 @@ use prost_types::FieldMask;
 
 use super::{
     FIELD_PATH_SEPARATOR, FIELD_PATH_WILDCARD, FIELD_SEPARATOR, FieldMaskTree, MessageField,
-    MessageFields,
+    MessageFields, is_valid_path_component,
 };
 
 pub trait FieldMaskUtil: sealed::Sealed {
@@ -67,14 +67,16 @@ impl FieldMaskUtil for FieldMask {
             loop {
                 let (field_name, remainder) = path
                     .split_once(FIELD_SEPARATOR)
-                    .map(|(field, remainder)| (field, (!remainder.is_empty()).then_some(remainder)))
+                    .map(|(field, remainder)| (field, Some(remainder)))
                     .unwrap_or((path, None));
 
                 if let Some(field) = fields.iter().find(|field| field.name == field_name) {
                     match (field.message_fields, remainder) {
                         (None, None) | (Some(_), None) => return true,
-                        // If the matched field is a map, any key name after it is valid
-                        (None, Some(_)) if field.is_map => return true,
+                        // If the matched field is a map, exactly one key name may follow it
+                        (None, Some(key)) if field.is_map => {
+                            return is_valid_path_component(key);
+                        }
                         (None, Some(_)) => return false,
                         (Some(sub_message_fields), Some(remainder)) => {
                             fields = sub_message_fields;
@@ -110,7 +112,7 @@ impl FieldMaskUtil for FieldMask {
             if path == FIELD_PATH_WILDCARD {
                 continue;
             }
-            if !is_valid_path(M::FIELDS, M::ONEOFS, path) {
+            if !super::is_valid_path(path) || !is_valid_path(M::FIELDS, M::ONEOFS, path) {
                 return Err(path);
             }
         }
@@ -156,6 +158,7 @@ mod sealed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::field::MAX_FIELD_PATH_COMPONENTS;
 
     #[test]
     fn test_to_string() {
@@ -249,6 +252,12 @@ mod tests {
         assert_eq!(mask.validate::<Foo>(), Err("baz.a"));
         let mask = FieldMask::from_str("foobar");
         assert_eq!(mask.validate::<Foo>(), Err("foobar"));
+
+        // Every component must be non-empty
+        for path in ["bar.", "bar.a.", "baz.", ".bar", "bar..a"] {
+            let mask = FieldMask::from_str(path);
+            assert_eq!(mask.validate::<Foo>(), Err(path));
+        }
     }
 
     #[test]
@@ -291,13 +300,30 @@ mod tests {
         let mask = FieldMask::from_str("map_wrapper.entries");
         assert_eq!(mask.validate::<Outer>(), Ok(()));
 
-        // Any key after the map field is valid
+        // A key that is a valid field name may follow the map field
         let mask = FieldMask::from_str("map_wrapper.entries.my_key");
         assert_eq!(mask.validate::<Outer>(), Ok(()));
 
         // Multiple keys
         let mask = FieldMask::from_str("map_wrapper.entries.key1,map_wrapper.entries.key2");
         assert_eq!(mask.validate::<Outer>(), Ok(()));
+
+        // Nothing may follow the map key
+        let mask = FieldMask::from_str("map_wrapper.entries.my_key.extra");
+        assert_eq!(
+            mask.validate::<Outer>(),
+            Err("map_wrapper.entries.my_key.extra")
+        );
+
+        // The map key must be a valid field name
+        for path in ["map_wrapper.entries.*", "map_wrapper.entries.1x"] {
+            let mask = FieldMask::from_str(path);
+            assert_eq!(mask.validate::<Outer>(), Err(path));
+        }
+
+        let deep = format!("map_wrapper.entries{}", ".a".repeat(100_000));
+        let mask = FieldMask::from_str(&deep);
+        assert_eq!(mask.validate::<Outer>(), Err(deep.as_str()));
 
         // Non-map scalar field still rejects sub-paths
         let mask = FieldMask::from_str("scalar.bad");
@@ -306,6 +332,33 @@ mod tests {
         // Non-existent top-level field is rejected
         let mask = FieldMask::from_str("no_such_field");
         assert_eq!(mask.validate::<Outer>(), Err("no_such_field"));
+    }
+
+    #[test]
+    fn test_validate_path_length() {
+        struct Recursive;
+
+        static CHILD: MessageField = MessageField {
+            name: "child",
+            json_name: "child",
+            number: 1,
+            is_optional: true,
+            is_map: false,
+            message_fields: Some(&[&CHILD]),
+        };
+
+        impl crate::field::sealed::Sealed for Recursive {}
+        impl MessageFields for Recursive {
+            const FIELDS: &'static [&'static MessageField] = &[&CHILD];
+        }
+
+        let longest = vec!["child"; MAX_FIELD_PATH_COMPONENTS].join(".");
+        let mask = FieldMask::from_str(&longest);
+        assert_eq!(mask.validate::<Recursive>(), Ok(()));
+
+        let too_long = format!("{longest}.child");
+        let mask = FieldMask::from_str(&too_long);
+        assert_eq!(mask.validate::<Recursive>(), Err(too_long.as_str()));
     }
 
     #[test]

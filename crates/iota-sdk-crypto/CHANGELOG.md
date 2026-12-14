@@ -1,3 +1,17 @@
+## [1.1.0] - 2026-12-03
+
+### 🚀 Features
+
+- Add the iota-sdk-ledger crate (#1702)
+
+### 🐛 Bug Fixes
+
+- Check checkpoint summary epoch against committee (#1846)
+
+### ⚙️ Miscellaneous Tasks
+
+- Wrap comments at 100 columns (#1836)
+
 ## [1.0.0] - 2026-11-20
 
 ### 🚀 Features

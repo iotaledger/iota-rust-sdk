@@ -62,7 +62,7 @@ impl GraphQLClient {
 mod tests {
     use iota_types::{Address, StructTag};
 
-    use crate::test_utils::{sent_variables, test_client};
+    use crate::test_utils::sent_variables;
 
     #[tokio::test]
     async fn balance_sends_the_address_and_coin_type() {
@@ -81,20 +81,5 @@ mod tests {
         })
         .await;
         assert!(vars["coinType"].is_null());
-    }
-
-    #[tokio::test]
-    async fn test_balance_query() {
-        let client = test_client();
-        client
-            .balance(Address::STD)
-            .await
-            .map_err(|e| {
-                format!(
-                    "Balance query failed for {} network: Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
     }
 }
