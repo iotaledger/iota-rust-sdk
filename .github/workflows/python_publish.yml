@@ -27,7 +27,8 @@ jobs:
             container: 2_28
           # Docker on the ubuntu-26.04 runners blocks socketcall(2) in its
           # seccomp profile, which breaks networking inside the 32-bit
-          # manylinux container.
+          # manylinux container. Move back to ubuntu-latest once fixed:
+          # https://github.com/iotaledger/iota-rust-sdk/issues/1959
           - name: linux
             target: i686
             runner: ubuntu-24.04
