@@ -25,9 +25,12 @@ jobs:
             target: x86_64
             runner: ubuntu-latest
             container: 2_28
+          # Docker on the ubuntu-26.04 runners blocks socketcall(2) in its
+          # seccomp profile, which breaks networking inside the 32-bit
+          # manylinux container.
           - name: linux
             target: i686
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             container: 2_28
           - name: linux
             target: aarch64
