@@ -312,27 +312,23 @@ impl FaucetClient {
                 "http.response.status_code" = status_code.as_u16(),
                 "faucet status request failed"
             );
-        }
-        match status_code {
-            StatusCode::TOO_MANY_REQUESTS => return Err(FaucetError::TooManyRequests),
-            StatusCode::BAD_GATEWAY => return Err(FaucetError::BadGateway),
-            StatusCode::SERVICE_UNAVAILABLE => return Err(FaucetError::Unavailable),
-            _ => {}
-        }
-
-        if !status_code.is_success() {
-            return match response
-                .json::<BatchStatusFaucetResponse>()
-                .await
-                .ok()
-                .and_then(|json| json.error)
-            {
-                Some(error) => {
-                    debug!(%error, "faucet status request rejected");
-                    Err(FaucetError::Request(error))
-                }
-                None => Err(FaucetError::StatusCode(status_code)),
-            };
+            return Err(match status_code {
+                StatusCode::TOO_MANY_REQUESTS => FaucetError::TooManyRequests,
+                StatusCode::BAD_GATEWAY => FaucetError::BadGateway,
+                StatusCode::SERVICE_UNAVAILABLE => FaucetError::Unavailable,
+                _ => match response
+                    .json::<BatchStatusFaucetResponse>()
+                    .await
+                    .ok()
+                    .and_then(|json| json.error)
+                {
+                    Some(error) => {
+                        debug!(%error, "faucet status request rejected");
+                        FaucetError::Request(error)
+                    }
+                    None => FaucetError::StatusCode(status_code),
+                },
+            });
         }
 
         let json = response.json::<BatchStatusFaucetResponse>().await?;
