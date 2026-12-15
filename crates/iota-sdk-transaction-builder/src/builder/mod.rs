@@ -785,7 +785,8 @@ impl<C, L> TransactionBuilder<C, L> {
     ///
     /// The selected coins are merged into the first one, and the `amount` is then split off that
     /// merged coin and sent to the recipient. The remainder stays in the first coin.
-    /// If `amount` is `None`, the merged coin is transferred whole.
+    /// If `amount` is `None`, the merged coin is transferred whole. A bare `None` leaves the
+    /// amount's type unknown, so name it: `send_coins::<_, u64>(coins, recipient, None)`.
     ///
     /// The `amount` parameter specifies the quantity in NANOS, where 1 IOTA equals 1_000_000_000
     /// NANOS.
