@@ -603,6 +603,100 @@ impl From<DenyRuleSet> for DenyRuleSetV2 {
     }
 }
 
+/// The latest version of the transaction deny rule set: what
+/// [`DenyRuleSetKind::into_latest`] converts every version to.
+#[cfg(feature = "unstable")]
+pub type LatestDenyRuleSet = DenyRuleSetV2;
+
+/// A complete set of transaction deny rules, at one of its versions.
+///
+/// A new version of the rule set is a new variant here, so the types that hold a rule set keep
+/// their version.
+#[cfg(feature = "unstable")]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(feature = "proptest", derive(test_strategy::Arbitrary))]
+#[cfg_attr(feature = "bcs-schema", derive(iota_bcs_schema::BcsSchema))]
+#[non_exhaustive]
+pub enum DenyRuleSetKind {
+    V2(DenyRuleSetV2),
+    // When new variants are introduced, it is important that we consciously gate version support
+    // (e.g. where validators accept a rule set from each other, based on the protocol config), as
+    // is done for `Transaction`.
+}
+
+#[cfg(feature = "unstable")]
+impl DenyRuleSetKind {
+    crate::def_is_as_into_opt!(V2(DenyRuleSetV2));
+
+    /// Addresses denied as transaction sender or gas sponsor.
+    pub fn denied_addresses(&self) -> &BTreeSet<Address> {
+        match self {
+            Self::V2(rules) => &rules.denied_addresses,
+        }
+    }
+
+    /// Objects denied as transaction inputs or receiving objects.
+    pub fn denied_objects(&self) -> &BTreeSet<ObjectId> {
+        match self {
+            Self::V2(rules) => &rules.denied_objects,
+        }
+    }
+
+    /// Packages denied as a (transitive) dependency of any command.
+    pub fn denied_packages(&self) -> &BTreeSet<ObjectId> {
+        match self {
+            Self::V2(rules) => &rules.denied_packages,
+        }
+    }
+
+    /// The names of the switches that are on. A switch that is not named is off.
+    pub fn switches(&self) -> &BTreeSet<String> {
+        match self {
+            Self::V2(rules) => &rules.switches,
+        }
+    }
+
+    /// The rules in the layout of the latest version, converting an older version.
+    pub fn into_latest(self) -> LatestDenyRuleSet {
+        match self {
+            Self::V2(rules) => rules,
+        }
+    }
+}
+
+#[cfg(feature = "unstable")]
+impl Default for DenyRuleSetKind {
+    /// A rule set that denies nothing, at the latest version.
+    fn default() -> Self {
+        LatestDenyRuleSet::default().into()
+    }
+}
+
+#[cfg(feature = "unstable")]
+impl From<DenyRuleSetV2> for DenyRuleSetKind {
+    fn from(rules: DenyRuleSetV2) -> Self {
+        Self::V2(rules)
+    }
+}
+
+#[cfg(feature = "unstable")]
+impl From<DenyRuleSet> for DenyRuleSetKind {
+    fn from(rules: DenyRuleSet) -> Self {
+        Self::V2(rules.into())
+    }
+}
+
+#[cfg(feature = "unstable")]
+impl crate::TreeDisplay for DenyRuleSetKind {
+    fn fmt_tree(&self, w: &mut crate::TreeWriter<'_, '_>) -> std::fmt::Result {
+        w.enum_name("Deny Rule Set Kind");
+        match self {
+            Self::V2(v2) => v2.fmt_tree(w),
+        }
+    }
+}
+
 /// Update of the on-chain transaction deny rules, with the switches that are on named in one set.
 ///
 /// Carries an add/remove delta for each deny list, like [`TransactionDenyRulesUpdate`], and the
@@ -2425,6 +2519,7 @@ crate::impl_tree_display!(
     ClaimAccountTransaction,
     AccountClaimKind,
     SmartAccountClaim,
+    DenyRuleSetKind,
     DenyRuleSetV2,
     TransactionDenyRulesUpdateV2,
     TransactionDenyRulesUpdateV2Kind,
@@ -2437,6 +2532,15 @@ mod tests {
 
     use super::*;
     use crate::{Ed25519PublicKey, PasskeyPublicKey, Secp256r1PublicKey};
+
+    /// The default rule set denies nothing and is at the latest version.
+    #[test]
+    fn deny_rule_set_kind_default_is_empty_latest() {
+        assert_eq!(
+            DenyRuleSetKind::default(),
+            DenyRuleSetKind::V2(LatestDenyRuleSet::default())
+        );
+    }
 
     #[test]
     fn new_from_ed25519_public_key() {

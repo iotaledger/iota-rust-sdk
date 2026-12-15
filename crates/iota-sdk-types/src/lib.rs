@@ -91,8 +91,9 @@ pub use rand_core;
 pub(crate) use transaction::SignedTransactionWithIntentMessage;
 #[cfg(feature = "unstable")]
 pub use transaction::{
-    AccountClaimKind, ClaimAccountTransaction, DenyRuleSetV2, SmartAccountClaim,
-    TransactionDenyRulesUpdateV2, TransactionDenyRulesUpdateV2Kind, deny_switches,
+    AccountClaimKind, ClaimAccountTransaction, DenyRuleSetKind, DenyRuleSetV2, LatestDenyRuleSet,
+    SmartAccountClaim, TransactionDenyRulesUpdateV2, TransactionDenyRulesUpdateV2Kind,
+    deny_switches,
 };
 pub use transaction::{
     Argument, CanceledTransaction, ChangeEpoch, ChangeEpochV2, ChangeEpochV3, ChangeEpochV4,

@@ -47,6 +47,8 @@ fn every_public_type_implements_display() {
     assert_display::<iota_sdk_types::ConsensusDeterminedVersionAssignments>();
     assert_display::<iota_sdk_types::DenyRuleSet>();
     #[cfg(feature = "unstable")]
+    assert_display::<iota_sdk_types::DenyRuleSetKind>();
+    #[cfg(feature = "unstable")]
     assert_display::<iota_sdk_types::DenyRuleSetV2>();
     assert_display::<iota_sdk_types::DeriveChangesError>();
     assert_display::<iota_sdk_types::Digest>();

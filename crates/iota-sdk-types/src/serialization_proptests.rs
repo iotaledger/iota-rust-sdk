@@ -137,6 +137,8 @@ serialization_test!(ConsensusDeterminedVersionAssignments);
 serialization_test!(VersionAssignment);
 serialization_test!(DenyRuleSet);
 #[cfg(feature = "unstable")]
+serialization_test!(DenyRuleSetKind);
+#[cfg(feature = "unstable")]
 serialization_test!(DenyRuleSetV2);
 serialization_test!(EndOfEpochTransactionKind);
 serialization_test!(GasPayment);
