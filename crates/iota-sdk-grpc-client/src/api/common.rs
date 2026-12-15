@@ -732,8 +732,8 @@ macro_rules! define_list_query {
             /// the node as a page size of 0, which the node rejects.
             ///
             /// Fails with [`ProtocolError::RepeatedPageToken`](crate::ProtocolError::RepeatedPageToken)
-            /// if the server answers a request with the page token it was sent, which would
-            /// otherwise make this loop forever.
+            /// if the limit is not reached and the server answers a request with the page token it
+            /// was sent, which would otherwise make this loop forever.
             pub async fn collect(
                 self,
                 limit: impl Into<Option<u32>>,
@@ -786,6 +786,10 @@ macro_rules! define_list_query {
                     }
                     all_items.extend(items);
 
+                    if limit.is_some_and(|l| all_items.len() >= l as usize) {
+                        break;
+                    }
+
                     match page_token {
                         Some(token) if sent_page_token.as_ref() == Some(&token) => {
                             return Err($crate::api::GrpcError::Protocol(
@@ -794,10 +798,6 @@ macro_rules! define_list_query {
                         }
                         Some(token) => next_page_token = Some(token),
                         None => break,
-                    }
-
-                    if limit.is_some_and(|l| all_items.len() >= l as usize) {
-                        break;
                     }
                 }
                 Ok($crate::api::MetadataEnvelope::new(

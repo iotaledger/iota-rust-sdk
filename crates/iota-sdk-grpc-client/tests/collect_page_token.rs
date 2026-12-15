@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `collect` against a local service that answers every page request with the page token it was
-//! sent, or with a first token if it was sent none.
+//! sent, or with a first token if it was sent none, and with one item or none per page.
 
 use std::sync::{
     Arc,
@@ -26,6 +26,7 @@ const FIRST_TOKEN: &[u8] = b"first";
 #[derive(Clone, Default)]
 struct RepeatingTokenPages {
     requests: Arc<AtomicUsize>,
+    empty_pages: bool,
 }
 
 #[async_trait]
@@ -35,10 +36,12 @@ impl MovePackageService for RepeatingTokenPages {
         request: Request<ListPackageVersionsRequest>,
     ) -> Result<Response<ListPackageVersionsResponse>, Status> {
         self.requests.fetch_add(1, Ordering::SeqCst);
-        let mut version = PackageVersion::default();
-        version.version = Some(1);
         let mut response = ListPackageVersionsResponse::default();
-        response.versions = vec![version];
+        if !self.empty_pages {
+            let mut version = PackageVersion::default();
+            version.version = Some(1);
+            response.versions = vec![version];
+        }
         response.next_page_token = Some(
             request
                 .into_inner()
@@ -50,8 +53,11 @@ impl MovePackageService for RepeatingTokenPages {
 }
 
 /// Starts a [`RepeatingTokenPages`] service and returns a client for it and its request count.
-fn repeating_service() -> (GrpcClient, Arc<AtomicUsize>) {
-    let service = RepeatingTokenPages::default();
+fn repeating_service(empty_pages: bool) -> (GrpcClient, Arc<AtomicUsize>) {
+    let service = RepeatingTokenPages {
+        empty_pages,
+        ..Default::default()
+    };
     let requests = service.requests.clone();
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let address = incoming.local_addr().unwrap();
@@ -75,7 +81,7 @@ fn assert_repeated_page_token(error: GrpcError) {
 
 #[tokio::test]
 async fn collect_fails_when_the_server_repeats_the_page_token() {
-    let (client, requests) = repeating_service();
+    let (client, requests) = repeating_service(false);
 
     let error = client
         .package_versions(ObjectId::ZERO)
@@ -89,7 +95,7 @@ async fn collect_fails_when_the_server_repeats_the_page_token() {
 
 #[tokio::test]
 async fn collect_fails_when_the_server_repeats_the_starting_page_token() {
-    let (client, requests) = repeating_service();
+    let (client, requests) = repeating_service(false);
 
     let error = client
         .package_versions(ObjectId::ZERO)
@@ -104,7 +110,7 @@ async fn collect_fails_when_the_server_repeats_the_starting_page_token() {
 
 #[tokio::test]
 async fn a_single_page_returns_a_repeated_page_token() {
-    let (client, _requests) = repeating_service();
+    let (client, _requests) = repeating_service(false);
 
     let page = client
         .package_versions(ObjectId::ZERO)
@@ -114,4 +120,33 @@ async fn a_single_page_returns_a_repeated_page_token() {
         .into_inner();
 
     assert_eq!(page.next_page_token.as_deref(), Some(FIRST_TOKEN));
+}
+
+#[tokio::test]
+async fn collect_returns_the_limit_when_the_page_that_fills_it_repeats_the_page_token() {
+    let (client, requests) = repeating_service(false);
+
+    let versions = client
+        .package_versions(ObjectId::ZERO)
+        .collect(2)
+        .await
+        .unwrap()
+        .into_inner();
+
+    assert_eq!(versions.len(), 2);
+    assert_eq!(requests.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn collect_with_a_limit_fails_when_the_server_repeats_the_page_token_on_empty_pages() {
+    let (client, requests) = repeating_service(true);
+
+    let error = client
+        .package_versions(ObjectId::ZERO)
+        .collect(1)
+        .await
+        .unwrap_err();
+
+    assert_repeated_page_token(error);
+    assert_eq!(requests.load(Ordering::SeqCst), 2);
 }
