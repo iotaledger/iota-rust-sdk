@@ -38,6 +38,7 @@ crates/
 ├── iota-sdk-ffi/                   # FFI layer powering language bindings via `uniffi` (not published)
 ├── iota-sdk-graphql-client/        # Type-safe GraphQL RPC client using `cynic`
 ├── iota-sdk-graphql-client-build/  # Build-time GraphQL schema registration for `cynic` codegen
+├── iota-sdk-graphql-schema-sync/   # Syncs the GraphQL schemas with the node's (not published)
 ├── iota-sdk-grpc-client/           # gRPC client built on `tonic` (ledger, execution, state, move package services)
 ├── iota-sdk-grpc-proto-build/      # Build-time codegen for gRPC/protobuf types (`update_grpc_types.sh` regenerates from upstream protos)
 ├── iota-sdk-grpc-types/            # Generated gRPC/protobuf types
@@ -82,6 +83,9 @@ make swift           # Swift only
 
 # gRPC proto regeneration
 make grpc   # Pull/refresh protos and regenerate types
+
+# GraphQL schema sync
+make graphql-schema   # Sync schema.graphql (unstable) with the node's develop and mainnet.graphql with its latest mainnet release
 
 # BCS schema
 make bcs-schema      # Regenerate bcs-schema.abnf
