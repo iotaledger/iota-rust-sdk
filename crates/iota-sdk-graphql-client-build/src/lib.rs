@@ -67,7 +67,7 @@ pub fn register_schema(schema_name: &str) {
 /// matching union. Anything else in `unstable` is a definition, removed as is along with the blank
 /// line after it.
 fn strip_unstable(schema: &str, unstable: &str) -> String {
-    let mut schema = schema.to_owned();
+    let mut schema = with_lf_line_endings(schema);
     let mut lines = unstable.lines();
     let mut definition = String::new();
     while let Some(line) = lines.next() {
@@ -107,6 +107,12 @@ fn strip_unstable(schema: &str, unstable: &str) -> String {
         "the definition is never closed:\n{definition}"
     );
     schema
+}
+
+/// Returns `schema` with LF line endings: the definitions are matched across lines joined with LF,
+/// while git checks the schema out with CRLF ones where `core.autocrlf` is set, as on Windows.
+fn with_lf_line_endings(schema: &str) -> String {
+    schema.replace("\r\n", "\n")
 }
 
 /// Removes `lines`, which must appear exactly once in `schema[range]` and start a line there.
@@ -158,7 +164,7 @@ fn remove_union_member(schema: &mut String, name: &str, member: &str) {
 /// definition still has replaces its signature there, e.g. to restore a removed argument. Anything
 /// else in `removed` is appended as is.
 fn merge_removed(schema: &str, removed: &str) -> String {
-    let mut schema = schema.to_owned();
+    let mut schema = with_lf_line_endings(schema);
     let mut lines = removed.lines();
     while let Some(line) = lines.next() {
         let Some(header) = line.strip_prefix("extend ") else {
@@ -313,6 +319,19 @@ mod tests {
     }
 
     #[test]
+    fn crlf_line_endings_merge_like_lf_ones() {
+        let schema = "type Query {\n\t\"\"\"\n\tA.\n\t\"\"\"\n\ta(first: Int): Int\n}\n";
+        let removed = "extend type Query {\n\ta(first: Int, limit: Int): Int\n\tb: Int\n}\n";
+        assert_eq!(
+            merge_removed(
+                &schema.replace('\n', "\r\n"),
+                &removed.replace('\n', "\r\n")
+            ),
+            merge_removed(schema, removed)
+        );
+    }
+
+    #[test]
     #[should_panic(expected = "`type Missing` is not defined in the schema")]
     fn extending_an_unknown_definition_panics() {
         merge_removed(SCHEMA, "extend type Missing {\n\tf: Int\n}\n");
@@ -335,6 +354,18 @@ mod tests {
         assert_eq!(
             strip_unstable(UNSTABLE_SCHEMA, unstable),
             "type Query {\n\ta: Int\n}\n\nunion Kind = B\n"
+        );
+    }
+
+    #[test]
+    fn crlf_line_endings_strip_like_lf_ones() {
+        let unstable = "\"\"\"\nNew.\n\"\"\"\nunion New = A\n\nextend union Kind = A | C\n\nextend type Query {\n\t\"\"\"\n\tNew.\n\t\"\"\"\n\tb: Int\n}\n";
+        assert_eq!(
+            strip_unstable(
+                &UNSTABLE_SCHEMA.replace('\n', "\r\n"),
+                &unstable.replace('\n', "\r\n")
+            ),
+            strip_unstable(UNSTABLE_SCHEMA, unstable)
         );
     }
 
