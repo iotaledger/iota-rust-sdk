@@ -1,8 +1,8 @@
 # Definitions removed from the node's schema, kept until the next major release of
-# iota-sdk-graphql-client. Use `extend <kind> <Name> { ... }` with a closing `}` on its own line to
-# restore fields or values of a definition that still exists, where a field the definition still
-# has replaces its signature there, e.g. to restore a removed argument; anything else is appended as
-# is.
+# iota-sdk-graphql-client. Use `extend <kind> <Name> { ... }` or `extend union <Name> = A | B` to
+# restore fields, values or members of a definition that still exists, where a field the definition
+# still has replaces its signature there, e.g. to restore a removed argument; anything else is
+# appended to the schema.
 
 extend type Address {
 	transactionBlocks(first: Int, after: String, last: Int, before: String, relation: AddressTransactionBlockRelationship, filter: TransactionBlockFilter, scanLimit: Int @deprecated(reason: "`scanLimit` will be removed with v1.38, along with the support for combining complex filters.")): TransactionBlockConnection!

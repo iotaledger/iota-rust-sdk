@@ -51,6 +51,9 @@ impl FaucetClient {
 
     /// Request gas from the faucet. Note that this will return the UUID of the request and not wait
     /// until the token is received. Use `request_and_wait` to wait for the token.
+    ///
+    /// A reply that carries the faucet's error message returns an error with that message, and any
+    /// other unsuccessful HTTP status returns an error.
     pub async fn request(&self, address: &Address) -> Result<Option<String>> {
         self.0.request(**address).await.map_err(SdkFfiError::custom)
     }
@@ -100,7 +103,8 @@ impl FaucetClient {
     ///
     /// Returns an error without sending a request if `id` is empty or contains anything other than
     /// ASCII letters, digits, `-`, `{`, `}` and `:`, which covers the UUID forms the faucet
-    /// accepts.
+    /// accepts. A reply that carries the faucet's error message and no status returns an error with
+    /// that message, and any other unsuccessful HTTP status returns an error.
     pub async fn request_status(&self, id: String) -> Result<Option<FaucetBatchSendStatus>> {
         Ok(self
             .0

@@ -57,16 +57,13 @@ pub(crate) async fn scripted<Fut: Future>(
 }
 
 /// Run `send` against a local server that answers every request with `{}`, and return the variables
-/// of the first request that is not the service config query, which pagination sends first.
+/// of the first request.
 pub(crate) async fn sent_variables<Fut: Future>(
     operation: &str,
     send: impl FnOnce(GraphQLClient) -> Fut,
 ) -> serde_json::Value {
     let (requests, _) = scripted(Vec::new(), send).await;
-    let request = requests
-        .into_iter()
-        .find(|request| request.operation != "ServiceConfigQueryFragment")
-        .expect("no request sent");
+    let request = requests.into_iter().next().expect("no request sent");
     assert_eq!(request.operation, operation);
     request.variables
 }
