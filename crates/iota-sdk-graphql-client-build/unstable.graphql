@@ -1,8 +1,8 @@
 # Definitions the node only serves on devnet, stripped from the schema unless the `unstable` feature
 # is enabled. Delete them from here once the node serves them on testnet and mainnet.
-# `extend <kind> <Name> { ... }`, with a closing `}` on its own line, removes those lines from a
-# definition; `extend union <Name> = A | B` removes members from a union; anything else is a
-# definition removed as is.
+# A definition removes the definition of the same name; `extend <kind> <Name> { ... }` removes the
+# fields or values of the same names from a definition, and `extend union <Name> = A | B` removes
+# members from a union.
 
 # Claiming the sender's address as an account object, iotaledger/iota#13774.
 """
