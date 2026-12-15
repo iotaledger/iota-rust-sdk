@@ -531,7 +531,7 @@ mod tests {
                 |client| async move { client.max_page_size().await },
             )
             .await;
-        assert!(max_page_size.is_err());
+        assert!(matches!(max_page_size, Err(GraphQLError::Json { .. })));
     }
 
     #[tokio::test]
