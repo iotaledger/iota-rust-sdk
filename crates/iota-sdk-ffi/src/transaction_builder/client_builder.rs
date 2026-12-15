@@ -142,13 +142,15 @@ macro_rules! client_transaction_builder {
                 self
             }
 
-            /// Transfer some coins to a recipient address. If multiple coins are provided then they
-            /// will be merged.
+            /// Transfer coins to a recipient address.
+            ///
+            /// The selected coins are merged into the first one, and the `amount` is then split
+            /// off that merged coin and sent to the recipient. The remainder stays in the first
+            /// coin.
+            /// If `amount` is `None`, the merged coin is transferred whole.
             ///
             /// The `amount` parameter specifies the quantity in NANOS, where 1 IOTA equals
             /// 1_000_000_000 NANOS.
-            /// If `amount` is provided, that amount is split from the provided coins and sent.
-            /// If `amount` is `None`, the entire coins are transferred.
             ///
             /// All provided coins must have the same coin type. Mixing coins of different types
             /// will result in an error.
