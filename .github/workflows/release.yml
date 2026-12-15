@@ -172,9 +172,13 @@ jobs:
           path: iota
           token: ${{ steps.iota-token.outputs.token }}
 
+      - name: Move iota out of the SDK workspace
+        if: ${{ !cancelled() && steps.iota-token.outcome == 'success' }}
+        run: mv iota "$RUNNER_TEMP/iota"
+
       - name: Open or update the iota PR pinning the latest SDK releases
         if: ${{ !cancelled() && steps.iota-token.outcome == 'success' }}
-        working-directory: iota
+        working-directory: ${{ runner.temp }}/iota
         env:
           GH_TOKEN: ${{ steps.iota-token.outputs.token }}
           GH_REPO: iotaledger/iota
