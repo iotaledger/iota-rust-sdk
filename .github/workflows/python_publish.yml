@@ -98,8 +98,10 @@ jobs:
         with:
           key: python-${{ matrix.platform.name }}-${{ matrix.platform.target }}
 
+      # A separate target dir keeps these host-built artifacts out of the
+      # manylinux container's build, where they need a newer glibc than it has.
       - name: Install `uniffi-bindgen` for maturin
-        run: cargo install --path crates/iota-sdk-ffi --bin uniffi-bindgen
+        run: cargo install --path crates/iota-sdk-ffi --bin uniffi-bindgen --target-dir target/uniffi-bindgen
 
       - name: Install Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
