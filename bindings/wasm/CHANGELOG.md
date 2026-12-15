@@ -1,3 +1,35 @@
+## [3.0.0-rc.1] - 2026-12-15
+
+### 🚀 Features
+
+- Re-add wasm support for GraphQL subscription streams (#1438)
+- Add the gRPC client to the FFI bindings (#1477)
+- [**breaking**] Hold at most one complex transaction filter (#1461)
+- *(graphql-client)* [**breaking**] Append Move view call arguments and take the function by package, module and name (#1353)
+- *(ffi)* [**breaking**] Expose Ledger and LedgerSigner to the bindings (#1772)
+- *(ffi)* Accept a Ledger transport supplied by the host language (#1792)
+
+### 🚜 Refactor
+
+- *(iota-sdk-ffi)* [**breaking**] Hand Go and TypeScript an FFI map object (#1491)
+- *(iota-sdk-ffi)* [**breaking**] Keep the key order of maps read out of a BTreeMap (#1505)
+- *(txn-builder)* [**breaking**] Make gas sponsorship a capability the caller passes in (#1504)
+- *(iota-sdk-ffi)* [**breaking**] Prefix every gRPC and GraphQL FFI type with its client name (#1571)
+- *(graphql)* [**breaking**] Subscription filters to enum-based API (#1644)
+- *(graphql-client)* [**breaking**] Take SDK types instead of strings (#1654)
+
+### ⚙️ Miscellaneous Tasks
+
+- Bump the pinned wasm-bindgen CLI to 0.2.128 (#1470)
+- Run the flaky examples against localnet (#1471)
+- *(docs)* Point localnet instructions at iota-localnet (#1509)
+- [**breaking**] Update dependencies (#1346)
+- Fix nits in the binding examples and print digests, addresses and object ids through Display (#1550)
+- *(ci)* Install wasm-bindgen-cli 0.2.130 to match the wasm-bindgen release (#1757)
+- *(ci)* Pin wasm-bindgen and install the wasm-bindgen CLI from that pin (#1758)
+- Fix lints reported by Rust 1.100 (#1806)
+- Document Ledger signing in the binding READMEs (#1793)
+
 ## [3.0.0-beta.1] - 2026-09-02
 
 ### 🚀 Features
