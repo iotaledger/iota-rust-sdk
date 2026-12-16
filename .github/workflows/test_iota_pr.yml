@@ -33,7 +33,7 @@ jobs:
           git clone --quiet --depth 1 --branch develop "https://github.com/$GH_REPO.git" "$RUNNER_TEMP/iota"
           cd "$RUNNER_TEMP/iota"
 
-          for commit in 1bc62f7d39b737c4adc101682d450cab6c5e3c7c f16c96bb6e50884153a1711ad3a2aa60f31f32ae; do
+          for commit in 1c52f6edd59b15099250e7820999099101055429 44ba6bb348336815cf637f7b763c2c540abb4c2e; do
             open=$(gh api "repos/$GH_REPO/pulls?head=iotaledger:$BRANCH&state=open" --jq length)
             if [ "$open" != 0 ]; then
               git fetch --quiet origin "$BRANCH"
