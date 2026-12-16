@@ -35,7 +35,7 @@ crypto = [
   "iota-crypto/secp256r1",
   "serde",
 ]
-hash = ["iota-types/hash"]
+hash = ["iota-types/hash", "serde"]
 serde = ["dep:bcs", "dep:serde", "iota-types/serde"]
 # Unstable APIs that may change or be removed in any release.
 unstable = ["iota-types/unstable"]
