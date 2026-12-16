@@ -310,7 +310,7 @@ impl MoveArg for MyStruct {
 
 ## Logging and tracing
 
-Build steps emit [`tracing`](https://docs.rs/tracing) spans and events under the `iota_sdk_transaction_builder` target, e.g. `RUST_LOG=iota_sdk_transaction_builder=debug`. Install a subscriber to see them, as described in the [`iota-sdk` README](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk#logging-and-tracing).
+Spans and events use the `iota_sdk_transaction_builder` target; see the [`iota-sdk` README](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk#logging-and-tracing) for setup.
 
 | Span (DEBUG)                                                                                                                   | Fields                                                         |
 | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
@@ -322,7 +322,4 @@ Build steps emit [`tracing`](https://docs.rs/tracing) spans and events under the
 | `dry_run_transaction`, `execute_transaction`                                                                                   | `gas_budget`, `gas_price`, `digest`                            |
 | `gas_station_request`                                                                                                          | `http.request.method`, `url.full`, `http.response.status_code` |
 
-- The first row is one span per builder call. The steps it runs nest under it, and the client requests a step sends, `graphql_request` or `grpc_request`, nest under the step.
-- Each span ends with an `ok` or `failed` DEBUG event carrying `elapsed_ms` and `error`.
-- A sponsored transaction gets its `digest` once the sponsor has set the gas.
-- At TRACE, `gas_station_request` logs the request and response bodies, capped at 4 KiB. Credentials in `url.full` are masked and the Authorization header is never logged.
+Credentials in `url.full` are masked and the Authorization header is never logged.

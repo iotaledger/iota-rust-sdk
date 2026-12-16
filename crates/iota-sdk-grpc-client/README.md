@@ -122,13 +122,9 @@ Each service client exposes methods corresponding to the gRPC service definition
 
 ### Logging and tracing
 
-RPCs emit [`tracing`](https://docs.rs/tracing) spans and events under the `iota_sdk_grpc_client` target, e.g. `RUST_LOG=iota_sdk_grpc_client=debug`. Install a subscriber to see them, as described in the [`iota-sdk` README](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk#logging-and-tracing).
+Spans and events use the `iota_sdk_grpc_client` target; see the [`iota-sdk` README](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk#logging-and-tracing) for setup.
 
 | Span (DEBUG)           | Fields                               |
 | ---------------------- | ------------------------------------ |
 | `grpc_request`         | `rpc.method`, `rpc.grpc.status_code` |
 | `wait_for_transaction` | `digest`                             |
-
-- `grpc_request` covers every `GrpcClient` call and ends with an `ok` or `failed` DEBUG event carrying `elapsed_ms` and `error`. Calls over `GrpcClient::channel()` get no span.
-- The checkpoint stream logs a stream error at DEBUG, and each reassembled checkpoint and progress message at TRACE.
-- `wait_for_transaction` logs each attempt at TRACE and a timeout at DEBUG.
