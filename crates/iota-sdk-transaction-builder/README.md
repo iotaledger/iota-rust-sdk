@@ -314,7 +314,7 @@ Build steps emit [`tracing`](https://docs.rs/tracing) spans and events under the
 
 | Span (DEBUG)          | Fields                                                         |
 | --------------------- | -------------------------------------------------------------- |
-| `select_gas`          | `sender`, `gas_budget`, `gas_objects`                          |
+| `select_gas`          | `sender`, `sponsor`, `gas_budget`, `gas_objects`               |
 | `resolve_inputs`      | `sender`, `inputs`, `gas_objects`, `commands`                  |
 | `fetch_gas_price`     | `sender`, `gas_price`                                          |
 | `estimate_budget`     | `sender`, `gas_price`, `gas_budget`                            |
