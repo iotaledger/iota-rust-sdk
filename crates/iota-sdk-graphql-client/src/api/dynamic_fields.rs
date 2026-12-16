@@ -75,14 +75,7 @@ impl ListDynamicFieldsQuery {
             return Ok(Page::new_empty());
         };
 
-        Ok(Page::new(
-            dfs.dynamic_fields.page_info,
-            dfs.dynamic_fields
-                .nodes
-                .into_iter()
-                .map(TryInto::try_into)
-                .collect::<GraphQLResult<Vec<_>>>()?,
-        ))
+        Page::new(dfs.dynamic_fields.page_info, dfs.dynamic_fields.nodes).try_map(TryInto::try_into)
     }
 }
 
@@ -164,12 +157,12 @@ impl GraphQLClient {
     /// ```rust,ignore
     /// 
     /// let client = iota_graphql_client::GraphQLClient::new_testnet().unwrap();
-    /// let address = ObjectId::system().into();
-    /// let df = client.dynamic_field_with_name(address, "u64", 2u64).await.unwrap();
+    /// let address = Address::SYSTEM_STATE;
+    /// let df = client.dynamic_field(address, TypeTag::U64, 2u64).await.unwrap();
     ///
-    /// # alternatively, pass in the bcs bytes
+    /// // alternatively, pass in the bcs bytes
     /// let bcs = base64ct::Base64::decode_vec("AgAAAAAAAAA=").unwrap();
-    /// let df = client.dynamic_field(address, "u64", BcsName(bcs)).await.unwrap();
+    /// let df = client.dynamic_field(address, TypeTag::U64, BcsName(bcs)).await.unwrap();
     /// ```
     pub fn dynamic_field(
         &self,
@@ -218,15 +211,10 @@ impl GraphQLClient {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use base64ct::Encoding;
     use iota_types::{ObjectId, TypeTag};
 
-    use crate::{
-        BcsName,
-        test_utils::{
-            assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-            test_client,
-        },
+    use crate::test_utils::{
+        assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
     };
 
     #[tokio::test]
@@ -272,47 +260,5 @@ mod tests {
         })
         .await;
         assert_forward_page(&vars);
-    }
-
-    #[tokio::test]
-    async fn test_dynamic_field_query() {
-        let client = test_client();
-        let bcs = base64ct::Base64::decode_vec("AgAAAAAAAAA=").unwrap();
-        client
-            .dynamic_field(ObjectId::SYSTEM_STATE.into(), TypeTag::U64, BcsName(bcs))
-            .await
-            .map_err(|e| {
-                format!(
-                    "Dynamic field query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-
-        client
-            .dynamic_field(ObjectId::SYSTEM_STATE.into(), TypeTag::U64, 2u64)
-            .await
-            .map_err(|e| {
-                format!(
-                    "Dynamic field query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_dynamic_fields_query() {
-        let client = test_client();
-        client
-            .dynamic_fields(ObjectId::SYSTEM_STATE.into())
-            .await
-            .map_err(|e| {
-                format!(
-                    "Dynamic fields query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
     }
 }

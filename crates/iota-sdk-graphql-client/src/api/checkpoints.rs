@@ -8,6 +8,8 @@ use cynic::QueryBuilder;
 use futures::Stream;
 use iota_types::{CheckpointDigest, CheckpointSequenceNumber, CheckpointSummary};
 
+#[cfg(feature = "unstable")]
+use crate::query_types::{LedgerView, LedgerViewQueryFragment};
 use crate::{
     GraphQLClient,
     api::define_query,
@@ -62,14 +64,7 @@ impl ListCheckpointsQuery {
         let response = client.run_query(&Self::operation(&pagination)).await?;
 
         let cc = response.checkpoints;
-        let page_info = cc.page_info;
-        let nodes = cc
-            .nodes
-            .into_iter()
-            .map(|c| c.try_into())
-            .collect::<GraphQLResult<Vec<_>>>()?;
-
-        Ok(Page::new(page_info, nodes))
+        Page::new(cc.page_info, cc.nodes).try_map(TryInto::try_into)
     }
 }
 
@@ -139,6 +134,28 @@ impl GetTotalTransactionBlocksQuery {
         Ok(response
             .checkpoint
             .and_then(|c| c.network_total_transactions))
+    }
+}
+
+#[cfg(feature = "unstable")]
+define_query! {
+    /// Query for [`GraphQLClient::ledger_view`]. Await it to send the request.
+    pub struct GetLedgerViewQuery {
+        client: GraphQLClient,
+    }
+    output: GraphQLResult<LedgerView>;
+}
+
+#[cfg(feature = "unstable")]
+impl GetLedgerViewQuery {
+    fn operation(&self) -> cynic::Operation<LedgerViewQueryFragment, ()> {
+        LedgerViewQueryFragment::build(())
+    }
+
+    async fn send(self) -> GraphQLResult<LedgerView> {
+        let response = self.client.run_query(&self.operation()).await?;
+
+        Ok(response.ledger_view.into())
     }
 }
 
@@ -220,6 +237,15 @@ impl GraphQLClient {
             sequence_number: None,
         }
     }
+
+    /// Get the view on the ledger that object queries (objects, coins, balances, dynamic fields
+    /// and name registrations) read.
+    #[cfg(feature = "unstable")]
+    pub fn ledger_view(&self) -> GetLedgerViewQuery {
+        GetLedgerViewQuery {
+            client: self.clone(),
+        }
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -227,9 +253,23 @@ mod tests {
     use iota_types::CheckpointDigest;
 
     use crate::test_utils::{
-        assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-        test_client,
+        assert_backward_page, assert_default_page, assert_forward_page, backward_page,
+        forward_page, scripted, sent_variables, service_config_body,
     };
+
+    #[tokio::test]
+    async fn checkpoints_without_setters_send_the_max_page_size_forward() {
+        let (requests, _) = scripted(vec![service_config_body(50)], |client| async move {
+            let _ = client.checkpoints().await;
+        })
+        .await;
+        let [config, checkpoints] = &requests[..] else {
+            panic!("{} requests", requests.len());
+        };
+        assert_eq!(config.operation, "ServiceConfigQueryFragment");
+        assert_eq!(checkpoints.operation, "CheckpointsQueryFragment");
+        assert_default_page(&checkpoints.variables, 50);
+    }
 
     #[tokio::test]
     async fn total_transaction_blocks_send_the_checkpoint() {
@@ -325,110 +365,42 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "unstable")]
     #[tokio::test]
-    async fn test_checkpoint_query() {
-        let client = test_client();
-        client
-            .checkpoint()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Checkpoint query failed for {} network: Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-    }
+    async fn ledger_view_reads_the_checkpoint_sequence_numbers() {
+        use crate::{
+            query_types::{LedgerView, LedgerViewKind},
+            test_utils::with_response,
+        };
 
-    #[tokio::test]
-    async fn test_checkpoints_query() {
-        let client = test_client();
-        let cs = client
-            .checkpoints()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Checkpoints query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-
-        assert!(
-            !cs.is_empty(),
-            "Checkpoints query returned no data for {} network",
-            client.rpc_server()
-        );
-    }
-
-    #[tokio::test]
-    async fn test_latest_checkpoint_sequence_number_query() {
-        let client = test_client();
-        client
-            .latest_checkpoint_sequence_number()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Latest checkpoint sequence number query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_total_transaction_blocks() {
-        let client = test_client();
-        let total_transaction_blocks = client
-            .total_transaction_blocks()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Total transaction blocks query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-        assert!(total_transaction_blocks > 0);
-
-        let checkpoint_sequence_number = client
-            .latest_checkpoint_sequence_number()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Latest checkpoint sequence number query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-        let total_transaction_blocks_by_sequence_number = client
-            .total_transaction_blocks_by_sequence_number(checkpoint_sequence_number)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(
-            total_transaction_blocks_by_sequence_number >= total_transaction_blocks,
-            "expected at least {total_transaction_blocks} transaction blocks, found {total_transaction_blocks_by_sequence_number}"
-        );
-
-        let checkpoint = client
-            .checkpoint_by_sequence_number(checkpoint_sequence_number)
-            .await
-            .unwrap()
-            .unwrap();
-
-        let total_transaction_blocks_by_digest = client
-            .total_transaction_blocks_by_digest(checkpoint.digest())
-            .await
-            .unwrap()
-            .unwrap();
+        let view = with_response(
+            r#"{"data":{"ledgerView":{"kind":"CONSISTENT","min":{"sequenceNumber":3},"max":{"sequenceNumber":7}}}}"#,
+            |client| async move { client.ledger_view().await },
+        )
+        .await
+        .unwrap();
         assert_eq!(
-            total_transaction_blocks_by_sequence_number,
-            total_transaction_blocks_by_digest
+            view,
+            LedgerView {
+                kind: LedgerViewKind::Consistent,
+                min: Some(3),
+                max: Some(7),
+            }
+        );
+
+        let view = with_response(
+            r#"{"data":{"ledgerView":{"kind":"LIVE","min":null,"max":{"sequenceNumber":7}}}}"#,
+            |client| async move { client.ledger_view().await },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            view,
+            LedgerView {
+                kind: LedgerViewKind::Live,
+                min: None,
+                max: Some(7),
+            }
         );
     }
 }

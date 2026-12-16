@@ -1,8 +1,8 @@
 # Definitions the node only serves on devnet, stripped from the schema unless the `unstable` feature
 # is enabled. Delete them from here once the node serves them on testnet and mainnet.
-# `extend <kind> <Name> { ... }`, with a closing `}` on its own line, removes those lines from a
-# definition; `extend union <Name> = A | B` removes members from a union; anything else is a
-# definition removed as is.
+# A definition removes the definition of the same name; `extend <kind> <Name> { ... }` removes the
+# fields or values of the same names from a definition, and `extend union <Name> = A | B` removes
+# members from a union.
 
 # Claiming the sender's address as an account object, iotaledger/iota#13774.
 """
@@ -78,4 +78,63 @@ input SmartAccountFilter {
 	blake2b256(scheme flag || raw public key bytes).
 	"""
 	keyId: String!
+}
+
+# Ledger views, iotaledger/iota#13974.
+extend type Query {
+	"""
+	View on the ledger that object queries read.
+	
+	This applies to objects, coins, balances, dynamic fields and name registrations.
+	
+	A `LIVE` view always reads the latest state of objects. In this case `max` represents the
+	latest fully indexed checkpoint in the database. This implies that two consecutive pages
+	of results might not reflect the same state of the ledger.
+	
+	A `CONSISTENT` view reads a pinned snapshot of objects at any checkpoint
+	from `min` to `max`.
+	"""
+	ledgerView: LedgerView!
+}
+
+"""
+View on the ledger that object queries read.
+
+This applies to objects, coins, balances, dynamic fields and name registrations.
+
+A `LIVE` view always reads the latest state of objects. In this case `max` represents the
+latest fully indexed checkpoint in the database. This implies that two consecutive pages
+of results might not reflect the same state of the ledger.
+
+A `CONSISTENT` view reads a pinned snapshot of objects at any checkpoint
+from `min` to `max`.
+"""
+type LedgerView {
+	"""
+	Whether the view is live or consistent.
+	"""
+	kind: LedgerViewKind!
+	"""
+	The lowest checkpoint of a consistent view, or `null` for a live view.
+	"""
+	min: Checkpoint
+	"""
+	The latest fully indexed checkpoint in the database when the view is live,
+	or the highest checkpoint of a consistent view.
+	"""
+	max: Checkpoint
+}
+
+"""
+The kind of a view on the ledger.
+"""
+enum LedgerViewKind {
+	"""
+	Rolling view over the latest state of objects.
+	"""
+	LIVE
+	"""
+	Consistent view at any checkpoint in a range.
+	"""
+	CONSISTENT
 }

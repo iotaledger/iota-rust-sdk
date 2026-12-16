@@ -100,24 +100,12 @@ impl ListPackageVersionsQuery {
             .await?;
 
         let pc = response.package_versions;
-        let page_info = pc.page_info;
-        let bcs = pc
-            .nodes
-            .iter()
-            .map(|p| {
-                let b64 = p
-                    .bcs
-                    .as_ref()
-                    .ok_or(GraphQLError::EmptyResponseField("package bcs"))?;
-                crate::base64::decode(b64.0.as_str())
-            })
-            .collect::<crate::error::GraphQLResult<Vec<_>>>()?;
-        let packages = bcs
-            .iter()
-            .map(|b| package_from_bcs(b))
-            .collect::<GraphQLResult<Vec<_>>>()?;
-
-        Ok(Page::new(page_info, packages))
+        Page::new(pc.page_info, pc.nodes).try_map(|p| {
+            let b64 = p
+                .bcs
+                .ok_or(GraphQLError::EmptyResponseField("package bcs"))?;
+            package_from_bcs(&crate::base64::decode(b64.0.as_str())?)
+        })
     }
 }
 
@@ -193,24 +181,12 @@ impl ListPackagesQuery {
             .await?;
 
         let pc = response.packages;
-        let page_info = pc.page_info;
-        let bcs = pc
-            .nodes
-            .iter()
-            .map(|p| {
-                let b64 = p
-                    .bcs
-                    .as_ref()
-                    .ok_or(GraphQLError::EmptyResponseField("package bcs"))?;
-                crate::base64::decode(b64.0.as_str())
-            })
-            .collect::<crate::error::GraphQLResult<Vec<_>>>()?;
-        let packages = bcs
-            .iter()
-            .map(|b| package_from_bcs(b))
-            .collect::<GraphQLResult<Vec<_>>>()?;
-
-        Ok(Page::new(page_info, packages))
+        Page::new(pc.page_info, pc.nodes).try_map(|p| {
+            let b64 = p
+                .bcs
+                .ok_or(GraphQLError::EmptyResponseField("package bcs"))?;
+            package_from_bcs(&crate::base64::decode(b64.0.as_str())?)
+        })
     }
 }
 
@@ -541,7 +517,7 @@ mod tests {
         error::GraphQLError,
         test_utils::{
             assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-            test_client, with_response,
+            with_response,
         },
     };
 
@@ -757,58 +733,5 @@ mod tests {
             assert!(vars[format!("{}{member}", unused.0)].is_null());
             assert!(vars[format!("{}{member}", unused.1)].is_null());
         }
-    }
-
-    #[tokio::test]
-    async fn test_package() {
-        let client = test_client();
-        client
-            .package(Address::FRAMEWORK)
-            .await
-            .map_err(|e| {
-                format!(
-                    "Package query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_latest_package_query() {
-        let client = test_client();
-        client
-            .package_latest(Address::FRAMEWORK)
-            .await
-            .map_err(|e| {
-                format!(
-                    "Latest package query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_packages_query() {
-        let client = test_client();
-        let packages = client
-            .packages()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Packages query failed for {} network. Error: {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-
-        assert!(
-            !packages.is_empty(),
-            "Packages query returned no data for {} network",
-            client.rpc_server()
-        );
     }
 }

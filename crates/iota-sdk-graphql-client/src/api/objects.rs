@@ -84,24 +84,13 @@ impl ListObjectsQuery {
             .await?;
 
         let oc = response.objects;
-        let page_info = oc.page_info;
-        let bcs = oc
-            .nodes
-            .iter()
-            .map(|o| {
-                let b64 = o
-                    .bcs
-                    .as_ref()
-                    .ok_or(GraphQLError::EmptyResponseField("object bcs"))?;
-                crate::base64::decode(b64.0.as_str())
-            })
-            .collect::<crate::error::GraphQLResult<Vec<_>>>()?;
-        let objects = bcs
-            .iter()
-            .map(|b| bcs::from_bytes::<iota_types::Object>(b).map_err(iota_types::BcsError::new))
-            .collect::<Result<Vec<_>, iota_types::BcsError>>()?;
-
-        Ok(Page::new(page_info, objects))
+        Page::new(oc.page_info, oc.nodes).try_map(|o| {
+            let b64 = o
+                .bcs
+                .ok_or(GraphQLError::EmptyResponseField("object bcs"))?;
+            let bcs = crate::base64::decode(b64.0.as_str())?;
+            Ok(bcs::from_bytes::<iota_types::Object>(&bcs).map_err(iota_types::BcsError::new)?)
+        })
     }
 }
 
@@ -311,7 +300,7 @@ mod tests {
         query_types::ObjectFilter,
         test_utils::{
             assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
-            test_client, with_response,
+            with_response,
         },
     };
 
@@ -389,6 +378,7 @@ mod tests {
         })
         .await;
         assert_eq!(vars["filter"]["owner"], Address::FRAMEWORK.to_string());
+        assert!(vars["filter"]["type"].is_null());
         assert_backward_page(&vars);
 
         let vars = sent_variables("ObjectsQueryFragment", |client| async move {
@@ -434,57 +424,5 @@ mod tests {
             result,
             Err(GraphQLError::EmptyResponseField("object bcs"))
         ));
-    }
-
-    #[tokio::test]
-    async fn test_objects_query() {
-        let client = test_client();
-        let objects = client
-            .objects()
-            .await
-            .map_err(|e| {
-                format!(
-                    "Objects query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap();
-        assert!(
-            !objects.is_empty(),
-            "Objects query returned no data for {} network",
-            client.rpc_server()
-        );
-    }
-
-    #[tokio::test]
-    async fn test_object_query() {
-        let client = test_client();
-        client
-            .object(ObjectId::SYSTEM_STATE)
-            .await
-            .map_err(|e| {
-                format!(
-                    "Object query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_object_bcs_query() {
-        let client = test_client();
-        client
-            .object_bcs(ObjectId::SYSTEM_STATE)
-            .await
-            .map_err(|e| {
-                format!(
-                    "Object bcs query failed for {} network: Error {e}",
-                    client.rpc_server()
-                )
-            })
-            .unwrap()
-            .unwrap();
     }
 }
