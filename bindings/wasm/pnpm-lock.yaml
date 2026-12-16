@@ -4,13 +4,18 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@ubjs/core@0.31.0-3':
+    hash: 35481b538960f697d46b0db6162d0080c2196f11afc032dd2ea74c29c9680bfa
+    path: patches/@ubjs__core@0.31.0-3.patch
+
 importers:
 
   .:
     dependencies:
       '@ubjs/core':
         specifier: 0.31.0-3
-        version: 0.31.0-3
+        version: 0.31.0-3(patch_hash=35481b538960f697d46b0db6162d0080c2196f11afc032dd2ea74c29c9680bfa)
       uniffi-bindgen-react-native:
         specifier: 0.31.0-3
         version: 0.31.0-3
@@ -471,7 +476,7 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@ubjs/core@0.31.0-3': {}
+  '@ubjs/core@0.31.0-3(patch_hash=35481b538960f697d46b0db6162d0080c2196f11afc032dd2ea74c29c9680bfa)': {}
 
   esbuild@0.28.0:
     optionalDependencies:
