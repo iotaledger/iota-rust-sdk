@@ -8,6 +8,8 @@ use cynic::QueryBuilder;
 use futures::Stream;
 use iota_types::{CheckpointDigest, CheckpointSequenceNumber, CheckpointSummary};
 
+#[cfg(feature = "unstable")]
+use crate::query_types::{LedgerView, LedgerViewQueryFragment};
 use crate::{
     GraphQLClient,
     api::define_query,
@@ -135,6 +137,28 @@ impl GetTotalTransactionBlocksQuery {
     }
 }
 
+#[cfg(feature = "unstable")]
+define_query! {
+    /// Query for [`GraphQLClient::ledger_view`]. Await it to send the request.
+    pub struct GetLedgerViewQuery {
+        client: GraphQLClient,
+    }
+    output: GraphQLResult<LedgerView>;
+}
+
+#[cfg(feature = "unstable")]
+impl GetLedgerViewQuery {
+    fn operation(&self) -> cynic::Operation<LedgerViewQueryFragment, ()> {
+        LedgerViewQueryFragment::build(())
+    }
+
+    async fn send(self) -> GraphQLResult<LedgerView> {
+        let response = self.client.run_query(&self.operation()).await?;
+
+        Ok(response.ledger_view.into())
+    }
+}
+
 impl GraphQLClient {
     /// Get the [`CheckpointSummary`] of the last known checkpoint.
     pub fn checkpoint(&self) -> GetCheckpointQuery {
@@ -213,6 +237,15 @@ impl GraphQLClient {
             sequence_number: None,
         }
     }
+
+    /// Get the view on the ledger that object queries (objects, coins, balances, dynamic fields
+    /// and name registrations) read.
+    #[cfg(feature = "unstable")]
+    pub fn ledger_view(&self) -> GetLedgerViewQuery {
+        GetLedgerViewQuery {
+            client: self.clone(),
+        }
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -220,8 +253,23 @@ mod tests {
     use iota_types::CheckpointDigest;
 
     use crate::test_utils::{
-        assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
+        assert_backward_page, assert_default_page, assert_forward_page, backward_page,
+        forward_page, scripted, sent_variables, service_config_body,
     };
+
+    #[tokio::test]
+    async fn checkpoints_without_setters_send_the_max_page_size_forward() {
+        let (requests, _) = scripted(vec![service_config_body(50)], |client| async move {
+            let _ = client.checkpoints().await;
+        })
+        .await;
+        let [config, checkpoints] = &requests[..] else {
+            panic!("{} requests", requests.len());
+        };
+        assert_eq!(config.operation, "ServiceConfigQueryFragment");
+        assert_eq!(checkpoints.operation, "CheckpointsQueryFragment");
+        assert_default_page(&checkpoints.variables, 50);
+    }
 
     #[tokio::test]
     async fn total_transaction_blocks_send_the_checkpoint() {
@@ -315,5 +363,44 @@ mod tests {
                 operation.query
             );
         }
+    }
+
+    #[cfg(feature = "unstable")]
+    #[tokio::test]
+    async fn ledger_view_reads_the_checkpoint_sequence_numbers() {
+        use crate::{
+            query_types::{LedgerView, LedgerViewKind},
+            test_utils::with_response,
+        };
+
+        let view = with_response(
+            r#"{"data":{"ledgerView":{"kind":"CONSISTENT","min":{"sequenceNumber":3},"max":{"sequenceNumber":7}}}}"#,
+            |client| async move { client.ledger_view().await },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            view,
+            LedgerView {
+                kind: LedgerViewKind::Consistent,
+                min: Some(3),
+                max: Some(7),
+            }
+        );
+
+        let view = with_response(
+            r#"{"data":{"ledgerView":{"kind":"LIVE","min":null,"max":{"sequenceNumber":7}}}}"#,
+            |client| async move { client.ledger_view().await },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            view,
+            LedgerView {
+                kind: LedgerViewKind::Live,
+                min: None,
+                max: Some(7),
+            }
+        );
     }
 }

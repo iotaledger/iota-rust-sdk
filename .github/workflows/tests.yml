@@ -38,8 +38,18 @@ jobs:
         with:
           tool: cargo-nextest
 
-      - name: Run tests
-        run: make test
+      - name: Fetch dependencies
+        run: |
+          cargo fetch
+          make fetch-compiled-packages
+
+      # Only the tests lose the network, not the runner, which still has to report to GitHub.
+      - name: Run tests with only loopback reachable
+        run: |
+          sudo -E env "PATH=$PATH" "HOME=$HOME" unshare --net -- bash -c '
+            ip link set lo up
+            exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups make test
+          '
 
   tests-with-network:
     if: (!github.event.pull_request.draft || contains(github.event.pull_request.body, '[run-ci]'))

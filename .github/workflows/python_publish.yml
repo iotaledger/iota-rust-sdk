@@ -25,9 +25,13 @@ jobs:
             target: x86_64
             runner: ubuntu-latest
             container: 2_28
+          # Docker on the ubuntu-26.04 runners blocks socketcall(2) in its
+          # seccomp profile, which breaks networking inside the 32-bit
+          # manylinux container. Move back to ubuntu-latest once fixed:
+          # https://github.com/iotaledger/iota-rust-sdk/issues/1959
           - name: linux
             target: i686
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             container: 2_28
           - name: linux
             target: aarch64
@@ -79,6 +83,12 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name || github.ref }}
 
+      # The iota monorepo git dependency has paths that exceed the Windows
+      # 260-character limit once checked out under the cargo home.
+      - name: Enable git long paths
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # master
         with:
@@ -88,13 +98,15 @@ jobs:
         with:
           key: python-${{ matrix.platform.name }}-${{ matrix.platform.target }}
 
+      # A separate target dir keeps these host-built artifacts out of the
+      # manylinux container's build, where they need a newer glibc than it has.
       - name: Install `uniffi-bindgen` for maturin
-        run: cargo install --path crates/iota-sdk-ffi --bin uniffi-bindgen
+        run: cargo install --path crates/iota-sdk-ffi --bin uniffi-bindgen --target-dir target/uniffi-bindgen
 
       - name: Install Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: 3.9
+          python-version: "3.13"
 
       - name: Build ${{ matrix.platform.name }}-${{ matrix.platform.target }} wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0

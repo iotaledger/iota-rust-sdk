@@ -1,3 +1,36 @@
+## [3.0.0-rc.1] - 2026-12-15
+
+### 🚀 Features
+
+- Add the gRPC client to the FFI bindings (#1477)
+- [**breaking**] Hold at most one complex transaction filter (#1461)
+- Add gRPC object and transaction reads to the FFI bindings (#1483)
+- Add gRPC coin, owned object, dynamic field and package version lists to the FFI bindings (#1484)
+- Add gRPC transaction execution and simulation to the FFI bindings (#1498)
+- Add gRPC checkpoint reads, streams and filters to the FFI bindings (#1511)
+- Add gRPC view function calls to the FFI bindings (#1517)
+- *(iota-sdk-ffi)* [**breaking**] Type the gRPC read masks (#1530)
+- *(iota-sdk-ffi)* [**breaking**] Return per-item results from the gRPC objects and transactions calls (#1561)
+- *(graphql-client)* [**breaking**] Append Move view call arguments and take the function by package, module and name (#1353)
+- *(ffi)* [**breaking**] Expose Ledger and LedgerSigner to the bindings (#1772)
+- Add the Ledger sign-and-send example to the Go, Kotlin, Python, C# and Swift bindings (#1775)
+
+### 🚜 Refactor
+
+- *(iota-sdk-ffi)* [**breaking**] Keep the key order of maps read out of a BTreeMap (#1505)
+- *(txn-builder)* [**breaking**] Make gas sponsorship a capability the caller passes in (#1504)
+- *(iota-sdk-ffi)* [**breaking**] Remove the GraphQL TransactionBuilderClient forwarders (#1540)
+- *(iota-sdk-ffi)* [**breaking**] Prefix every gRPC and GraphQL FFI type with its client name (#1571)
+- *(graphql)* [**breaking**] Subscription filters to enum-based API (#1644)
+
+### ⚙️ Miscellaneous Tasks
+
+- Run the flaky examples against localnet (#1471)
+- Rename gRPC examples to use a grpc_ prefix (#1487)
+- *(docs)* Point localnet instructions at iota-localnet (#1509)
+- Fix nits in the binding examples and print digests, addresses and object ids through Display (#1550)
+- Document Ledger signing in the binding READMEs (#1793)
+
 ## [3.0.0-beta.1] - 2026-09-01
 
 ### 🚀 Features

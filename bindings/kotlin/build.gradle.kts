@@ -16,7 +16,7 @@ plugins {
 
 group = "org.iota"
 
-version = "1.0.0-beta.1"
+version = "1.0.0-rc.1"
 
 repositories { mavenCentral() }
 
