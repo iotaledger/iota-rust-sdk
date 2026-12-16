@@ -113,6 +113,37 @@ of [`iota-sdk-transaction-builder`](https://crates.io/crates/iota-sdk-transactio
 [`iota-sdk-grpc-client`](https://crates.io/crates/iota-sdk-grpc-client), whose READMEs describe how
 they combine. Each `graphql-tls-*` feature also applies to the gas station's default HTTP client.
 
+## Logging and tracing
+
+The GraphQL and gRPC clients and the transaction builder emit [`tracing`](https://docs.rs/tracing)
+spans and events. The SDK never installs a subscriber, so nothing is recorded until you install
+one, for example with `tracing-subscriber` and its `fmt` and `env-filter` features:
+
+```rust,no_run
+tracing_subscriber::fmt()
+    .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+    .init();
+```
+
+```bash
+RUST_LOG=iota_sdk=debug cargo run
+```
+
+- Targets are the module paths: `iota_sdk_graphql_client`, `iota_sdk_grpc_client` and
+  `iota_sdk_transaction_builder`. `iota_sdk` matches all of them.
+- DEBUG: one span per client request or builder step, ending with an `ok` or `failed` event
+  carrying `elapsed_ms`. Builder steps nest the client requests they send. Errors returned to the
+  caller are not also logged at ERROR.
+- TRACE: GraphQL and gas station request and response bodies, capped at 4 KiB, and polling
+  attempts. Bodies are only serialized when TRACE is enabled.
+- Field names follow the OpenTelemetry semantic conventions, so
+  [`tracing-opentelemetry`](https://docs.rs/tracing-opentelemetry) exports them without renaming.
+- With the `log` crate, enable the `log` feature of `tracing` to receive the events as log records.
+
+The READMEs of the client and builder crates list their spans and fields. The
+[`tracing`](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk/examples/tracing.rs)
+example prints the spans of a transaction build.
+
 ## License
 
 This project is available under the terms of the

@@ -130,6 +130,7 @@ hex.workspace = true
 reqwest = { workspace = true, features = ["rustls-no-provider", "json"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 
 [build-dependencies]
 iota-graphql-client-build.workspace = true
@@ -168,6 +169,10 @@ required-features = ["graphql"]
 [[example]]
 name = "move_objects"
 required-features = ["graphql", "move-types"]
+
+[[example]]
+name = "tracing"
+required-features = ["graphql"]
 
 [[example]]
 name = "gas_station"

@@ -284,3 +284,20 @@ async fn main() -> Result<()> {
     Ok(())
 }
 ```
+
+## Logging and tracing
+
+Requests emit [`tracing`](https://docs.rs/tracing) spans and events under the `iota_sdk_graphql_client` target, e.g. `RUST_LOG=iota_sdk_graphql_client=debug`. Install a subscriber to see them, as described in the [`iota-sdk` README](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk#logging-and-tracing).
+
+| Span (DEBUG)           | Fields                                                            |
+| ---------------------- | ----------------------------------------------------------------- |
+| `graphql_request`      | `graphql.operation.name`, `url.full`, `http.response.status_code` |
+| `subscription`         | `graphql.operation.name`, `url.full`                              |
+| `wait_for_transaction` | `digest`                                                          |
+
+- `graphql_request` covers every query, including `run_query_from_json`, and ends with an `ok` or `failed` DEBUG event carrying `elapsed_ms` and `error`.
+- At TRACE, `graphql_request` logs the request and response bodies, capped at 4 KiB.
+- `subscription` logs connects, disconnects, lag and the reconnect backoff at DEBUG.
+- `wait_for_transaction` logs each attempt at TRACE and a timeout at DEBUG.
+- The faucet logs its requests and status checks at DEBUG.
+- Credentials in `url.full` are masked.

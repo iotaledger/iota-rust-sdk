@@ -307,3 +307,22 @@ impl MoveArg for MyStruct {
     }
 }
 ```
+
+## Logging and tracing
+
+Build steps emit [`tracing`](https://docs.rs/tracing) spans and events under the `iota_sdk_transaction_builder` target, e.g. `RUST_LOG=iota_sdk_transaction_builder=debug`. Install a subscriber to see them, as described in the [`iota-sdk` README](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk#logging-and-tracing).
+
+| Span (DEBUG)          | Fields                                                         |
+| --------------------- | -------------------------------------------------------------- |
+| `select_gas`          | `sender`, `gas_budget`, `gas_objects`                          |
+| `resolve_inputs`      | `sender`, `inputs`, `gas_objects`, `commands`                  |
+| `fetch_gas_price`     | `sender`, `gas_price`                                          |
+| `estimate_budget`     | `sender`, `gas_price`, `gas_budget`                            |
+| `dry_run`             | `sender`, `gas_budget`, `gas_price`, `digest`                  |
+| `execute`             | `sender`, `gas_budget`, `gas_price`, `digest`                  |
+| `gas_station_request` | `http.request.method`, `url.full`, `http.response.status_code` |
+
+- Each span ends with an `ok` or `failed` DEBUG event carrying `elapsed_ms` and `error`.
+- The client requests a step sends, `graphql_request` or `grpc_request`, nest under the step's span.
+- A sponsored transaction gets its `digest` once the sponsor has set the gas.
+- At TRACE, `gas_station_request` logs the request and response bodies, capped at 4 KiB. Credentials in `url.full` are masked and the Authorization header is never logged.
