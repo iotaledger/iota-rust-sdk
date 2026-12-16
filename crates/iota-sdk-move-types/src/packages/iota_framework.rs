@@ -3946,11 +3946,15 @@ pub mod deny_list {
 pub mod transaction_deny_rules {
     use iota_types::Address;
 
+    #[cfg(feature = "unstable")]
+    use super::vec_set::VecSet;
     use super::{
         linked_table::LinkedTable,
         object::{ID, UID},
         versioned::Versioned,
     };
+    #[cfg(feature = "unstable")]
+    use crate::move_stdlib::string;
 
     /// Rust version of the Move `iota::transaction_deny_rules::TransactionDenyRules` type.
     ///
@@ -4005,7 +4009,8 @@ pub mod transaction_deny_rules {
         pub user_transaction_disabled: bool,
         /// Denies transactions that contain receiving objects.
         pub receiving_objects_disabled: bool,
-        /// Denies transactions signed with a Move authenticator.
+        /// Denies transactions whose sender or sponsor signs with a Move authenticator, the
+        /// built-in one included.
         pub move_authenticator_disabled: bool,
     }
 
@@ -4047,8 +4052,67 @@ pub mod transaction_deny_rules {
         pub user_transaction_disabled: bool,
         /// Denies transactions that contain receiving objects.
         pub receiving_objects_disabled: bool,
-        /// Denies transactions signed with a Move authenticator.
+        /// Denies transactions whose sender or sponsor signs with a Move authenticator, the
+        /// built-in one included.
         pub move_authenticator_disabled: bool,
+        /// Deny list sizes after applying the delta.
+        #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
+        pub denied_addresses_len: u64,
+        #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
+        pub denied_objects_len: u64,
+        #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
+        pub denied_packages_len: u64,
+    }
+
+    /// Rust version of the Move `iota::transaction_deny_rules::TransactionDenyRulesInnerV2` type.
+    ///
+    /// The deny lists are `LinkedTable` membership sets, as in [`TransactionDenyRulesInnerV1`].
+    /// The switches that are on are named in one set, so a new switch needs no new version.
+    #[cfg(feature = "unstable")]
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+    #[cfg_attr(
+        all(test, not(target_arch = "wasm32")),
+        derive(iota_bcs_schema::MoveShape)
+    )]
+    pub struct TransactionDenyRulesInnerV2 {
+        /// Addresses denied as transaction sender or gas sponsor.
+        pub denied_addresses: LinkedTable<Address, bool>,
+        /// Objects denied as transaction inputs or receiving objects.
+        pub denied_objects: LinkedTable<ID, bool>,
+        /// Packages denied as a (transitive) dependency of any command.
+        pub denied_packages: LinkedTable<ID, bool>,
+        /// The names of the switches that are on, as in `iota_sdk_types::deny_switches`.
+        pub switches: VecSet<string::String>,
+    }
+
+    /// Rust version of the Move `iota::transaction_deny_rules::TransactionDenyRulesUpdatedV2`
+    /// event.
+    ///
+    /// Emitted on every update through `update_v2`; carries what
+    /// [`TransactionDenyRulesUpdated`] does, with the switches that are on named in one list.
+    #[cfg(feature = "unstable")]
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+    #[cfg_attr(
+        all(test, not(target_arch = "wasm32")),
+        derive(iota_bcs_schema::MoveShape)
+    )]
+    pub struct TransactionDenyRulesUpdatedV2 {
+        /// The epoch in which the update was executed.
+        #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
+        pub epoch: u64,
+        /// Addresses added to / removed from the sender-or-sponsor deny list.
+        pub added_addresses: Vec<Address>,
+        pub removed_addresses: Vec<Address>,
+        /// Objects added to / removed from the input-or-receiving deny list.
+        pub added_objects: Vec<ID>,
+        pub removed_objects: Vec<ID>,
+        /// Packages added to / removed from the dependency deny list.
+        pub added_packages: Vec<ID>,
+        pub removed_packages: Vec<ID>,
+        /// The names of the switches that are on after the update.
+        pub switches: Vec<string::String>,
         /// Deny list sizes after applying the delta.
         #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
         pub denied_addresses_len: u64,
