@@ -4,10 +4,10 @@
 import iota_sdk.*
 import kotlinx.coroutines.runBlocking
 
-fun formatFields(fields: Map<String, String>): String =
+private fun formatFields(fields: Map<String, String>): String =
     fields.toSortedMap().entries.joinToString(" ") { "${it.key}=${it.value}" }
 
-class PrintLogger : Logger {
+private class PrintLogger : Logger {
     override fun log(event: LogEvent) {
         val spans = event.spans.joinToString(" ") { "${it.name}{${formatFields(it.fields)}}" }
         println(

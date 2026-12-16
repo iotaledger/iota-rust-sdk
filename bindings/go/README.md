@@ -82,7 +82,7 @@ The SDK hands its log events to a `Logger` installed with `SetLogger`. Events at
 type PrintLogger struct{}
 
 func (PrintLogger) Log(event iota_sdk.LogEvent) error {
-	fmt.Println(event.Level, event.Target, event.Message, event.Fields)
+	fmt.Println(event.Target, event.Message, event.Fields)
 	return nil
 }
 
@@ -92,7 +92,7 @@ iota_sdk.SetLogger(&logger, iota_sdk.LogLevelDebug)
 
 At `LogLevelDebug` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevelTrace` adds more detail, such as GraphQL request and response bodies. `SetLogger(nil, level)` stops forwarding. An error returned from `Log` drops that event, and the logger then receives a `LogLevelError` event reporting the failure.
 
-The complete program is the [`logger`](examples/logger/main.go) example.
+The complete program is the [`logger`](https://github.com/iotaledger/iota-rust-sdk/tree/develop/bindings/go/examples/logger) example.
 
 ## Ledger
 

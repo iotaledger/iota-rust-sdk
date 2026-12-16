@@ -201,3 +201,4 @@ bindings/wasm/
 - The `fix-generated-typescript.mjs` script fixes known issues in the generated TypeScript: wrong `async public` method order, a generated `Object` class that shadows the built-in, a reserved `arguments` parameter name, and redirecting `index.js` imports to `index_bg.js` (avoids WASM loader issues in esbuild).
 - Async operations use Tokio's minimal `macros` + `rt` + `sync` feature set when compiled for WASM.
 - `getrandom` is configured with the `wasm_js` feature for browser-compatible randomness.
+- `patches/@ubjs__core@0.31.0-3.patch` adds a `write` to `FfiConverterObjectWithCallbacks`: without it, an object implemented in JS cannot be passed inside an `Option`, such as the logger of `setLogger`. 0.31.0-8 still lacks it; drop the patch once a `@ubjs/core` release has it.

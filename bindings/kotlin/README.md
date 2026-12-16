@@ -122,7 +122,7 @@ class PrintLogger : Logger {
 setLogger(PrintLogger(), LogLevel.DEBUG)
 ```
 
-At `LogLevel.DEBUG` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.TRACE` adds more detail, such as GraphQL request and response bodies. `setLogger(null, level)` stops forwarding. An exception thrown in `log` drops that event, and the logger then receives an `ERROR` event reporting the failure.
+At `LogLevel.DEBUG` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.TRACE` adds more detail, such as GraphQL request and response bodies. `setLogger(null, level)` stops forwarding. An exception thrown in `log` drops that event, and the logger then receives a `LogLevel.ERROR` event reporting the failure.
 
 The complete program is the [`Logger`](examples/Logger.kt) example.
 

@@ -93,7 +93,7 @@ Iota.SetLogger(new PrintLogger(), LogLevel.Debug);
 
 At `LogLevel.Debug` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.Trace` adds more detail, such as GraphQL request and response bodies. `Iota.SetLogger(null, level)` stops forwarding. An exception thrown in `Log` drops that event, and the logger then receives a `LogLevel.Error` event reporting the failure.
 
-The complete program is the [`Logger`](examples/Logger/Program.cs) example.
+The complete program is the [`Logger`](https://github.com/iotaledger/iota-rust-sdk/tree/develop/bindings/csharp/examples/Logger) example.
 
 ## Ledger
 

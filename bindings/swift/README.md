@@ -82,7 +82,7 @@ setLogger(logger: PrintLogger(), maxLevel: .debug)
 
 At `.debug` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `.trace` adds more detail, such as GraphQL request and response bodies. `setLogger(logger: nil, maxLevel: level)` stops forwarding. An error thrown from `log` drops that event, and the logger then receives an `.error` event reporting the failure.
 
-The complete program is the [`Logger`](examples/Logger.swift) example.
+The complete program is the [`Logger`](https://github.com/iotaledger/iota-rust-sdk/blob/develop/bindings/swift/examples/Logger.swift) example.
 
 ## Ledger
 
