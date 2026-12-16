@@ -163,42 +163,27 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Open or update the iota PR pinning the latest SDK releases
+      - name: Pin the latest SDK releases in iota
+        id: iota-pin
         if: ${{ !cancelled() && steps.iota-token.outcome == 'success' }}
-        env:
-          GH_TOKEN: ${{ steps.iota-token.outputs.token }}
-          GH_REPO: iotaledger/iota
-          BRANCH: chore/update-iota-rust-sdk
-          TITLE: "chore(deps): update the iota-rust-sdk crates"
         run: |
-          gh auth setup-git
-          git clone --quiet --depth 1 --branch develop "https://github.com/$GH_REPO.git" "$RUNNER_TEMP/iota"
-          cd "$RUNNER_TEMP/iota"
+          # Outside the SDK's checkout, whose Cargo workspace cargo would
+          # otherwise take as the one of the crates iota excludes from its own
+          git clone --quiet --depth 1 --branch develop https://github.com/iotaledger/iota.git "$RUNNER_TEMP/iota"
+          (cd "$RUNNER_TEMP/iota" && scripts/update_rust_sdk.sh)
+          # create-pull-request only works on a repository under the workspace
+          mv "$RUNNER_TEMP/iota" iota
 
-          open=$(gh api "repos/$GH_REPO/pulls?head=iotaledger:$BRANCH&state=open" --jq length)
-          if [ "$open" != 0 ]; then
-            git fetch --quiet --depth 1 origin "$BRANCH"
-            git checkout -B "$BRANCH" FETCH_HEAD
-          else
-            git checkout -B "$BRANCH"
-          fi
-
-          scripts/update_rust_sdk.sh
-          if [ -z "$(git status --porcelain)" ]; then
-            echo "iota already uses the latest SDK releases"
-            exit 0
-          fi
-
-          git add -A
-          git -c user.name="github-actions[bot]" \
-            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit --quiet -m "$TITLE"
-
-          if [ "$open" != 0 ]; then
-            git push origin "$BRANCH"
-          else
-            git push --force origin "$BRANCH"
-            gh api "repos/$GH_REPO/pulls" -f head="$BRANCH" -f base=develop -f title="$TITLE" \
-              -f body="Pins the iota-rust-sdk crates to their latest crates.io releases, opened by the iota-rust-sdk release workflow." \
-              --jq .html_url
-          fi
+      # With `sign-commits`, GitHub creates the commit through its API and signs it
+      - name: Open or update the iota PR pinning the latest SDK releases
+        if: ${{ !cancelled() && steps.iota-pin.outcome == 'success' }}
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        with:
+          token: ${{ steps.iota-token.outputs.token }}
+          path: iota
+          sign-commits: true
+          commit-message: "chore(deps): update the iota-rust-sdk crates"
+          title: "chore(deps): update the iota-rust-sdk crates"
+          body: Pins the iota-rust-sdk crates to their latest crates.io releases, opened by the iota-rust-sdk release workflow.
+          branch: chore/update-iota-rust-sdk
+          base: develop

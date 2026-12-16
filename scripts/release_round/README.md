@@ -41,7 +41,7 @@ merged commit:
    crate publish holds the bindings back.
 4. Once the crates are published, it pins the latest releases in iota with
    `scripts/update_rust_sdk.sh` and opens a PR there from
-   `chore/update-iota-rust-sdk`, or adds a commit to that PR if it's still
+   `chore/update-iota-rust-sdk`, or replaces that PR's changes if it's still
    open. Nothing is opened when iota already uses them.
 
 ## If something fails
