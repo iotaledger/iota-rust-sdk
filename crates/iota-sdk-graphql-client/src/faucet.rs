@@ -146,6 +146,9 @@ impl FaucetClient {
 
     /// Request gas from the faucet. Note that this will return the UUID of the request and not wait
     /// until the token is received. Use `request_and_wait` to wait for the token.
+    ///
+    /// A reply that carries the faucet's error message returns [`FaucetError::Request`] with that
+    /// message, and any other unsuccessful HTTP status returns an error.
     pub async fn request(&self, address: Address) -> Result<Option<String>, FaucetError> {
         self.request_impl(address).await
     }
@@ -187,7 +190,20 @@ impl FaucetClient {
             }
             StatusCode::TOO_MANY_REQUESTS => Err(FaucetError::TooManyRequests),
             StatusCode::SERVICE_UNAVAILABLE => Err(FaucetError::Unavailable),
-            status_code => Err(FaucetError::StatusCode(status_code)),
+            status_code => {
+                match resp
+                    .json::<FaucetResponse>()
+                    .await
+                    .ok()
+                    .and_then(|json| json.error)
+                {
+                    Some(err) => {
+                        debug!(error = %err, "faucet request rejected");
+                        Err(FaucetError::Request(err))
+                    }
+                    None => Err(FaucetError::StatusCode(status_code)),
+                }
+            }
         }
     }
 
@@ -282,21 +298,50 @@ impl FaucetClient {
     ///
     /// Returns [`FaucetError::InvalidRequestId`] without sending a request if `id` is empty or
     /// contains anything other than ASCII letters, digits, `-`, `{`, `}` and `:`, which covers the
-    /// UUID forms the faucet accepts.
+    /// UUID forms the faucet accepts. A reply that carries the faucet's error message and no
+    /// status returns [`FaucetError::Request`] with that message, and any other unsuccessful HTTP
+    /// status returns an error.
     pub async fn request_status(&self, id: String) -> Result<Option<BatchSendStatus>, FaucetError> {
         let status_url = self.status_url(&id)?;
         debug!("url.full" = %mask_credentials(&status_url), "checking faucet request status");
         let response = self.inner.get(status_url).send().await?;
 
-        if response.status() == StatusCode::TOO_MANY_REQUESTS {
-            return Err(FaucetError::TooManyRequests);
-        } else if response.status() == StatusCode::BAD_GATEWAY {
-            return Err(FaucetError::BadGateway);
+        let status_code = response.status();
+        if !status_code.is_success() {
+            debug!(
+                "http.response.status_code" = status_code.as_u16(),
+                "faucet status request failed"
+            );
+            return Err(match status_code {
+                StatusCode::TOO_MANY_REQUESTS => FaucetError::TooManyRequests,
+                StatusCode::BAD_GATEWAY => FaucetError::BadGateway,
+                StatusCode::SERVICE_UNAVAILABLE => FaucetError::Unavailable,
+                _ => match response
+                    .json::<BatchStatusFaucetResponse>()
+                    .await
+                    .ok()
+                    .and_then(|json| json.error)
+                {
+                    Some(error) => {
+                        debug!(%error, "faucet status request rejected");
+                        FaucetError::Request(error)
+                    }
+                    None => FaucetError::StatusCode(status_code),
+                },
+            });
         }
 
         let json = response.json::<BatchStatusFaucetResponse>().await?;
-
-        Ok(json.status)
+        match json {
+            BatchStatusFaucetResponse {
+                status: None,
+                error: Some(error),
+            } => {
+                debug!(%error, "faucet status request rejected");
+                Err(FaucetError::Request(error))
+            }
+            json => Ok(json.status),
+        }
     }
 
     fn status_url(&self, id: &str) -> Result<Url, FaucetError> {
@@ -333,6 +378,127 @@ mod tests {
             gas_url("https://host/faucet/"),
             "https://host/faucet/v1/gas"
         );
+    }
+
+    /// Start a faucet that answers one request with `status_line` and `body`, and a client for it.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn faucet_replying(
+        status_line: &str,
+        body: &str,
+    ) -> (FaucetClient, impl std::future::Future<Output = ()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client =
+            FaucetClient::new(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let response = format!(
+            "HTTP/1.1 {status_line}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let server = async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let mut chunk = [0; 4096];
+                let read = stream.read(&mut chunk).await.unwrap();
+                assert!(read > 0, "connection closed before the request headers");
+                request.extend_from_slice(&chunk[..read]);
+            }
+            stream.write_all(response.as_bytes()).await.unwrap();
+        };
+        (client, server)
+    }
+
+    /// Answer one `request_status` call with `status_line` and `body`.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn status_reply(
+        status_line: &str,
+        body: &str,
+    ) -> Result<Option<BatchSendStatus>, FaucetError> {
+        let (client, server) = faucet_replying(status_line, body).await;
+        let (_, result) = tokio::join!(
+            server,
+            client.request_status("11111111-2222-3333-4444-555555555555".to_owned())
+        );
+        result
+    }
+
+    /// Answer one `request` call with `status_line` and `body`.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn gas_reply(status_line: &str, body: &str) -> Result<Option<String>, FaucetError> {
+        let (client, server) = faucet_replying(status_line, body).await;
+        let (_, result) = tokio::join!(server, client.request(Address::ZERO));
+        result
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn request_reports_the_faucet_error() {
+        let body = r#"{"task":null,"error":"Faucet does not have enough balance"}"#;
+        for status_line in [
+            "500 Internal Server Error",
+            "400 Bad Request",
+            "202 Accepted",
+        ] {
+            assert!(
+                matches!(
+                    gas_reply(status_line, body).await,
+                    Err(FaucetError::Request(error)) if error == "Faucet does not have enough balance"
+                ),
+                "{status_line}"
+            );
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn request_rejects_an_unsuccessful_status() {
+        assert!(matches!(
+            gas_reply(
+                "500 Internal Server Error",
+                "Unhandled internal error: boom"
+            )
+            .await,
+            Err(FaucetError::StatusCode(StatusCode::INTERNAL_SERVER_ERROR))
+        ));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn request_status_reports_the_faucet_error() {
+        let body = r#"{"status":null,"error":"task not found"}"#;
+        for status_line in ["500 Internal Server Error", "201 Created"] {
+            assert!(
+                matches!(
+                    status_reply(status_line, body).await,
+                    Err(FaucetError::Request(error)) if error == "task not found"
+                ),
+                "{status_line}"
+            );
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn request_status_rejects_an_unsuccessful_status() {
+        assert!(matches!(
+            status_reply("404 Not Found", "not json").await,
+            Err(FaucetError::StatusCode(StatusCode::NOT_FOUND))
+        ));
+        assert!(matches!(
+            status_reply("503 Service Unavailable", "").await,
+            Err(FaucetError::Unavailable)
+        ));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn request_status_returns_the_status() {
+        let status = status_reply("201 Created", r#"{"status":{"status":"INPROGRESS"}}"#)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(status.status, BatchSendStatusType::InProgress);
     }
 
     #[test]

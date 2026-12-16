@@ -151,7 +151,6 @@ mod _accessor_impls {
             self
         }
     }
-    #[cfg(feature = "unstable")]
     impl super::ListSmartAccountsByKeyRequest {
         /// Sets `scheme` with the provided value.
         pub fn with_scheme(mut self, field: u32) -> Self {
@@ -193,7 +192,6 @@ mod _accessor_impls {
             self
         }
     }
-    #[cfg(feature = "unstable")]
     impl super::ListSmartAccountsByKeyResponse {
         /// Sets `smart_accounts` with the provided value.
         pub fn with_smart_accounts(

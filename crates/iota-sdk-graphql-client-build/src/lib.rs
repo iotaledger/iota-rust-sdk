@@ -4,7 +4,12 @@
 
 #![doc = include_str!("../README.md")]
 
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
+
+use cynic_parser::{
+    Span, TypeSystemDocument,
+    type_system::{Definition, Description, TypeDefinition},
+};
 
 /// Register the schema to enable building custom queries using cynic derive macros queries. Call
 /// this function in a `build.rs` file in your crate if you need to build custom queries.
@@ -62,220 +67,304 @@ pub fn register_schema(schema_name: &str) {
 /// Strips the definitions the node only serves on devnet from its schema, so that the generated
 /// `query_types::schema` module only has them with the `unstable` feature.
 ///
-/// The body of each `extend <kind> <Name> {` block in `unstable` is removed from the matching
-/// definition in `schema`, and the members of each `extend union <Name> = A | B` line from the
-/// matching union. Anything else in `unstable` is a definition, removed as is along with the blank
-/// line after it.
+/// Each definition in `unstable` removes the definition of the same name from `schema`, and each
+/// extension removes the fields, values or union members it lists from the definition it extends.
 fn strip_unstable(schema: &str, unstable: &str) -> String {
-    let mut schema = schema.to_owned();
-    let mut lines = unstable.lines();
-    let mut definition = String::new();
-    while let Some(line) = lines.next() {
-        if definition.is_empty() && (line.is_empty() || line.starts_with('#')) {
-            continue;
-        }
-        if let Some(header) = line.strip_prefix("extend union ") {
-            let (name, members) = header
-                .split_once(" = ")
-                .unwrap_or_else(|| panic!("`{line}` must list members after ` = `"));
-            for member in members.split(" | ") {
-                remove_union_member(&mut schema, name, member);
-            }
-        } else if let Some(header) = line.strip_prefix("extend ") {
-            let header = block_header(line, header);
-            let body = block_body(&mut lines, line);
-            let start = definition_body_start(&schema, header);
-            let end = definition_body_end(&schema, start);
-            remove_lines(&mut schema, start..end, &body)
-                .unwrap_or_else(|| panic!("`{header}` must contain once:\n{body}"));
-        } else {
-            definition.push_str(line);
-            definition.push('\n');
-            if line == "}" || line.starts_with("union ") || line.starts_with("scalar ") {
-                let len = schema.len();
-                let position = remove_lines(&mut schema, 0..len, &definition)
-                    .unwrap_or_else(|| panic!("the schema must define once:\n{definition}"));
-                if schema[position..].starts_with('\n') {
-                    schema.remove(position);
+    let document = parse(schema, "the schema");
+    let mut edits = Edits::default();
+    let mut union_members = BTreeMap::<&str, Vec<&str>>::new();
+    let stripped_document = parse(unstable, "unstable.graphql");
+    for definition in stripped_document.definitions() {
+        match definition {
+            Definition::Type(stripped) => {
+                let range = definition_range(schema, find(&document, stripped));
+                let mut range = whole_lines(schema, range);
+                if let Some(blank) = line_break_at(schema, range.end) {
+                    range.end += blank;
                 }
-                definition.clear();
+                edits.replace(range, "");
             }
+            Definition::TypeExtension(TypeDefinition::Union(extension)) => union_members
+                .entry(extension.name())
+                .or_default()
+                .extend(extension.members().map(|member| member.name())),
+            Definition::TypeExtension(extension) => {
+                let existing = members(schema, find(&document, extension));
+                for stripped in members(unstable, extension) {
+                    let member = existing
+                        .iter()
+                        .find(|member| member.name == stripped.name)
+                        .unwrap_or_else(|| {
+                            panic!("`{}` must have `{}`", describe(extension), stripped.name)
+                        });
+                    edits.replace(whole_lines(schema, member.range.clone()), "");
+                }
+            }
+            _ => panic!("unstable.graphql can only define and extend types"),
         }
     }
-    assert!(
-        definition.is_empty(),
-        "the definition is never closed:\n{definition}"
-    );
-    schema
-}
-
-/// Removes `lines`, which must appear exactly once in `schema[range]` and start a line there.
-/// Returns the offset they were removed at.
-fn remove_lines(schema: &mut String, range: Range<usize>, lines: &str) -> Option<usize> {
-    let mut matches = schema[range.clone()]
-        .match_indices(lines)
-        .map(|(offset, _)| range.start + offset)
-        .filter(|&position| position == 0 || schema.as_bytes()[position - 1] == b'\n');
-    let (Some(position), None) = (matches.next(), matches.next()) else {
-        return None;
-    };
-    schema.replace_range(position..position + lines.len(), "");
-    Some(position)
-}
-
-/// Removes `member` from the members of the `union <name> = A | B` line in `schema`.
-fn remove_union_member(schema: &mut String, name: &str, member: &str) {
-    let prefix = format!("union {name} = ");
-    let (start, members) = schema
-        .split_inclusive('\n')
-        .scan(0, |offset, line| {
-            let start = *offset;
-            *offset += line.len();
-            Some((start, line.trim_end()))
-        })
-        .find_map(|(start, line)| Some((start + prefix.len(), line.strip_prefix(&prefix)?)))
-        .unwrap_or_else(|| panic!("`union {name}` is not defined in the schema"));
-    let members = members.split(" | ").collect::<Vec<_>>();
-    let kept = members
-        .iter()
-        .filter(|&&kept| kept != member)
-        .copied()
-        .collect::<Vec<_>>();
-    assert!(
-        kept.len() + 1 == members.len() && !kept.is_empty(),
-        "`union {name}` must have `{member}` among other members"
-    );
-    let end = start + members.join(" | ").len();
-    let kept = kept.join(" | ");
-    schema.replace_range(start..end, &kept);
+    for (name, stripped) in union_members {
+        let union = find_named(&document, "union", name)
+            .as_union()
+            .expect("found as a union");
+        let members = union
+            .members()
+            .map(|member| member.name())
+            .collect::<Vec<_>>();
+        let kept = members
+            .iter()
+            .filter(|member| !stripped.contains(member))
+            .copied()
+            .collect::<Vec<_>>();
+        assert!(
+            kept.len() + stripped.len() == members.len() && !kept.is_empty(),
+            "`union {name}` must have `{}` among other members",
+            stripped.join(" | ")
+        );
+        let start = union.members().next().expect("checked above").span().start;
+        let end = union
+            .members()
+            .next_back()
+            .expect("checked above")
+            .span()
+            .end;
+        edits.replace(start..end, kept.join(" | "));
+    }
+    edits.apply(schema)
 }
 
 /// Merges the definitions the node removed back into its schema, so that the generated
 /// `query_types::schema` module only loses items in a major release.
 ///
-/// The fields and values of each `extend <kind> <Name> {` block in `removed` are inserted at the
-/// top of the matching definition in `schema`, as cynic ignores extensions, except that a field the
-/// definition still has replaces its signature there, e.g. to restore a removed argument. Anything
-/// else in `removed` is appended as is.
+/// The fields, values and union members of each extension in `removed` are inserted at the top of
+/// the definition it extends, as cynic ignores extensions, except that a field the definition
+/// still has replaces its signature there, e.g. to restore a removed argument. Each other
+/// definition in `removed` is appended to the schema.
 fn merge_removed(schema: &str, removed: &str) -> String {
-    let mut schema = schema.to_owned();
-    let mut lines = removed.lines();
-    while let Some(line) = lines.next() {
-        let Some(header) = line.strip_prefix("extend ") else {
-            schema.push('\n');
-            schema.push_str(line);
-            continue;
-        };
-        let header = block_header(line, header);
-        let body = block_body(&mut lines, line);
-        let mut inserted = String::new();
-        let mut description = String::new();
-        let mut in_description = false;
-        for line in body.lines() {
-            if line.trim() == "\"\"\"" {
-                in_description = !in_description;
+    let document = parse(schema, "the schema");
+    let mut edits = Edits::default();
+    let mut appended = String::new();
+    for definition in parse(removed, "removed.graphql").definitions() {
+        match definition {
+            Definition::Type(restored) => {
+                appended.push_str("\n\n");
+                appended.push_str(&removed[definition_range(removed, restored)]);
             }
-            if in_description || line.trim() == "\"\"\"" {
-                description.push_str(line);
-                description.push('\n');
-                continue;
+            Definition::TypeExtension(extension @ TypeDefinition::Union(added)) => {
+                let union = find(&document, extension)
+                    .as_union()
+                    .expect("found as a union");
+                let end = union
+                    .members()
+                    .next_back()
+                    .unwrap_or_else(|| panic!("`union {}` must have members", union.name()))
+                    .span()
+                    .end;
+                for member in added.members() {
+                    edits.replace(end..end, format!(" | {}", member.name()));
+                }
             }
-            if !replace_field(&mut schema, header, line) {
-                inserted.push_str(&description);
-                inserted.push_str(line);
-                inserted.push('\n');
+            Definition::TypeExtension(extension) => {
+                let existing = members(schema, find(&document, extension));
+                let first = existing
+                    .first()
+                    .unwrap_or_else(|| panic!("`{}` must not be empty", describe(extension)));
+                let top = whole_lines(schema, first.range.clone()).start;
+                let indent = &schema[top..first.range.start];
+                for restored in members(removed, extension) {
+                    match existing.iter().find(|member| member.name == restored.name) {
+                        Some(member) => edits.replace(
+                            member.signature_start..member.range.end,
+                            &removed[restored.signature_start..restored.range.end],
+                        ),
+                        None => edits
+                            .replace(top..top, format!("{indent}{}\n", &removed[restored.range])),
+                    }
+                }
             }
-            description.clear();
+            _ => panic!("removed.graphql can only define and extend types"),
         }
-        let position = definition_body_start(&schema, header);
-        schema.insert_str(position, &inserted);
     }
+    let mut schema = edits.apply(schema);
+    schema.push_str(&appended);
     schema
 }
 
-/// Replaces the signature of the field `line` defines in the `header` definition of `schema` with
-/// `line`, keeping its description. Returns whether the definition has that field.
-fn replace_field(schema: &mut String, header: &str, line: &str) -> bool {
-    let Some(name_end) = line
-        .char_indices()
-        .skip(1)
-        .find(|&(_, c)| !c.is_ascii_alphanumeric() && c != '_')
-        .map(|(index, _)| index)
-    else {
-        return false;
-    };
-    let name = &line[..name_end];
-    if !line[name_end..].starts_with(['(', ':']) {
-        return false;
-    }
-    let start = definition_body_start(schema, header);
-    let end = definition_body_end(schema, start);
-    let mut offset = start;
-    for existing in schema[start..end].split_inclusive('\n') {
-        if existing
-            .strip_prefix(name)
-            .is_some_and(|rest| rest.starts_with(['(', ':']))
-        {
-            let signature = existing.trim_end_matches('\n');
-            schema.replace_range(offset..offset + signature.len(), line);
-            return true;
-        }
-        offset += existing.len();
-    }
-    false
+fn parse(sdl: &str, source: &str) -> TypeSystemDocument {
+    cynic_parser::parse_type_system_document(sdl)
+        .unwrap_or_else(|error| panic!("{source} must be valid GraphQL SDL: {error}"))
 }
 
-/// Returns the `<kind> <Name>` of the `extend <kind> <Name> {` block opened by `line`, given the
-/// `header` that follows `extend `.
-fn block_header<'a>(line: &str, header: &'a str) -> &'a str {
-    header
-        .strip_suffix(" {")
-        .unwrap_or_else(|| panic!("`{line}` must end with ` {{`"))
+/// Returns the definition in `document` with the name and kind of `ty`.
+fn find<'a>(document: &'a TypeSystemDocument, ty: TypeDefinition) -> TypeDefinition<'a> {
+    find_named(document, keyword(ty), ty.name())
 }
 
-/// Returns the lines of the block opened by `line`, up to its closing `}`.
-fn block_body<'a>(lines: &mut impl Iterator<Item = &'a str>, line: &str) -> String {
-    let mut body = String::new();
-    loop {
-        match lines.next() {
-            Some("}") => return body,
-            Some(line) => {
-                body.push_str(line);
-                body.push('\n');
-            }
-            None => panic!("`{line}` is never closed"),
-        }
+fn find_named<'a>(document: &'a TypeSystemDocument, kind: &str, name: &str) -> TypeDefinition<'a> {
+    document
+        .definitions()
+        .find_map(|definition| match definition {
+            Definition::Type(ty) if ty.name() == name && keyword(ty) == kind => Some(ty),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("`{kind} {name}` is not defined in the schema"))
+}
+
+fn keyword(ty: TypeDefinition) -> &'static str {
+    match ty {
+        TypeDefinition::Scalar(_) => "scalar",
+        TypeDefinition::Object(_) => "type",
+        TypeDefinition::Interface(_) => "interface",
+        TypeDefinition::Union(_) => "union",
+        TypeDefinition::Enum(_) => "enum",
+        TypeDefinition::InputObject(_) => "input",
     }
 }
 
-/// Returns the offset right after the line opening the `header` definition in `schema`, e.g.
-/// `type Query {` or `type Object implements IObject & IOwner {` for `header` `type Query` or
-/// `type Object`.
-fn definition_body_start(schema: &str, header: &str) -> usize {
-    let mut offset = 0;
-    for line in schema.split_inclusive('\n') {
-        offset += line.len();
-        if line
-            .trim_end()
-            .strip_prefix(header)
-            .is_some_and(|rest| rest.starts_with(' ') && rest.ends_with('{'))
-        {
-            return offset;
-        }
-    }
-    panic!("`{header}` is not defined in the schema");
+fn describe(ty: TypeDefinition) -> String {
+    format!("{} {}", keyword(ty), ty.name())
 }
 
-/// Returns the offset of the `}` line closing the definition whose body starts at `start`.
-fn definition_body_end(schema: &str, start: usize) -> usize {
-    let mut offset = start;
-    for line in schema[start..].split_inclusive('\n') {
-        if line.trim_end() == "}" {
-            return offset;
+/// The range of `ty` in its document `text`, including its description.
+fn definition_range(text: &str, ty: TypeDefinition) -> Range<usize> {
+    let start = ty
+        .description()
+        .map_or(ty.span().start, |description| description.span().start);
+    start..start + text[start..ty.span().end].trim_end().len()
+}
+
+/// A field of an object, interface or input object, or a value of an enum.
+struct Member<'a> {
+    name: &'a str,
+    /// The range of the member in its document, including its description.
+    range: Range<usize>,
+    /// Where the member starts after its description.
+    signature_start: usize,
+}
+
+impl<'a> Member<'a> {
+    /// `span` may start at the end of the previous token and end at the start of the next one in
+    /// `text`.
+    fn new(
+        text: &str,
+        name: &'a str,
+        description: Option<Description>,
+        name_span: Span,
+        span: Span,
+    ) -> Self {
+        let start = description.map_or(name_span.start, |description| description.span().start);
+        let end = start + text[start..span.end].trim_end().len();
+        Self {
+            name,
+            range: start..end,
+            signature_start: name_span.start,
         }
-        offset += line.len();
     }
-    panic!("the definition at offset {start} is never closed");
+}
+
+/// Returns the members of `ty`, whose document is `text`.
+fn members<'a>(text: &str, ty: TypeDefinition<'a>) -> Vec<Member<'a>> {
+    match ty {
+        TypeDefinition::Object(object) => object
+            .fields()
+            .map(|field| {
+                Member::new(
+                    text,
+                    field.name(),
+                    field.description(),
+                    field.name_span(),
+                    field.span(),
+                )
+            })
+            .collect(),
+        TypeDefinition::Interface(interface) => interface
+            .fields()
+            .map(|field| {
+                Member::new(
+                    text,
+                    field.name(),
+                    field.description(),
+                    field.name_span(),
+                    field.span(),
+                )
+            })
+            .collect(),
+        TypeDefinition::InputObject(input) => input
+            .fields()
+            .map(|field| {
+                Member::new(
+                    text,
+                    field.name(),
+                    field.description(),
+                    field.name_span(),
+                    field.span(),
+                )
+            })
+            .collect(),
+        TypeDefinition::Enum(enumeration) => enumeration
+            .values()
+            .map(|value| {
+                Member::new(
+                    text,
+                    value.value(),
+                    value.description(),
+                    value.value_span(),
+                    value.span(),
+                )
+            })
+            .collect(),
+        TypeDefinition::Scalar(_) | TypeDefinition::Union(_) => {
+            panic!("`{}` has no fields or values", describe(ty))
+        }
+    }
+}
+
+/// Widens `range` to the whole lines it spans, line break included, if nothing else is on them.
+fn whole_lines(text: &str, range: Range<usize>) -> Range<usize> {
+    let before = text[..range.start].trim_end_matches([' ', '\t']);
+    let after = text[range.end..].trim_start_matches([' ', '\t']);
+    let starts_line = before.is_empty() || before.ends_with('\n');
+    match line_break_at(after, 0) {
+        Some(line_break) if starts_line => before.len()..text.len() - after.len() + line_break,
+        _ => range,
+    }
+}
+
+/// Returns the length of the line break at `offset` in `text`, if there is one.
+fn line_break_at(text: &str, offset: usize) -> Option<usize> {
+    ["\n", "\r\n"]
+        .into_iter()
+        .find(|line_break| text[offset..].starts_with(line_break))
+        .map(str::len)
+}
+
+/// Replacements of ranges of a document, applied together so that they all refer to its original
+/// offsets.
+#[derive(Default)]
+struct Edits(Vec<(Range<usize>, String)>);
+
+impl Edits {
+    fn replace(&mut self, range: Range<usize>, text: impl Into<String>) {
+        self.0.push((range, text.into()));
+    }
+
+    fn apply(mut self, text: &str) -> String {
+        self.0.sort_by_key(|(range, _)| (range.start, range.end));
+        let mut edited = String::with_capacity(text.len());
+        let mut offset = 0;
+        for (range, replacement) in self.0 {
+            assert!(
+                range.start >= offset,
+                "`{}` is edited twice",
+                &text[range.start..offset]
+            );
+            edited.push_str(&text[offset..range.start]);
+            edited.push_str(&replacement);
+            offset = range.end;
+        }
+        edited.push_str(&text[offset..]);
+        edited
+    }
 }
 
 #[cfg(test)]
@@ -305,10 +394,40 @@ mod tests {
 
     #[test]
     fn other_definitions_are_appended() {
-        let removed = "# comment\ntype Gone {\n\te: Int\n}";
+        let removed = "# comment\n\"\"\"\nGone.\n\"\"\"\ntype Gone {\n\te: Int\n}\n";
         assert_eq!(
             merge_removed(SCHEMA, removed),
-            format!("{SCHEMA}\n{removed}")
+            format!("{SCHEMA}\n\n\"\"\"\nGone.\n\"\"\"\ntype Gone {{\n\te: Int\n}}")
+        );
+    }
+
+    #[test]
+    fn scalars_are_stripped() {
+        assert_eq!(
+            strip_unstable("scalar A\n\nscalar B\n", "scalar A\n"),
+            "scalar B\n"
+        );
+    }
+
+    #[test]
+    fn union_extensions_add_members() {
+        assert_eq!(
+            merge_removed("union Kind = A\n", "extend union Kind = B | C\n"),
+            "union Kind = A | B | C\n"
+        );
+    }
+
+    #[test]
+    fn crlf_line_endings_merge_like_lf_ones() {
+        let schema = "type Query {\n\t\"\"\"\n\tA.\n\t\"\"\"\n\ta(first: Int): Int\n}\n";
+        let removed = "extend type Query {\n\ta(first: Int, limit: Int): Int\n\tb: Int\n}\n";
+        assert_eq!(
+            merge_removed(
+                &schema.replace('\n', "\r\n"),
+                &removed.replace('\n', "\r\n")
+            )
+            .replace("\r\n", "\n"),
+            merge_removed(schema, removed)
         );
     }
 
@@ -339,19 +458,32 @@ mod tests {
     }
 
     #[test]
+    fn crlf_line_endings_strip_like_lf_ones() {
+        let unstable = "\"\"\"\nNew.\n\"\"\"\nunion New = A\n\nextend union Kind = A | C\n\nextend type Query {\n\tb: Int\n}\n";
+        assert_eq!(
+            strip_unstable(
+                &UNSTABLE_SCHEMA.replace('\n', "\r\n"),
+                &unstable.replace('\n', "\r\n")
+            )
+            .replace("\r\n", "\n"),
+            strip_unstable(UNSTABLE_SCHEMA, unstable)
+        );
+    }
+
+    #[test]
     #[should_panic(expected = "`union Kind` must have `D` among other members")]
     fn stripping_an_unknown_union_member_panics() {
         strip_unstable(UNSTABLE_SCHEMA, "extend union Kind = D\n");
     }
 
     #[test]
-    #[should_panic(expected = "`type Query` must contain once")]
+    #[should_panic(expected = "`type Query` must have `c`")]
     fn stripping_an_unknown_field_panics() {
         strip_unstable(UNSTABLE_SCHEMA, "extend type Query {\n\tc: Int\n}\n");
     }
 
     #[test]
-    #[should_panic(expected = "the schema must define once")]
+    #[should_panic(expected = "`type B` is not defined in the schema")]
     fn stripping_an_unknown_definition_panics() {
         strip_unstable(UNSTABLE_SCHEMA, "type B {\n\tc: Int\n}\n");
     }
@@ -363,13 +495,7 @@ mod tests {
             include_str!("../unstable.graphql"),
         );
         for name in [
-            "AccountClaimKind",
-            "ClaimAccountTransaction",
-            "SmartAccountClaim",
-            "CLAIM_ACCOUNT",
             "TransactionDependencyInput",
-            "smartAccounts",
-            "SmartAccountFilter",
             "ledgerView:",
             "LedgerView",
             "LedgerViewKind",

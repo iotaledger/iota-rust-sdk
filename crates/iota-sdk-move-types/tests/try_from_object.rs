@@ -482,7 +482,6 @@ mod synthetic {
         ));
     }
 
-    #[cfg(feature = "unstable")]
     #[test]
     fn smart_account_roundtrip_and_tag_check() {
         use iota_sdk_move_types::iota_framework::smart_account::SmartAccount;

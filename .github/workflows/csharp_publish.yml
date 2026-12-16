@@ -83,6 +83,12 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name || github.ref }}
 
+      # The iota monorepo git dependency has paths that exceed the Windows
+      # 260-character limit once checked out under the cargo home.
+      - name: Enable git long paths
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+
       - name: Install rust target ${{ matrix.target }}
         run: rustup target add ${{ matrix.target }}
 

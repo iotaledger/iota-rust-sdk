@@ -441,7 +441,6 @@ mod _field_impls {
             )
         }
     }
-    #[cfg(feature = "unstable")]
     impl ListSmartAccountsByKeyRequest {
         pub const SCHEME_FIELD: &'static MessageField = &MessageField {
             name: "scheme",
@@ -492,9 +491,7 @@ mod _field_impls {
             message_fields: None,
         };
     }
-    #[cfg(feature = "unstable")]
     impl crate::field::sealed::Sealed for ListSmartAccountsByKeyRequest {}
-    #[cfg(feature = "unstable")]
     impl MessageFields for ListSmartAccountsByKeyRequest {
         const FIELDS: &'static [&'static MessageField] = &[
             Self::SCHEME_FIELD,
@@ -505,17 +502,14 @@ mod _field_impls {
             Self::MAX_MESSAGE_SIZE_BYTES_FIELD,
         ];
     }
-    #[cfg(feature = "unstable")]
     impl ListSmartAccountsByKeyRequest {
         pub fn path_builder() -> ListSmartAccountsByKeyRequestFieldPathBuilder {
             ListSmartAccountsByKeyRequestFieldPathBuilder::new()
         }
     }
-    #[cfg(feature = "unstable")]
     pub struct ListSmartAccountsByKeyRequestFieldPathBuilder {
         path: Vec<&'static str>,
     }
-    #[cfg(feature = "unstable")]
     impl ListSmartAccountsByKeyRequestFieldPathBuilder {
         #[allow(clippy::new_without_default)]
         pub fn new() -> Self {
@@ -554,7 +548,6 @@ mod _field_impls {
             self.finish()
         }
     }
-    #[cfg(feature = "unstable")]
     impl ListSmartAccountsByKeyResponse {
         pub const SMART_ACCOUNTS_FIELD: &'static MessageField = &MessageField {
             name: "smart_accounts",
@@ -573,26 +566,21 @@ mod _field_impls {
             message_fields: None,
         };
     }
-    #[cfg(feature = "unstable")]
     impl crate::field::sealed::Sealed for ListSmartAccountsByKeyResponse {}
-    #[cfg(feature = "unstable")]
     impl MessageFields for ListSmartAccountsByKeyResponse {
         const FIELDS: &'static [&'static MessageField] = &[
             Self::SMART_ACCOUNTS_FIELD,
             Self::NEXT_PAGE_TOKEN_FIELD,
         ];
     }
-    #[cfg(feature = "unstable")]
     impl ListSmartAccountsByKeyResponse {
         pub fn path_builder() -> ListSmartAccountsByKeyResponseFieldPathBuilder {
             ListSmartAccountsByKeyResponseFieldPathBuilder::new()
         }
     }
-    #[cfg(feature = "unstable")]
     pub struct ListSmartAccountsByKeyResponseFieldPathBuilder {
         path: Vec<&'static str>,
     }
-    #[cfg(feature = "unstable")]
     impl ListSmartAccountsByKeyResponseFieldPathBuilder {
         #[allow(clippy::new_without_default)]
         pub fn new() -> Self {

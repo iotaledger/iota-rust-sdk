@@ -64,14 +64,7 @@ impl ListCheckpointsQuery {
         let response = client.run_query(&Self::operation(&pagination)).await?;
 
         let cc = response.checkpoints;
-        let page_info = cc.page_info;
-        let nodes = cc
-            .nodes
-            .into_iter()
-            .map(|c| c.try_into())
-            .collect::<GraphQLResult<Vec<_>>>()?;
-
-        Ok(Page::new(page_info, nodes))
+        Page::new(cc.page_info, cc.nodes).try_map(TryInto::try_into)
     }
 }
 
@@ -260,8 +253,23 @@ mod tests {
     use iota_types::CheckpointDigest;
 
     use crate::test_utils::{
-        assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
+        assert_backward_page, assert_default_page, assert_forward_page, backward_page,
+        forward_page, scripted, sent_variables, service_config_body,
     };
+
+    #[tokio::test]
+    async fn checkpoints_without_setters_send_the_max_page_size_forward() {
+        let (requests, _) = scripted(vec![service_config_body(50)], |client| async move {
+            let _ = client.checkpoints().await;
+        })
+        .await;
+        let [config, checkpoints] = &requests[..] else {
+            panic!("{} requests", requests.len());
+        };
+        assert_eq!(config.operation, "ServiceConfigQueryFragment");
+        assert_eq!(checkpoints.operation, "CheckpointsQueryFragment");
+        assert_default_page(&checkpoints.variables, 50);
+    }
 
     #[tokio::test]
     async fn total_transaction_blocks_send_the_checkpoint() {

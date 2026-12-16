@@ -530,7 +530,7 @@ mod type_digest {
     }
 }
 
-#[cfg(all(feature = "serde", feature = "unstable"))]
+#[cfg(feature = "serde")]
 mod nonce {
     use super::Hasher;
     use crate::{GasPayment, ObjectId, ObjectReference, Transaction};
