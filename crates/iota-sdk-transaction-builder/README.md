@@ -320,6 +320,7 @@ Spans and events use the `iota_sdk_transaction_builder` target; see the [`iota-s
 | `fetch_gas_price`                                                                                                              | `gas_price`                                                    |
 | `estimate_budget`                                                                                                              | `gas_price`, `gas_budget`                                      |
 | `dry_run_transaction`, `execute_transaction`                                                                                   | `gas_budget`, `gas_price`, `digest`                            |
+| `move_authenticator`                                                                                                           | `account_id`, `call_args`                                      |
 | `gas_station_request`                                                                                                          | `http.request.method`, `url.full`, `http.response.status_code` |
 
 Credentials in `url.full` are masked and the Authorization header is never logged.
