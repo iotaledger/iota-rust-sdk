@@ -1,0 +1,86 @@
+name: Test iota PR (temporary)
+
+on:
+  push:
+    branches: [claude/peaceful-rubin-om13e8]
+    paths: [.github/workflows/test_iota_pr.yml]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Generate a GitHub App token for iota
+        id: iota-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.IOTA_GH_APP_ID }}
+          private-key: ${{ secrets.IOTA_GH_APP_PRIVATE_KEY }}
+          owner: iotaledger
+          repositories: iota
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Pin a first SDK commit in iota
+        run: |
+          git clone --quiet --depth 1 --branch develop https://github.com/iotaledger/iota.git "$RUNNER_TEMP/iota"
+          (cd "$RUNNER_TEMP/iota" && scripts/update_rust_sdk.sh 1c52f6edd59b15099250e7820999099101055429)
+          mv "$RUNNER_TEMP/iota" iota
+
+      - name: Open the test PR
+        id: open
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        with:
+          token: ${{ steps.iota-token.outputs.token }}
+          path: iota
+          sign-commits: true
+          commit-message: "chore(deps): test the signed iota-rust-sdk update PR (do not merge)"
+          title: "chore(deps): test the signed iota-rust-sdk update PR (do not merge)"
+          body: Test of the iota-rust-sdk release workflow step, see iotaledger/iota-rust-sdk#1910. Will be closed.
+          branch: chore/update-iota-rust-sdk-signed-test
+          base: develop
+          draft: true
+
+      - name: Pin a second SDK commit in iota
+        run: |
+          rm -rf iota
+          git clone --quiet --depth 1 --branch develop https://github.com/iotaledger/iota.git "$RUNNER_TEMP/iota"
+          (cd "$RUNNER_TEMP/iota" && scripts/update_rust_sdk.sh 44ba6bb348336815cf637f7b763c2c540abb4c2e)
+          mv "$RUNNER_TEMP/iota" iota
+
+      - name: Update the test PR
+        id: update
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        with:
+          token: ${{ steps.iota-token.outputs.token }}
+          path: iota
+          sign-commits: true
+          commit-message: "chore(deps): test the signed iota-rust-sdk update PR (do not merge)"
+          title: "chore(deps): test the signed iota-rust-sdk update PR (do not merge)"
+          body: Test of the iota-rust-sdk release workflow step, see iotaledger/iota-rust-sdk#1910. Will be closed.
+          branch: chore/update-iota-rust-sdk-signed-test
+          base: develop
+          draft: true
+
+      - name: Check the commits, then close the test PR
+        if: ${{ always() && steps.open.outputs.pull-request-number }}
+        env:
+          GH_TOKEN: ${{ steps.iota-token.outputs.token }}
+          PR: ${{ steps.open.outputs.pull-request-number }}
+          OPENED: ${{ steps.open.outputs.pull-request-operation }} ${{ steps.open.outputs.pull-request-head-sha }}
+          UPDATED: ${{ steps.update.outputs.pull-request-operation }} ${{ steps.update.outputs.pull-request-head-sha }}
+        run: |
+          echo "open:   $OPENED"
+          echo "update: $UPDATED"
+          gh api "repos/iotaledger/iota/pulls/$PR" --jq '.html_url'
+          gh api "repos/iotaledger/iota/pulls/$PR/commits" \
+            --jq '.[] | "\(.sha) author=\(.commit.author.name) verified=\(.commit.verification.verified) reason=\(.commit.verification.reason)"'
+          for sha in ${OPENED#* } ${UPDATED#* }; do
+            gh api "repos/iotaledger/iota/commits/$sha" \
+              --jq '"\(.sha) author=\(.commit.author.name) verified=\(.commit.verification.verified) reason=\(.commit.verification.reason)"'
+          done
+          unverified=$(gh api "repos/iotaledger/iota/pulls/$PR/commits" --jq '[.[] | select(.commit.verification.verified | not)] | length')
+          gh api -X PATCH "repos/iotaledger/iota/pulls/$PR" -f state=closed --jq .state
+          gh api -X DELETE "repos/iotaledger/iota/git/refs/heads/chore/update-iota-rust-sdk-signed-test"
+          [ "$unverified" = 0 ]
