@@ -90,14 +90,7 @@ impl ListTransactionsQuery {
             .await?;
 
         let txc = response.transaction_blocks;
-        let page_info = txc.page_info;
-
-        let transactions = txc
-            .nodes
-            .into_iter()
-            .map(|n| n.try_into())
-            .collect::<GraphQLResult<Vec<_>>>()?;
-        Ok(Page::new(page_info, transactions))
+        Page::new(txc.page_info, txc.nodes).try_map(TryInto::try_into)
     }
 }
 
@@ -175,13 +168,7 @@ impl ListAddressTransactionsQuery {
             return Ok(Page::new_empty());
         };
 
-        let transactions = transaction_blocks
-            .nodes
-            .into_iter()
-            .map(|n| n.try_into())
-            .collect::<GraphQLResult<Vec<_>>>()?;
-
-        Ok(Page::new(transaction_blocks.page_info, transactions))
+        Page::new(transaction_blocks.page_info, transaction_blocks.nodes).try_map(TryInto::try_into)
     }
 }
 
@@ -241,14 +228,7 @@ impl ListTransactionsEffectsQuery {
             .await?;
 
         let txc = response.transaction_blocks;
-        let page_info = txc.page_info;
-
-        let transactions = txc
-            .nodes
-            .into_iter()
-            .map(|n| n.try_into())
-            .collect::<GraphQLResult<Vec<_>>>()?;
-        Ok(Page::new(page_info, transactions))
+        Page::new(txc.page_info, txc.nodes).try_map(TryInto::try_into)
     }
 }
 
@@ -309,35 +289,26 @@ impl ListTransactionsDataEffectsQuery {
             .await?;
 
         let txc = response.transaction_blocks;
-        let page_info = txc.page_info;
+        Page::new(txc.page_info, txc.nodes).try_map(|node| {
+            let (Some(bcs), Some(effects_bcs)) =
+                (node.bcs, node.effects.and_then(|effects| effects.bcs))
+            else {
+                return Err(GraphQLError::EmptyResponseField(
+                    "transaction bcs or effects",
+                ));
+            };
+            let bcs = crate::base64::decode(bcs.0.as_str())?;
+            let effects = crate::base64::decode(effects_bcs.0.as_str())?;
+            let transaction: SenderSignedTransaction =
+                bcs::from_bytes(&bcs).map_err(iota_types::BcsError::new)?;
+            let effects: TransactionEffects =
+                bcs::from_bytes(&effects).map_err(iota_types::BcsError::new)?;
 
-        let transactions = {
-            txc.nodes
-                .into_iter()
-                .map(|node| {
-                    let (Some(bcs), Some(effects_bcs)) =
-                        (node.bcs, node.effects.and_then(|effects| effects.bcs))
-                    else {
-                        return Err(GraphQLError::EmptyResponseField(
-                            "transaction bcs or effects",
-                        ));
-                    };
-                    let bcs = crate::base64::decode(bcs.0.as_str())?;
-                    let effects = crate::base64::decode(effects_bcs.0.as_str())?;
-                    let transaction: SenderSignedTransaction =
-                        bcs::from_bytes(&bcs).map_err(iota_types::BcsError::new)?;
-                    let effects: TransactionEffects =
-                        bcs::from_bytes(&effects).map_err(iota_types::BcsError::new)?;
-
-                    Ok(TransactionDataEffects {
-                        signed_transaction: transaction.into(),
-                        effects,
-                    })
-                })
-                .collect::<GraphQLResult<Vec<_>>>()?
-        };
-
-        Ok(Page::new(page_info, transactions))
+            Ok(TransactionDataEffects {
+                signed_transaction: transaction.into(),
+                effects,
+            })
+        })
     }
 }
 
