@@ -115,9 +115,9 @@ they combine. Each `graphql-tls-*` feature also applies to the gas station's def
 
 ## Logging and tracing
 
-The GraphQL and gRPC clients and the transaction builder emit [`tracing`](https://docs.rs/tracing)
-spans and events. The SDK never installs a subscriber, so nothing is recorded until you install
-one, for example with `tracing-subscriber` and its `fmt` and `env-filter` features:
+The clients and the transaction builder emit [`tracing`](https://docs.rs/tracing) spans and
+events. The SDK installs no subscriber, so add one, e.g. `tracing-subscriber` with the `fmt` and
+`env-filter` features:
 
 ```rust,no_run
 tracing_subscriber::fmt()
@@ -125,24 +125,24 @@ tracing_subscriber::fmt()
     .init();
 ```
 
+To get SDK logs in your app run:
+
 ```bash
 RUST_LOG=iota_sdk=debug cargo run
 ```
 
-- Targets are the module paths: `iota_sdk_graphql_client`, `iota_sdk_grpc_client` and
-  `iota_sdk_transaction_builder`. `iota_sdk` matches all of them.
-- DEBUG: one span per client request or builder step, ending with an `ok` or `failed` event
-  carrying `elapsed_ms`. Builder steps nest the client requests they send. Errors returned to the
-  caller are not also logged at ERROR.
-- TRACE: GraphQL and gas station request and response bodies, capped at 4 KiB, and polling
-  attempts. Bodies are only serialized when TRACE is enabled.
+- `iota_sdk` matches all targets: `iota_sdk_graphql_client`, `iota_sdk_grpc_client` and
+  `iota_sdk_transaction_builder`.
+- DEBUG: a span per request or builder step, ending with an `ok` or `failed` event with
+  `elapsed_ms`. Requests nest under the builder step that sent them.
+- TRACE: request and response bodies, capped at 4 KiB, and polling attempts.
 - Field names follow the OpenTelemetry semantic conventions, so
-  [`tracing-opentelemetry`](https://docs.rs/tracing-opentelemetry) exports them without renaming.
-- With the `log` crate, enable the `log` feature of `tracing` to receive the events as log records.
+  [`tracing-opentelemetry`](https://docs.rs/tracing-opentelemetry) needs no renaming.
+- For the `log` crate, enable the `log` feature of `tracing`.
 
-The READMEs of the client and builder crates list their spans and fields. The
+Each crate's README lists its spans. The
 [`tracing`](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk/examples/tracing.rs)
-example prints the spans of a transaction build.
+example shows the output.
 
 ## License
 
