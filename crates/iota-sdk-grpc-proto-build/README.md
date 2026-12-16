@@ -90,12 +90,12 @@ A message, field, enum variant or RPC method can be compiled only when a `cfg` p
 
 ```protobuf
 service StateService {
-  rpc ListSmartAccountsByKey(ListSmartAccountsByKeyRequest) returns (ListSmartAccountsByKeyResponse) {
+  rpc NewMethod(NewMethodRequest) returns (NewMethodResponse) {
     option (iota.grpc.method_cfg) = 'feature = "unstable"';
   }
 }
 
-message ListSmartAccountsByKeyRequest {
+message NewMethodRequest {
   option (iota.grpc.message_cfg) = 'feature = "unstable"';
 }
 
@@ -104,8 +104,8 @@ message Object {
 }
 
 enum TransactionKind {
-  CLAIM_ACCOUNT = 8 [(iota.grpc.enum_variant_cfg) = 'feature = "unstable"'];
+  NEW_KIND = 9 [(iota.grpc.enum_variant_cfg) = 'feature = "unstable"'];
 }
 ```
 
-Definitions nested in a gated message are gated by its predicate too. A field or method using a gated message or enum must only exist when that type does, and the build fails otherwise. Oneof members can't be gated. Remove the option and regenerate once the definition is served on testnet and mainnet.
+Definitions nested in a gated message are gated by its predicate too. A field or method using a gated message or enum must only exist when that type does, and the build fails otherwise. Oneof members can't be gated. Remove the option and regenerate once the definition is served on testnet or mainnet.

@@ -44,7 +44,7 @@ default = [
   "types",
 ]
 # Crypto
-crypto = ["dep:iota-crypto"]
+crypto = ["dep:iota-crypto", "iota-move-types?/crypto"]
 ed25519 = ["crypto", "iota-crypto/ed25519"]
 secp256r1 = ["crypto", "iota-crypto/secp256r1"]
 passkey = ["crypto", "iota-crypto/passkey"]
