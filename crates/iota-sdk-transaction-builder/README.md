@@ -312,17 +312,17 @@ impl MoveArg for MyStruct {
 
 Build steps emit [`tracing`](https://docs.rs/tracing) spans and events under the `iota_sdk_transaction_builder` target, e.g. `RUST_LOG=iota_sdk_transaction_builder=debug`. Install a subscriber to see them, as described in the [`iota-sdk` README](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk#logging-and-tracing).
 
-| Span (DEBUG)          | Fields                                                         |
-| --------------------- | -------------------------------------------------------------- |
-| `select_gas`          | `sender`, `sponsor`, `gas_budget`, `gas_objects`               |
-| `resolve_inputs`      | `sender`, `inputs`, `gas_objects`, `commands`                  |
-| `fetch_gas_price`     | `sender`, `gas_price`                                          |
-| `estimate_budget`     | `sender`, `gas_price`, `gas_budget`                            |
-| `dry_run`             | `sender`, `gas_budget`, `gas_price`, `digest`                  |
-| `execute`             | `sender`, `gas_budget`, `gas_price`, `digest`                  |
-| `gas_station_request` | `http.request.method`, `url.full`, `http.response.status_code` |
+| Span (DEBUG)                                                                                                                   | Fields                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| `finish`, `finish_with_budget`, `finish_kind`, `dry_run`, `execute`, `execute_with_gas_sponsor`, `execute_with_sponsor_signer` | `sender`, `sponsor`, `inputs`, `commands`                      |
+| `select_gas`                                                                                                                   | `gas_budget`, `gas_objects`                                    |
+| `resolve_inputs`                                                                                                               | `gas_objects`                                                  |
+| `fetch_gas_price`                                                                                                              | `gas_price`                                                    |
+| `estimate_budget`                                                                                                              | `gas_price`, `gas_budget`                                      |
+| `dry_run_transaction`, `execute_transaction`                                                                                   | `gas_budget`, `gas_price`, `digest`                            |
+| `gas_station_request`                                                                                                          | `http.request.method`, `url.full`, `http.response.status_code` |
 
+- The first row is one span per builder call. The steps it runs nest under it, and the client requests a step sends, `graphql_request` or `grpc_request`, nest under the step.
 - Each span ends with an `ok` or `failed` DEBUG event carrying `elapsed_ms` and `error`.
-- The client requests a step sends, `graphql_request` or `grpc_request`, nest under the step's span.
 - A sponsored transaction gets its `digest` once the sponsor has set the gas.
 - At TRACE, `gas_station_request` logs the request and response bodies, capped at 4 KiB. Credentials in `url.full` are masked and the Authorization header is never logged.
