@@ -177,7 +177,7 @@ jobs:
 
           open=$(gh api "repos/$GH_REPO/pulls?head=iotaledger:$BRANCH&state=open" --jq length)
           if [ "$open" != 0 ]; then
-            git fetch --quiet origin "$BRANCH"
+            git fetch --quiet --depth 1 origin "$BRANCH"
             git checkout -B "$BRANCH" FETCH_HEAD
           else
             git checkout -B "$BRANCH"
