@@ -207,50 +207,58 @@ mod tests {
     use crate::{
         GraphQLError,
         test_utils::{
-            assert_backward_page, assert_forward_page, backward_page, base64_bcs, forward_page,
-            scripted, sent_variables, service_config_body,
+            assert_backward_page, assert_connection_page_info, assert_forward_page, backward_page,
+            base64_bcs, connection, forward_page, scripted, sent_variables, service_config_body,
         },
     };
 
-    fn page_info() -> serde_json::Value {
-        json!({ "hasPreviousPage": false, "hasNextPage": false, "startCursor": null, "endCursor": null })
+    fn registration(name: &str) -> NameRegistration {
+        NameRegistration::new(
+            ObjectId::ZERO,
+            Name::from_str(name).unwrap(),
+            name.to_owned(),
+            1234,
+        )
     }
 
-    #[tokio::test]
-    async fn iota_names_registrations_decodes_the_page_and_an_unknown_address_is_empty() {
-        let registration = NameRegistration::new(
-            ObjectId::ZERO,
-            Name::from_str("example.iota").unwrap(),
-            "example.iota".to_owned(),
-            1234,
-        );
-        let object = Object::new(
+    fn registration_bcs(registration: &NameRegistration) -> String {
+        base64_bcs(&Object::new(
             ObjectData::Struct(
                 MoveStruct::new(
                     MoveObjectType::new(NameRegistration::type_(Address::STD)),
                     Version::from_u64(1),
-                    bcs::to_bytes(&registration).unwrap(),
+                    bcs::to_bytes(registration).unwrap(),
                 )
                 .unwrap(),
             ),
             Owner::Address(Address::STD),
             TransactionDigest::ZERO,
             0,
-        );
-        let body = json!({ "data": { "address": { "iotaNamesRegistrations": {
-            "pageInfo": page_info(),
-            "nodes": [{ "bcs": base64_bcs(&object) }],
-        } } } });
+        ))
+    }
+
+    #[tokio::test]
+    async fn iota_names_registrations_decodes_the_page() {
+        let registrations = [registration("first.iota"), registration("second.iota")];
+        let body = json!({ "data": { "address": { "iotaNamesRegistrations": connection(vec![
+            json!({ "bcs": registration_bcs(&registrations[0]) }),
+            json!({ "bcs": registration_bcs(&registrations[1]) }),
+        ]) } } });
         let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
             client.iota_names_registrations(Address::STD).await
         })
         .await;
-        assert_eq!(page.unwrap().data(), [registration]);
+        let page = page.unwrap();
+        assert_eq!(page.data(), registrations);
+        assert_connection_page_info(page.page_info());
+    }
 
-        let body = json!({ "data": { "address": { "iotaNamesRegistrations": {
-            "pageInfo": page_info(),
-            "nodes": [{ "bcs": null }],
-        } } } });
+    #[tokio::test]
+    async fn iota_names_registrations_rejects_a_registration_without_bcs() {
+        let body = json!({ "data": { "address": { "iotaNamesRegistrations": connection(vec![
+            json!({ "bcs": registration_bcs(&registration("first.iota")) }),
+            json!({ "bcs": null }),
+        ]) } } });
         let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
             client.iota_names_registrations(Address::STD).await
         })
@@ -259,7 +267,10 @@ mod tests {
             page,
             Err(GraphQLError::EmptyResponseField("name registration bcs"))
         ));
+    }
 
+    #[tokio::test]
+    async fn iota_names_registrations_of_an_unknown_address_is_an_empty_page() {
         let (_, page) = scripted(
             vec![
                 service_config_body(50),
