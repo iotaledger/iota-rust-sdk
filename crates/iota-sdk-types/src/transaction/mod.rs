@@ -595,7 +595,7 @@ impl TransactionKind {
         }
     }
 
-    /// Returns the number of commands, or 0 if it is a system transaction.
+    /// Returns the number of commands, or 0 if it is not a programmable transaction.
     pub fn num_commands(&self) -> usize {
         match self {
             TransactionKind::Programmable(pt) => pt.commands.len(),
@@ -603,7 +603,7 @@ impl TransactionKind {
         }
     }
 
-    /// Returns the number of transactions, or 1 if it is a system transaction.
+    /// Returns the number of transactions, or 1 if it is not a programmable transaction.
     pub fn num_transactions(&self) -> usize {
         match self {
             TransactionKind::Programmable(pt) => pt.commands.len(),
