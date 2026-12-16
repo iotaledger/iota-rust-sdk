@@ -170,6 +170,9 @@ jobs:
           # Outside the SDK's checkout, whose Cargo workspace cargo would
           # otherwise take as the one of the crates iota excludes from its own
           git clone --quiet --depth 1 --branch develop https://github.com/iotaledger/iota.git "$RUNNER_TEMP/iota"
+          # A shallow clone only tracks develop, which keeps create-pull-request
+          # from checking out the branch of an open PR
+          git -C "$RUNNER_TEMP/iota" remote set-branches origin '*'
           (cd "$RUNNER_TEMP/iota" && scripts/update_rust_sdk.sh)
           # create-pull-request only works on a repository under the workspace
           mv "$RUNNER_TEMP/iota" iota

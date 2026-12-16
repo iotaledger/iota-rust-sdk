@@ -25,6 +25,7 @@ jobs:
       - name: Pin a first SDK commit in iota
         run: |
           git clone --quiet --depth 1 --branch develop https://github.com/iotaledger/iota.git "$RUNNER_TEMP/iota"
+          git -C "$RUNNER_TEMP/iota" remote set-branches origin '*'
           (cd "$RUNNER_TEMP/iota" && scripts/update_rust_sdk.sh 1c52f6edd59b15099250e7820999099101055429)
           mv "$RUNNER_TEMP/iota" iota
 
@@ -46,6 +47,7 @@ jobs:
         run: |
           rm -rf iota
           git clone --quiet --depth 1 --branch develop https://github.com/iotaledger/iota.git "$RUNNER_TEMP/iota"
+          git -C "$RUNNER_TEMP/iota" remote set-branches origin '*'
           (cd "$RUNNER_TEMP/iota" && scripts/update_rust_sdk.sh 44ba6bb348336815cf637f7b763c2c540abb4c2e)
           mv "$RUNNER_TEMP/iota" iota
 
