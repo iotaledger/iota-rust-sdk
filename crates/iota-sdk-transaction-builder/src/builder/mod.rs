@@ -1725,6 +1725,7 @@ impl<C: TransactionBuilderLedgerClient, L> TransactionBuilder<C, L> {
         let span = tracing::debug_span!(
             "select_gas",
             sender = %self.data.sender,
+            sponsor = self.data.sponsor.map(tracing::field::display),
             gas_budget = self.data.gas_budget,
             gas_objects = tracing::field::Empty,
         );
