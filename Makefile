@@ -520,6 +520,10 @@ bcs-schema: ## Regenerate bcs-schema.abnf
 grpc: ## Regenerate gRPC protobuf types
 	@./crates/iota-sdk-grpc-proto-build/update_grpc_types.sh
 
+.PHONY: graphql-schema
+graphql-schema: ## Sync the GraphQL schemas with the node's
+	@./crates/iota-sdk-graphql-schema-sync/update_graphql_schema.sh
+
 .PHONY: update-compiled-packages
 update-compiled-packages: ## Force re-fetch the compiled Move packages (REF=branch-or-sha overrides the pinned rev)
 	@bash crates/iota-sdk-move-types/update_compiled_packages.sh $(REF)

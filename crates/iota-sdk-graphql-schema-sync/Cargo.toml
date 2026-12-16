@@ -1,0 +1,16 @@
+[package]
+name = "iota-sdk-graphql-schema-sync"
+version = "0.0.1-alpha.1"
+authors = ["IOTA Foundation <info@iota.org>"]
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+readme = "README.md"
+repository = "https://github.com/iotaledger/iota-rust-sdk/"
+description = "Syncs the GraphQL schemas of the IOTA Rust SDK with the node's"
+
+[lints]
+workspace = true
+
+[dependencies]
+cynic-parser = "0.11.2"

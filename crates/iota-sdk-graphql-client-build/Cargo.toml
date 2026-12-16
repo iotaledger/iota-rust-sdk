@@ -17,4 +17,3 @@ unstable = []
 
 [dependencies]
 cynic-codegen = "3.14.0"
-cynic-parser = "0.11.2"

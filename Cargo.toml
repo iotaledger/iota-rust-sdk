@@ -9,6 +9,7 @@ members = [
   "crates/iota-sdk-ffi",
   "crates/iota-sdk-graphql-client",
   "crates/iota-sdk-graphql-client-build",
+  "crates/iota-sdk-graphql-schema-sync",
   "crates/iota-sdk-grpc-client",
   "crates/iota-sdk-grpc-proto-build",
   "crates/iota-sdk-grpc-types",
