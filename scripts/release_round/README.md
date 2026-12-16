@@ -39,6 +39,10 @@ merged commit:
 3. Once every crate is published and released, it creates the binding releases
    with the GitHub App token, so that each runs its `*_publish.yml`. A failed
    crate publish holds the bindings back.
+4. Once the crates are published, it pins the latest releases in iota with
+   `scripts/update_rust_sdk.sh` and opens a PR there from
+   `chore/update-iota-rust-sdk`, or replaces that PR's changes if it's still
+   open. Nothing is opened when iota already uses them.
 
 ## If something fails
 
@@ -49,6 +53,9 @@ merged commit:
   have a release, and releases the bindings it held back.
 - **A binding's publish fails, no code fix needed:** re-run its
   `*_publish.yml`.
+- **The iota update fails after the crates are published:** a re-run skips it,
+  as nothing is left to publish; run `scripts/update_rust_sdk.sh` in iota and
+  open the PR by hand.
 - **A crate publish fails and needs a code fix:** fix on `develop` and run a
   new round. A crate that didn't publish has no tag, so `make release-status`
   reports it as due and the round gives it the next version. The round also
