@@ -543,6 +543,14 @@ mod tests {
                 StructTag::new_public_key_rotated(),
                 "0x2::builtin_authenticator_functions::PublicKeyRotated",
             ),
+            (
+                StructTag::new_public_key_field_name(),
+                "0x2::builtin_authenticator_functions::PublicKeyFieldName",
+            ),
+            (
+                StructTag::new_smart_account(),
+                "0x2::smart_account::SmartAccount",
+            ),
         ] {
             assert_eq!(tag, expected.parse().unwrap());
         }
@@ -550,6 +558,8 @@ mod tests {
         assert!(!StructTag::new_public_key_detached().is_public_key_attached());
         assert!(StructTag::new_public_key_detached().is_public_key_detached());
         assert!(StructTag::new_public_key_rotated().is_public_key_rotated());
+        assert!(StructTag::new_public_key_field_name().is_public_key_field_name());
+        assert!(StructTag::new_smart_account().is_smart_account());
     }
 
     /// The generic constructors fill in `type_params` with the supplied inner type — they don't
