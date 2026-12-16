@@ -163,28 +163,18 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Checkout iota
-        if: ${{ !cancelled() && steps.iota-token.outcome == 'success' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: iotaledger/iota
-          ref: develop
-          path: iota
-          token: ${{ steps.iota-token.outputs.token }}
-
-      - name: Move iota out of the SDK workspace
-        if: ${{ !cancelled() && steps.iota-token.outcome == 'success' }}
-        run: mv iota "$RUNNER_TEMP/iota"
-
       - name: Open or update the iota PR pinning the latest SDK releases
         if: ${{ !cancelled() && steps.iota-token.outcome == 'success' }}
-        working-directory: ${{ runner.temp }}/iota
         env:
           GH_TOKEN: ${{ steps.iota-token.outputs.token }}
           GH_REPO: iotaledger/iota
           BRANCH: chore/update-iota-rust-sdk
           TITLE: "chore(deps): update the iota-rust-sdk crates"
         run: |
+          gh auth setup-git
+          git clone --quiet --depth 1 --branch develop "https://github.com/$GH_REPO.git" "$RUNNER_TEMP/iota"
+          cd "$RUNNER_TEMP/iota"
+
           open=$(gh api "repos/$GH_REPO/pulls?head=iotaledger:$BRANCH&state=open" --jq length)
           if [ "$open" != 0 ]; then
             git fetch --quiet origin "$BRANCH"
