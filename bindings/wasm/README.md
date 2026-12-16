@@ -93,6 +93,27 @@ console.log("Chain ID:", chainId);
 
 See [`examples/chain_id.html`](examples/chain_id.html) for a complete browser example.
 
+## Logging
+
+The SDK hands its log events to a logger installed with `setLogger`: any object with a `log(event)` method. Events at the given level and more severe are forwarded; each carries a level, target, message, fields and the spans it was emitted in:
+
+```javascript
+import { LogLevel, setLogger } from "@iota/sdk-wasm";
+
+setLogger(
+  {
+    log(event) {
+      console.log(LogLevel[event.level], event.target, event.message, event.fields);
+    },
+  },
+  LogLevel.Debug,
+);
+```
+
+At `LogLevel.Debug` a GraphQL request emits an event when it completes, inside a `graphql_request` span. `LogLevel.Trace` adds more detail, such as GraphQL request and response bodies. `setLogger(undefined, level)` stops forwarding. An exception thrown in `log` drops that event, and the logger then receives a `LogLevel.Error` event reporting the failure.
+
+The complete program is the [`logger`](examples/logger.mjs) example.
+
 ## Ledger
 
 `Ledger` connects to the IOTA app on a Ledger hardware wallet, and a `LedgerSigner` signs transactions and personal messages with the key at one derivation path.

@@ -108,6 +108,24 @@ This builds `.so` files for all 4 ABIs and copies them to `bindings/kotlin/lib/a
 
 See [`examples/android-demo/`](examples/android-demo/) for a minimal Android app using the IOTA Kotlin SDK.
 
+## Logging
+
+The SDK hands its log events to a `Logger` installed with `setLogger`. Events at the given level and more severe are forwarded; each carries a level, target, message, fields and the spans it was emitted in:
+
+```kotlin
+class PrintLogger : Logger {
+    override fun log(event: LogEvent) {
+        println("${event.level} ${event.target} ${event.message} ${event.fields}")
+    }
+}
+
+setLogger(PrintLogger(), LogLevel.DEBUG)
+```
+
+At `LogLevel.DEBUG` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.TRACE` adds more detail, such as GraphQL request and response bodies. `setLogger(null, level)` stops forwarding. An exception thrown in `log` drops that event, and the logger then receives an `ERROR` event reporting the failure.
+
+The complete program is the [`Logger`](examples/Logger.kt) example.
+
 ## Ledger
 
 `Ledger` connects to the IOTA app on a Ledger hardware wallet, and a `LedgerSigner` signs transactions and personal messages with the key at one derivation path:

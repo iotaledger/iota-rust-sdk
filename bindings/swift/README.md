@@ -66,6 +66,24 @@ More examples are available in the [examples directory](https://github.com/iotal
 - Managing addresses and keys
 - And many more
 
+## Logging
+
+The SDK hands its log events to a `Logger` installed with `setLogger`. Events at the given level and more severe are forwarded; each carries a level, target, message, fields and the spans it was emitted in:
+
+```swift
+final class PrintLogger: IotaSDK.Logger {
+  func log(event: LogEvent) throws {
+    print(event.level, event.target, event.message, event.fields)
+  }
+}
+
+setLogger(logger: PrintLogger(), maxLevel: .debug)
+```
+
+At `.debug` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `.trace` adds more detail, such as GraphQL request and response bodies. `setLogger(logger: nil, maxLevel: level)` stops forwarding. An error thrown from `log` drops that event, and the logger then receives an `.error` event reporting the failure.
+
+The complete program is the [`Logger`](examples/Logger.swift) example.
+
 ## Ledger
 
 `Ledger` connects to the IOTA app on a Ledger hardware wallet, and a `LedgerSigner` signs transactions and personal messages with the key at one derivation path:

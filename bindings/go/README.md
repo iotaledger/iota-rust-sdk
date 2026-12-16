@@ -74,6 +74,26 @@ More examples are available in the [examples directory](https://github.com/iotal
 - Managing addresses and keys
 - And many more
 
+## Logging
+
+The SDK hands its log events to a `Logger` installed with `SetLogger`. Events at the given level and more severe are forwarded; each carries a level, target, message, fields and the spans it was emitted in:
+
+```go
+type PrintLogger struct{}
+
+func (PrintLogger) Log(event iota_sdk.LogEvent) error {
+	fmt.Println(event.Level, event.Target, event.Message, event.Fields)
+	return nil
+}
+
+var logger iota_sdk.Logger = PrintLogger{}
+iota_sdk.SetLogger(&logger, iota_sdk.LogLevelDebug)
+```
+
+At `LogLevelDebug` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevelTrace` adds more detail, such as GraphQL request and response bodies. `SetLogger(nil, level)` stops forwarding. An error returned from `Log` drops that event, and the logger then receives a `LogLevelError` event reporting the failure.
+
+The complete program is the [`logger`](examples/logger/main.go) example.
+
 ## Ledger
 
 `Ledger` connects to the IOTA app on a Ledger hardware wallet, and a `LedgerSigner` signs transactions and personal messages with the key at one derivation path:
