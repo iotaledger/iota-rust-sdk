@@ -556,15 +556,17 @@ impl GasStation {
             }
             let response = request.send().await.map_err(request_error)?;
             span.record("http.response.status_code", response.status().as_u16());
-            let status_error = response.error_for_status_ref().err();
-            let body = match response.bytes().await {
-                Ok(body) => body,
-                Err(read_error) => return Err(request_error(status_error.unwrap_or(read_error))),
-            };
-            tracing::trace!(body = %truncated(&body), "response body");
-            if let Some(error) = status_error {
-                return Err(request_error(error));
+            if let Some(status_error) = response.error_for_status_ref().err() {
+                // The body of an error response is only logged, so it is not awaited otherwise.
+                if tracing::enabled!(tracing::Level::TRACE)
+                    && let Ok(body) = response.bytes().await
+                {
+                    tracing::trace!(body = %truncated(&body), "response body");
+                }
+                return Err(request_error(status_error));
             }
+            let body = response.bytes().await.map_err(request_error)?;
+            tracing::trace!(body = %truncated(&body), "response body");
             Ok(body.to_vec())
         })
         .await?;
