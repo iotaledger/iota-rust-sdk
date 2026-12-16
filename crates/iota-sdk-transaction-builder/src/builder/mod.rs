@@ -15,6 +15,7 @@ use iota_types::{
     TypeTag,
 };
 use serde::Serialize;
+use tracing::Instrument;
 
 use crate::{
     PTBArgument, ProtocolConfig, SharedMut, TransactionBuilderClient,
@@ -48,14 +49,27 @@ pub(crate) mod span;
 #[cfg(feature = "gas-station")]
 pub(crate) mod tls;
 
-/// A DEBUG span named `$name` for the built V1 transaction `$txn`, carrying its sender, gas budget
-/// and gas price, and the fields that follow.
+/// A DEBUG span around a whole builder call, carrying what it builds from `$data`, the builder's
+/// [`TransactionBuildData`]. It logs nothing when it ends; the steps under it do.
+macro_rules! call_span {
+    ($name:literal, $data:expr) => {
+        tracing::debug_span!(
+            $name,
+            sender = %$data.sender,
+            sponsor = $data.sponsor.map(tracing::field::display),
+            inputs = $data.inputs.values().filter(|input| !input.is_gas).count(),
+            commands = $data.commands.len(),
+        )
+    };
+}
+
+/// A DEBUG span named `$name` for the built V1 transaction `$txn`, carrying its gas budget and gas
+/// price, and the fields that follow.
 macro_rules! transaction_span {
     ($name:literal, $txn:expr, $($fields:tt)*) => {{
         let txn = $txn.as_v1();
         tracing::debug_span!(
             $name,
-            sender = %txn.sender,
             gas_budget = txn.gas_payment.budget,
             gas_price = txn.gas_payment.price,
             $($fields)*
@@ -1576,31 +1590,42 @@ impl<L> TransactionBuilder<(), L> {
         sponsor: &impl GasSponsor,
         signer: &impl TransactionSigner,
     ) -> Result<TransactionDigest, TransactionBuilderError> {
-        if let Some(sponsor_address) = self.data.sponsor {
-            return Err(TransactionBuilderError::SponsorAddressConflict {
-                sponsor: sponsor_address,
-            });
-        }
-
-        let txn = self.finish()?;
-        match &txn {
-            Transaction::V1(txn_v1) => {
-                if !txn_v1.gas_payment.objects.is_empty() {
-                    return Err(TransactionBuilderError::SponsorGasConflict);
-                }
-                if txn_v1.gas_payment.budget == 0 {
-                    return Err(TransactionBuilderError::MissingGasBudget);
-                }
-
-                let span = transaction_span!("execute", &txn, digest = tracing::field::Empty);
-                in_span(
-                    span.clone(),
-                    execute_sponsored_v1(txn, sponsor, signer, &span, async |_| Ok(Vec::new())),
-                )
-                .await
+        let span = call_span!("execute_with_gas_sponsor", self.data);
+        async move {
+            if let Some(sponsor_address) = self.data.sponsor {
+                return Err(TransactionBuilderError::SponsorAddressConflict {
+                    sponsor: sponsor_address,
+                });
             }
-            _ => unimplemented!("a new Transaction enum variant was added and needs to be handled"),
+
+            let txn = self.finish()?;
+            match &txn {
+                Transaction::V1(txn_v1) => {
+                    if !txn_v1.gas_payment.objects.is_empty() {
+                        return Err(TransactionBuilderError::SponsorGasConflict);
+                    }
+                    if txn_v1.gas_payment.budget == 0 {
+                        return Err(TransactionBuilderError::MissingGasBudget);
+                    }
+
+                    let span = transaction_span!(
+                        "execute_transaction",
+                        &txn,
+                        digest = tracing::field::Empty
+                    );
+                    in_span(
+                        span.clone(),
+                        execute_sponsored_v1(txn, sponsor, signer, &span, async |_| Ok(Vec::new())),
+                    )
+                    .await
+                }
+                _ => unimplemented!(
+                    "a new Transaction enum variant was added and needs to be handled"
+                ),
+            }
         }
+        .instrument(span)
+        .await
     }
 }
 
@@ -1724,8 +1749,6 @@ impl<C: TransactionBuilderLedgerClient, L> TransactionBuilder<C, L> {
         }
         let span = tracing::debug_span!(
             "select_gas",
-            sender = %self.data.sender,
-            sponsor = self.data.sponsor.map(tracing::field::display),
             gas_budget = self.data.gas_budget,
             gas_objects = tracing::field::Empty,
         );
@@ -1880,10 +1903,12 @@ impl<C: TransactionBuilderLedgerClient, L> TransactionBuilder<C, L> {
     ) -> Result<(TransactionKind, Vec<ObjectReference>), TransactionBuilderError> {
         let span = tracing::debug_span!(
             "resolve_inputs",
-            sender = %self.data.sender,
-            inputs = self.data.inputs.values().filter(|input| !input.is_gas).count(),
-            gas_objects = self.data.inputs.values().filter(|input| input.is_gas).count(),
-            commands = self.data.commands.len(),
+            gas_objects = self
+                .data
+                .inputs
+                .values()
+                .filter(|input| input.is_gas)
+                .count(),
         );
         in_span(span, self.resolve_inputs_and_commands()).await
     }
@@ -2108,11 +2133,7 @@ impl<C: TransactionBuilderLedgerClient, L> TransactionBuilder<C, L> {
 
     /// Fetch the reference gas price, checked against the protocol's maximum.
     async fn fetch_gas_price(&mut self) -> Result<u64, TransactionBuilderError> {
-        let span = tracing::debug_span!(
-            "fetch_gas_price",
-            sender = %self.data.sender,
-            gas_price = tracing::field::Empty,
-        );
+        let span = tracing::debug_span!("fetch_gas_price", gas_price = tracing::field::Empty);
         in_span(span.clone(), async {
             let price = self
                 .client
@@ -2133,8 +2154,13 @@ impl<C: TransactionBuilderLedgerClient, L> TransactionBuilder<C, L> {
         mut self,
         gas_budget: u64,
     ) -> Result<Transaction, TransactionBuilderError> {
-        self.data.gas_budget = Some(gas_budget);
-        self.resolve_ptb(true).await
+        let span = call_span!("finish_with_budget", self.data);
+        async move {
+            self.data.gas_budget = Some(gas_budget);
+            self.resolve_ptb(true).await
+        }
+        .instrument(span)
+        .await
     }
 
     /// Convert this builder into a [`TransactionKind`], resolving the inputs with the client but
@@ -2178,10 +2204,15 @@ impl<C: TransactionBuilderLedgerClient, L> TransactionBuilder<C, L> {
     /// # }
     /// ```
     pub async fn finish_kind(mut self) -> Result<TransactionKind, TransactionBuilderError> {
-        #[cfg(feature = "unstable")]
-        self.data.check_transaction_dependency()?;
-        let (kind, _gas) = self.resolve_kind().await?;
-        Ok(kind)
+        let span = call_span!("finish_kind", self.data);
+        async move {
+            #[cfg(feature = "unstable")]
+            self.data.check_transaction_dependency()?;
+            let (kind, _gas) = self.resolve_kind().await?;
+            Ok(kind)
+        }
+        .instrument(span)
+        .await
     }
 
     async fn check_protocol_limit(
@@ -2252,7 +2283,6 @@ impl<C: TransactionBuilderLedgerClient + TransactionBuilderSimulationClient, L>
     async fn estimate_budget(&mut self, txn: &Transaction) -> Result<u64, TransactionBuilderError> {
         let span = tracing::debug_span!(
             "estimate_budget",
-            sender = %txn.as_v1().sender,
             gas_price = txn.as_v1().gas_payment.price,
             gas_budget = tracing::field::Empty,
         );
@@ -2283,7 +2313,8 @@ impl<C: TransactionBuilderLedgerClient + TransactionBuilderSimulationClient, L>
     /// To build with an explicit budget on a client without simulation support, use
     /// [`finish_with_budget`](TransactionBuilder::finish_with_budget).
     pub async fn finish(mut self) -> Result<Transaction, TransactionBuilderError> {
-        self.finish_internal().await
+        let span = call_span!("finish", self.data);
+        self.finish_internal().instrument(span).await
     }
 
     /// Dry run the transaction.
@@ -2291,31 +2322,37 @@ impl<C: TransactionBuilderLedgerClient + TransactionBuilderSimulationClient, L>
         mut self,
         skip_checks: bool,
     ) -> Result<C::DryRunResult, TransactionBuilderError> {
-        let txn = self.resolve_ptb(false).await?;
-        {
-            let Transaction::V1(txn) = &txn else {
-                unimplemented!("a new Transaction enum variant was added and needs to be handled")
-            };
-            if !txn.gas_payment.objects.is_empty() && txn.gas_payment.budget == 0 {
-                return Err(TransactionBuilderError::DryRun(
-                    "gas coins were provided without a gas budget".to_owned(),
-                ));
+        let span = call_span!("dry_run", self.data);
+        async move {
+            let txn = self.resolve_ptb(false).await?;
+            {
+                let Transaction::V1(txn) = &txn else {
+                    unimplemented!(
+                        "a new Transaction enum variant was added and needs to be handled"
+                    )
+                };
+                if !txn.gas_payment.objects.is_empty() && txn.gas_payment.budget == 0 {
+                    return Err(TransactionBuilderError::DryRun(
+                        "gas coins were provided without a gas budget".to_owned(),
+                    ));
+                }
             }
+            // The budget the caller set, as the transaction holds 0 for none.
+            let span = tracing::debug_span!(
+                "dry_run_transaction",
+                gas_budget = self.data.gas_budget,
+                gas_price = txn.as_v1().gas_payment.price,
+                digest = %txn.digest(),
+            );
+            in_span(span, async {
+                self.client
+                    .dry_run_transaction(&txn, skip_checks)
+                    .await
+                    .map_err(TransactionBuilderError::client)
+            })
+            .await
         }
-        // The budget the caller set, as the transaction holds 0 for none.
-        let span = tracing::debug_span!(
-            "dry_run",
-            sender = %txn.as_v1().sender,
-            gas_budget = self.data.gas_budget,
-            gas_price = txn.as_v1().gas_payment.price,
-            digest = %txn.digest(),
-        );
-        in_span(span, async {
-            self.client
-                .dry_run_transaction(&txn, skip_checks)
-                .await
-                .map_err(TransactionBuilderError::client)
-        })
+        .instrument(span)
         .await
     }
 }
@@ -2332,25 +2369,30 @@ impl<C: TransactionBuilderClient, L> TransactionBuilder<C, L> {
         signer: &impl TransactionSigner,
         wait_for: impl Into<Option<WaitForTransaction>>,
     ) -> Result<TransactionEffects, TransactionBuilderError> {
-        let wait_for = wait_for.into();
-        let txn = self.finish_internal().await?;
-        let span = transaction_span!("execute", &txn, digest = %txn.digest());
-        in_span(span, async {
-            let objects = if signer.uses_objects() {
-                self.signing_objects(&txn).await?
-            } else {
-                Vec::new()
-            };
-            let signature = signer
-                .sign_with_objects(&txn, &objects)
-                .await
-                .map_err(TransactionBuilderError::signature)?;
+        let span = call_span!("execute", self.data);
+        async move {
+            let wait_for = wait_for.into();
+            let txn = self.finish_internal().await?;
+            let span = transaction_span!("execute_transaction", &txn, digest = %txn.digest());
+            in_span(span, async {
+                let objects = if signer.uses_objects() {
+                    self.signing_objects(&txn).await?
+                } else {
+                    Vec::new()
+                };
+                let signature = signer
+                    .sign_with_objects(&txn, &objects)
+                    .await
+                    .map_err(TransactionBuilderError::signature)?;
 
-            self.client
-                .execute_transaction(&[signature], &txn, wait_for)
-                .await
-                .map_err(TransactionBuilderError::client)
-        })
+                self.client
+                    .execute_transaction(&[signature], &txn, wait_for)
+                    .await
+                    .map_err(TransactionBuilderError::client)
+            })
+            .await
+        }
+        .instrument(span)
         .await
     }
 
@@ -2394,49 +2436,61 @@ impl<C: TransactionBuilderClient, L> TransactionBuilder<C, L> {
         sponsor: &impl GasSponsor,
         signer: &impl TransactionSigner,
     ) -> Result<TransactionEffects, TransactionBuilderError> {
-        if let Some(sponsor_address) = self.data.sponsor {
-            return Err(TransactionBuilderError::SponsorAddressConflict {
-                sponsor: sponsor_address,
-            });
-        }
-
-        // Build without picking the sender's gas coins; the sponsor pays.
-        let mut txn = self.resolve_ptb(false).await?;
-        match &txn {
-            Transaction::V1(txn_v1) => {
-                if !txn_v1.gas_payment.objects.is_empty() {
-                    return Err(TransactionBuilderError::SponsorGasConflict);
-                }
-
-                if self.data.gas_budget.is_none() {
-                    txn.as_mut_v1().gas_payment.budget = self.estimate_budget(&txn).await?;
-                };
-
-                let span = transaction_span!("execute", &txn, digest = tracing::field::Empty);
-                in_span(span.clone(), async {
-                    let digest = execute_sponsored_v1(txn, sponsor, signer, &span, async |txn| {
-                        if signer.uses_objects() {
-                            self.signing_objects(txn).await
-                        } else {
-                            Ok(Vec::new())
-                        }
-                    })
-                    .await?;
-
-                    self.client
-                        .wait_for_transaction(digest, WaitForTransaction::Finalized)
-                        .await
-                        .map_err(TransactionBuilderError::client)?;
-                    self.client
-                        .transaction_effects(digest)
-                        .await
-                        .map_err(TransactionBuilderError::client)?
-                        .ok_or(TransactionBuilderError::MissingTransaction(digest))
-                })
-                .await
+        let span = call_span!("execute_with_gas_sponsor", self.data);
+        async move {
+            if let Some(sponsor_address) = self.data.sponsor {
+                return Err(TransactionBuilderError::SponsorAddressConflict {
+                    sponsor: sponsor_address,
+                });
             }
-            _ => unimplemented!("a new Transaction enum variant was added and needs to be handled"),
+
+            // Build without picking the sender's gas coins; the sponsor pays.
+            let mut txn = self.resolve_ptb(false).await?;
+            match &txn {
+                Transaction::V1(txn_v1) => {
+                    if !txn_v1.gas_payment.objects.is_empty() {
+                        return Err(TransactionBuilderError::SponsorGasConflict);
+                    }
+
+                    if self.data.gas_budget.is_none() {
+                        txn.as_mut_v1().gas_payment.budget = self.estimate_budget(&txn).await?;
+                    };
+
+                    let span = transaction_span!(
+                        "execute_transaction",
+                        &txn,
+                        digest = tracing::field::Empty
+                    );
+                    in_span(span.clone(), async {
+                        let digest =
+                            execute_sponsored_v1(txn, sponsor, signer, &span, async |txn| {
+                                if signer.uses_objects() {
+                                    self.signing_objects(txn).await
+                                } else {
+                                    Ok(Vec::new())
+                                }
+                            })
+                            .await?;
+
+                        self.client
+                            .wait_for_transaction(digest, WaitForTransaction::Finalized)
+                            .await
+                            .map_err(TransactionBuilderError::client)?;
+                        self.client
+                            .transaction_effects(digest)
+                            .await
+                            .map_err(TransactionBuilderError::client)?
+                            .ok_or(TransactionBuilderError::MissingTransaction(digest))
+                    })
+                    .await
+                }
+                _ => unimplemented!(
+                    "a new Transaction enum variant was added and needs to be handled"
+                ),
+            }
         }
+        .instrument(span)
+        .await
     }
 
     /// Execute the transaction with both the sender's and the sponsor's signature, and optionally
@@ -2458,32 +2512,37 @@ impl<C: TransactionBuilderClient, L> TransactionBuilder<C, L> {
         sponsor_signer: &impl TransactionSigner,
         wait_for: impl Into<Option<WaitForTransaction>>,
     ) -> Result<TransactionEffects, TransactionBuilderError> {
-        let wait_for = wait_for.into();
-        let txn = self.finish_internal().await?;
-        let span = transaction_span!("execute", &txn, digest = %txn.digest());
-        in_span(span, async {
-            let objects = if signer.uses_objects() || sponsor_signer.uses_objects() {
-                self.signing_objects(&txn).await?
-            } else {
-                Vec::new()
-            };
+        let span = call_span!("execute_with_sponsor_signer", self.data);
+        async move {
+            let wait_for = wait_for.into();
+            let txn = self.finish_internal().await?;
+            let span = transaction_span!("execute_transaction", &txn, digest = %txn.digest());
+            in_span(span, async {
+                let objects = if signer.uses_objects() || sponsor_signer.uses_objects() {
+                    self.signing_objects(&txn).await?
+                } else {
+                    Vec::new()
+                };
 
-            let signatures = vec![
-                signer
-                    .sign_with_objects(&txn, &objects)
-                    .await
-                    .map_err(TransactionBuilderError::signature)?,
-                sponsor_signer
-                    .sign_with_objects(&txn, &objects)
-                    .await
-                    .map_err(TransactionBuilderError::signature)?,
-            ];
+                let signatures = vec![
+                    signer
+                        .sign_with_objects(&txn, &objects)
+                        .await
+                        .map_err(TransactionBuilderError::signature)?,
+                    sponsor_signer
+                        .sign_with_objects(&txn, &objects)
+                        .await
+                        .map_err(TransactionBuilderError::signature)?,
+                ];
 
-            self.client
-                .execute_transaction(&signatures, &txn, wait_for)
-                .await
-                .map_err(TransactionBuilderError::client)
-        })
+                self.client
+                    .execute_transaction(&signatures, &txn, wait_for)
+                    .await
+                    .map_err(TransactionBuilderError::client)
+            })
+            .await
+        }
+        .instrument(span)
         .await
     }
 }
