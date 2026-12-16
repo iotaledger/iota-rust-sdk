@@ -1199,6 +1199,10 @@ fn expected_entries() -> Vec<Entry> {
     entries
 }
 
+/// Mirrors of types the node only serves on devnet. While this returns any entry,
+/// `registry_matches_published_api`, `published_api_types` and `registered_types` need
+/// `#[cfg(feature = "unstable")]`: the pinned `published_api.txt` lists these types, so the test
+/// fails without `unstable`.
 #[cfg(feature = "unstable")]
 fn unstable_entries() -> Vec<Entry> {
     Vec::new()
