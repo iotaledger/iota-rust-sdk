@@ -3,7 +3,8 @@
 
 //! High-level API for StateService operations.
 //!
-//! Provides ergonomic methods for querying owned objects, dynamic fields, and coin information.
+//! Provides ergonomic methods for querying owned objects, dynamic fields, coin information, and the
+//! smart accounts of a public key.
 
 pub mod coin_info;
 pub mod coins;
@@ -11,5 +12,4 @@ pub mod dynamic_fields;
 #[cfg(feature = "move-types")]
 pub mod move_objects;
 pub mod owned_objects;
-#[cfg(feature = "unstable")]
 pub mod smart_accounts_by_key;

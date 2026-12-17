@@ -18,9 +18,7 @@ service StateService {
   rpc ListDynamicFields(ListDynamicFieldsRequest) returns (ListDynamicFieldsResponse);
   rpc ListOwnedObjects(ListOwnedObjectsRequest) returns (ListOwnedObjectsResponse);
   rpc GetCoinInfo(GetCoinInfoRequest) returns (GetCoinInfoResponse);
-  rpc ListSmartAccountsByKey(ListSmartAccountsByKeyRequest) returns (ListSmartAccountsByKeyResponse) {
-    option (iota.grpc.method_cfg) = 'feature = "unstable"';
-  }
+  rpc ListSmartAccountsByKey(ListSmartAccountsByKeyRequest) returns (ListSmartAccountsByKeyResponse);
 }
 
 // Request message for `StateService.ListDynamicFields`
@@ -149,7 +147,6 @@ message GetCoinInfoResponse {
 // Request message for `StateService.ListSmartAccountsByKey`.
 message ListSmartAccountsByKeyRequest {
   option (iota.grpc.message_accessors) = "with";
-  option (iota.grpc.message_cfg) = 'feature = "unstable"';
 
   // Required. The signature scheme flag of the public key: `0x00` Ed25519,
   // `0x01` Secp256k1, `0x02` Secp256r1, `0x03` MultiSig or `0x06` Passkey.
@@ -183,7 +180,6 @@ message ListSmartAccountsByKeyRequest {
 // Response message for `StateService.ListSmartAccountsByKey`.
 message ListSmartAccountsByKeyResponse {
   option (iota.grpc.message_accessors) = "with";
-  option (iota.grpc.message_cfg) = 'feature = "unstable"';
 
   // Batch of the `SmartAccount`s the public key is attached to, as of the
   // node's latest indexed checkpoint. A wallet should read each account to
