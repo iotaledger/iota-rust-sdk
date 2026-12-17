@@ -677,18 +677,18 @@ mod tests {
     use std::time::Duration;
 
     use iota_types::{
-        Address, Ed25519PublicKey, Ed25519Signature, SimpleSignature, TransactionEffects,
-        UserSignature,
+        Address, Ed25519PublicKey, Ed25519Signature, SenderSignedTransaction, SignedTransaction,
+        SimpleSignature, TransactionEffects, UserSignature,
     };
     use serde_json::json;
 
     use crate::{
-        GraphQLClient, GraphQLError, WaitForTransaction,
+        GraphQLClient, GraphQLError, TransactionDataEffects, WaitForTransaction,
         query_types::{AddressTransactionRelationship, TransactionsFilter},
         test_utils::{
-            arbitrary, assert_backward_page, assert_default_page, assert_forward_page,
-            backward_page, base64_bcs, forward_page, scripted, sent_variables, service_config_body,
-            test_transaction, with_response,
+            arbitrary, assert_backward_page, assert_connection_page_info, assert_default_page,
+            assert_forward_page, backward_page, base64_bcs, connection, forward_page, scripted,
+            sent_variables, service_config_body, test_transaction, two_arbitrary, with_response,
         },
     };
 
@@ -788,6 +788,155 @@ mod tests {
         .await
         .expect("the query's own timeout fires first");
         assert!(matches!(result, Err(GraphQLError::Timeout)));
+    }
+
+    fn sender_signed_bcs(signed: &SignedTransaction) -> String {
+        base64_bcs(&SenderSignedTransaction::new(
+            signed.transaction.clone(),
+            signed.signatures.clone(),
+        ))
+    }
+
+    #[tokio::test]
+    async fn transactions_decodes_the_page() {
+        let signed: [SignedTransaction; 2] = two_arbitrary();
+        let body = json!({ "data": { "transactionBlocks": connection(vec![
+            json!({ "bcs": sender_signed_bcs(&signed[0]) }),
+            json!({ "bcs": sender_signed_bcs(&signed[1]) }),
+        ]) } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.transactions().await
+        })
+        .await;
+        let page = page.unwrap();
+        assert_eq!(page.data(), signed);
+        assert_connection_page_info(page.page_info());
+    }
+
+    #[tokio::test]
+    async fn transactions_rejects_a_transaction_without_bcs() {
+        let signed: SignedTransaction = arbitrary();
+        let body = json!({ "data": { "transactionBlocks": connection(vec![
+            json!({ "bcs": sender_signed_bcs(&signed) }),
+            json!({ "bcs": null }),
+        ]) } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.transactions().await
+        })
+        .await;
+        assert!(matches!(
+            page,
+            Err(GraphQLError::EmptyResponseField("transaction bcs"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn transactions_effects_decodes_the_page() {
+        let effects: [TransactionEffects; 2] = two_arbitrary();
+        let body = json!({ "data": { "transactionBlocks": connection(vec![
+            json!({ "effects": { "bcs": base64_bcs(&effects[0]) } }),
+            json!({ "effects": { "bcs": base64_bcs(&effects[1]) } }),
+        ]) } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.transactions_effects().await
+        })
+        .await;
+        let page = page.unwrap();
+        assert_eq!(page.data(), effects);
+        assert_connection_page_info(page.page_info());
+    }
+
+    #[tokio::test]
+    async fn transactions_effects_rejects_effects_without_bcs() {
+        let effects: TransactionEffects = arbitrary();
+        let body = json!({ "data": { "transactionBlocks": connection(vec![
+            json!({ "effects": { "bcs": base64_bcs(&effects) } }),
+            json!({ "effects": null }),
+        ]) } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.transactions_effects().await
+        })
+        .await;
+        assert!(matches!(
+            page,
+            Err(GraphQLError::EmptyResponseField("transaction effects bcs"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn transactions_data_effects_decodes_the_page() {
+        let signed: [SignedTransaction; 2] = two_arbitrary();
+        let effects: [TransactionEffects; 2] = two_arbitrary();
+        let node = |i: usize| {
+            json!({
+                "bcs": sender_signed_bcs(&signed[i]),
+                "effects": { "bcs": base64_bcs(&effects[i]) },
+            })
+        };
+        let body = json!({ "data": { "transactionBlocks": connection(vec![node(0), node(1)]) } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.transactions_data_effects().await
+        })
+        .await;
+        let page = page.unwrap();
+        let expected = [0, 1].map(|i| TransactionDataEffects {
+            signed_transaction: signed[i].clone(),
+            effects: effects[i].clone(),
+        });
+        assert_eq!(page.data(), expected);
+        assert_connection_page_info(page.page_info());
+    }
+
+    #[tokio::test]
+    async fn transactions_data_effects_rejects_a_transaction_without_bcs() {
+        let signed: SignedTransaction = arbitrary();
+        let effects: TransactionEffects = arbitrary();
+        let body = json!({ "data": { "transactionBlocks": connection(vec![
+            json!({
+                "bcs": sender_signed_bcs(&signed),
+                "effects": { "bcs": base64_bcs(&effects) },
+            }),
+            json!({ "bcs": null, "effects": { "bcs": base64_bcs(&effects) } }),
+        ]) } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.transactions_data_effects().await
+        })
+        .await;
+        assert!(matches!(
+            page,
+            Err(GraphQLError::EmptyResponseField(
+                "transaction bcs or effects"
+            ))
+        ));
+    }
+
+    #[tokio::test]
+    async fn address_transactions_decodes_the_page() {
+        let signed: [SignedTransaction; 2] = two_arbitrary();
+        let body = json!({ "data": { "address": { "transactionBlocks": connection(vec![
+            json!({ "bcs": sender_signed_bcs(&signed[0]) }),
+            json!({ "bcs": sender_signed_bcs(&signed[1]) }),
+        ]) } } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.address_transactions(Address::STD).await
+        })
+        .await;
+        let page = page.unwrap();
+        assert_eq!(page.data(), signed);
+        assert_connection_page_info(page.page_info());
+    }
+
+    #[tokio::test]
+    async fn address_transactions_of_an_unknown_address_is_an_empty_page() {
+        let (_, page) = scripted(
+            vec![
+                service_config_body(50),
+                json!({ "data": { "address": null } }),
+            ],
+            |client| async move { client.address_transactions(Address::STD).await },
+        )
+        .await;
+        assert!(page.unwrap().is_empty());
     }
 
     #[tokio::test]
