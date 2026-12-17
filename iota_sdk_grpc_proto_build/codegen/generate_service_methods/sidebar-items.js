@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["generate_service_method_paths","path_array","service_const_name"],"struct":["MethodPath"]};

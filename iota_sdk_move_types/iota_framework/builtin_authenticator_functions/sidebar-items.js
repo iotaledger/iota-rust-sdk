@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["builtin_authenticator_function_ref_v1","is_builtin_authenticator_function_ref"],"struct":["PublicKeyAttached","PublicKeyDetached","PublicKeyFieldName","PublicKeyRotated"]};
