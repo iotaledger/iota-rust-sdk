@@ -575,6 +575,13 @@ pub mod url {
         }
     }
 
+    impl crate::MoveType for Url {
+        /// `0x2::url::Url`.
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new_url()))
+        }
+    }
+
     /// Returned by [`Url::try_from_ascii`] when the input contains non-ASCII bytes.
     ///
     /// This is a Rust-side error type, not a mirror of a Move struct, so it has no Move counterpart
@@ -639,6 +646,18 @@ pub mod vec_map {
     impl<K, V> Entry<K, V> {
         pub const fn new(key: K, value: V) -> Self {
             Self { key, value }
+        }
+    }
+
+    impl<K: crate::MoveType, V: crate::MoveType> crate::MoveType for Entry<K, V> {
+        /// `0x2::vec_map::Entry<K, V>`.
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
+                iota_types::Address::FRAMEWORK,
+                iota_types::Identifier::from_static("vec_map"),
+                iota_types::Identifier::from_static("Entry"),
+                <(K, V) as crate::MoveTypes>::type_tags(),
+            )))
         }
     }
 
@@ -805,6 +824,18 @@ pub mod vec_set {
             Self {
                 contents: Vec::new(),
             }
+        }
+    }
+
+    impl<K: crate::MoveType> crate::MoveType for VecSet<K> {
+        /// `0x2::vec_set::VecSet<K>`.
+        fn type_tag() -> iota_types::TypeTag {
+            iota_types::TypeTag::Struct(Box::new(iota_types::StructTag::new(
+                iota_types::Address::FRAMEWORK,
+                iota_types::Identifier::from_static("vec_set"),
+                iota_types::Identifier::from_static("VecSet"),
+                vec![K::type_tag()],
+            )))
         }
     }
 }
