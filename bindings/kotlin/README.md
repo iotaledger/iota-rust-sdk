@@ -118,6 +118,8 @@ setLogger(consoleLogger(), LogLevel.DEBUG)
 
 At `LogLevel.DEBUG` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.TRACE` adds more detail, such as GraphQL request and response bodies. `setLogger(null, level)` stops forwarding.
 
+On Android an app's stderr goes to `/dev/null`, so `consoleLogger()` prints nothing there; a `Logger` that calls `android.util.Log` sends the events to logcat.
+
 The complete program is the [`Logger`](examples/Logger.kt) example.
 
 To send the events elsewhere, implement `Logger`. Each event carries a level, target, message, fields and the spans it was emitted in:
