@@ -22,7 +22,17 @@ Verify by running `make --version` and `python3 --version`.
 
 ## Logging
 
-The SDK hands its log events to a `Logger` installed with `set_logger`. Events at the given level and more severe are forwarded; each carries a level, target, message, fields and the spans it was emitted in:
+`set_logger` installs a logger for the SDK's log events; events at the given level and more severe are forwarded. `console_logger()` returns one that writes each event as a line to stderr:
+
+```python
+set_logger(console_logger(), LogLevel.DEBUG)
+```
+
+At `LogLevel.DEBUG` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.TRACE` adds more detail, such as GraphQL request and response bodies. `set_logger(None, level)` stops forwarding.
+
+The complete program is the [`logger`](examples/logger.py) example.
+
+To send the events elsewhere, implement `Logger`. Each event carries a level, target, message, fields and the spans it was emitted in:
 
 ```python
 class PrintLogger(Logger):
@@ -34,9 +44,7 @@ class PrintLogger(Logger):
 set_logger(PrintLogger(), LogLevel.DEBUG)
 ```
 
-At `LogLevel.DEBUG` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.TRACE` adds more detail, such as GraphQL request and response bodies. `set_logger(None, level)` stops forwarding. An exception raised in `log` drops that event, and the logger then receives a `LogLevel.ERROR` event reporting the failure.
-
-The complete program is the [`logger`](examples/logger.py) example.
+An exception raised in `log` drops that event, and the logger then receives a `LogLevel.ERROR` event reporting the failure.
 
 ## Ledger
 

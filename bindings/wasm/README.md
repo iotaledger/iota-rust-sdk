@@ -95,11 +95,21 @@ See [`examples/chain_id.html`](examples/chain_id.html) for a complete browser ex
 
 ## Logging
 
-The SDK hands its log events to a logger installed with `setLogger`: any object with a `log(event)` method. Events at the given level and more severe are forwarded; each carries a level, target, message, fields and the spans it was emitted in:
+`setLogger` installs a logger for the SDK's log events; events at the given level and more severe are forwarded. `consoleLogger()` returns one that writes each event as a line to the JS console, at the console method matching its level:
 
 ```javascript
-import { LogLevel, setLogger } from "@iota/sdk-wasm";
+import { consoleLogger, LogLevel, setLogger } from "@iota/sdk-wasm";
 
+setLogger(consoleLogger(), LogLevel.Debug);
+```
+
+At `LogLevel.Debug` a GraphQL request emits an event when it completes, inside a `graphql_request` span. `LogLevel.Trace` adds more detail, such as GraphQL request and response bodies. `setLogger(undefined, level)` stops forwarding.
+
+The complete program is the [`logger`](examples/logger.mjs) example.
+
+To send the events elsewhere, implement a `Logger`: any object with a `log(event)` method. Each event carries a level, target, message, fields and the spans it was emitted in:
+
+```javascript
 setLogger(
   {
     log(event) {
@@ -110,9 +120,7 @@ setLogger(
 );
 ```
 
-At `LogLevel.Debug` a GraphQL request emits an event when it completes, inside a `graphql_request` span. `LogLevel.Trace` adds more detail, such as GraphQL request and response bodies. `setLogger(undefined, level)` stops forwarding. An exception thrown in `log` drops that event, and the logger then receives a `LogLevel.Error` event reporting the failure.
-
-The complete program is the [`logger`](examples/logger.mjs) example.
+An exception thrown in `log` drops that event, and the logger then receives a `LogLevel.Error` event reporting the failure.
 
 ## Ledger
 

@@ -77,7 +77,17 @@ More examples are available in the [examples directory](https://github.com/iotal
 
 ## Logging
 
-The SDK hands its log events to a `Logger` installed with `Iota.SetLogger`. Events at the given level and more severe are forwarded; each carries a level, target, message, fields and the spans it was emitted in:
+`Iota.SetLogger` installs a logger for the SDK's log events; events at the given level and more severe are forwarded. `Iota.ConsoleLogger()` returns one that writes each event as a line to stderr:
+
+```csharp
+Iota.SetLogger(Iota.ConsoleLogger(), LogLevel.Debug);
+```
+
+At `LogLevel.Debug` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.Trace` adds more detail, such as GraphQL request and response bodies. `Iota.SetLogger(null, level)` stops forwarding.
+
+The complete program is the [`Logger`](https://github.com/iotaledger/iota-rust-sdk/tree/develop/bindings/csharp/examples/Logger) example.
+
+To send the events elsewhere, implement `Logger`. Each event carries a level, target, message, fields and the spans it was emitted in:
 
 ```csharp
 class PrintLogger : Logger
@@ -91,9 +101,7 @@ class PrintLogger : Logger
 Iota.SetLogger(new PrintLogger(), LogLevel.Debug);
 ```
 
-At `LogLevel.Debug` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.Trace` adds more detail, such as GraphQL request and response bodies. `Iota.SetLogger(null, level)` stops forwarding. An exception thrown in `Log` drops that event, and the logger then receives a `LogLevel.Error` event reporting the failure.
-
-The complete program is the [`Logger`](https://github.com/iotaledger/iota-rust-sdk/tree/develop/bindings/csharp/examples/Logger) example.
+An exception thrown in `Log` drops that event, and the logger then receives a `LogLevel.Error` event reporting the failure.
 
 ## Ledger
 
