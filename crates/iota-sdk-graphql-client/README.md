@@ -284,3 +284,15 @@ async fn main() -> Result<()> {
     Ok(())
 }
 ```
+
+## Logging and tracing
+
+Spans and events use the `iota_sdk_graphql_client` target; see the [`iota-sdk` README](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk#logging-and-tracing) for setup.
+
+| Span (DEBUG)           | Fields                                                            |
+| ---------------------- | ----------------------------------------------------------------- |
+| `graphql_request`      | `graphql.operation.name`, `url.full`, `http.response.status_code` |
+| `subscription`         | `graphql.operation.name`, `url.full`                              |
+| `wait_for_transaction` | `digest`                                                          |
+
+Credentials in `url.full` are masked.

@@ -307,3 +307,20 @@ impl MoveArg for MyStruct {
     }
 }
 ```
+
+## Logging and tracing
+
+Spans and events use the `iota_sdk_transaction_builder` target; see the [`iota-sdk` README](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk#logging-and-tracing) for setup.
+
+| Span (DEBUG)                                                                                                                   | Fields                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| `finish`, `finish_with_budget`, `finish_kind`, `dry_run`, `execute`, `execute_with_gas_sponsor`, `execute_with_sponsor_signer` | `sender`, `sponsor`, `inputs`, `commands`                      |
+| `select_gas`                                                                                                                   | `gas_budget`, `gas_objects`                                    |
+| `resolve_inputs`                                                                                                               | `gas_objects`                                                  |
+| `fetch_gas_price`                                                                                                              | `gas_price`                                                    |
+| `estimate_budget`                                                                                                              | `gas_price`, `gas_budget`                                      |
+| `dry_run_transaction`, `execute_transaction`                                                                                   | `gas_budget`, `gas_price`, `digest`                            |
+| `move_authenticator`                                                                                                           | `account_id`, `call_args`                                      |
+| `gas_station_request`                                                                                                          | `http.request.method`, `url.full`, `http.response.status_code` |
+
+Credentials in `url.full` are masked and the Authorization header is never logged.

@@ -119,3 +119,12 @@ Nodes send the lowest `iota-sdk-grpc-client` version able to decode their respon
 ### Service examples
 
 Each service client exposes methods corresponding to the gRPC service definition. See the crate documentation for the full list of available methods.
+
+### Logging and tracing
+
+Spans and events use the `iota_sdk_grpc_client` target; see the [`iota-sdk` README](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk#logging-and-tracing) for setup.
+
+| Span (DEBUG)           | Fields                               |
+| ---------------------- | ------------------------------------ |
+| `grpc_request`         | `rpc.method`, `rpc.grpc.status_code` |
+| `wait_for_transaction` | `digest`                             |
