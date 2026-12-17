@@ -873,6 +873,54 @@ fn expected_entries() -> Vec<Entry> {
             "TransferPolicyDestroyed",
             iota_framework::transfer_policy::TransferPolicyDestroyed<()>
         ),
+        entry!(
+            IotaFramework,
+            "signature_scheme",
+            "SignatureScheme",
+            iota_framework::signature_scheme::SignatureScheme
+        ),
+        entry!(
+            IotaFramework,
+            "public_key",
+            "PublicKey",
+            iota_framework::public_key::PublicKey
+        ),
+        entry!(
+            IotaFramework,
+            "builtin_authenticator_functions",
+            "PublicKeyAttached",
+            iota_framework::builtin_authenticator_functions::PublicKeyAttached
+        ),
+        entry!(
+            IotaFramework,
+            "builtin_authenticator_functions",
+            "PublicKeyDetached",
+            iota_framework::builtin_authenticator_functions::PublicKeyDetached
+        ),
+        entry!(
+            IotaFramework,
+            "builtin_authenticator_functions",
+            "PublicKeyRotated",
+            iota_framework::builtin_authenticator_functions::PublicKeyRotated
+        ),
+        entry!(
+            IotaFramework,
+            "builtin_authenticator_functions",
+            "PublicKeyFieldName",
+            iota_framework::builtin_authenticator_functions::PublicKeyFieldName
+        ),
+        entry!(
+            IotaFramework,
+            "smart_account",
+            "SmartAccount",
+            iota_framework::smart_account::SmartAccount
+        ),
+        entry!(
+            IotaFramework,
+            "smart_account",
+            "SmartAccountBuilder",
+            iota_framework::smart_account::SmartAccountBuilder
+        ),
         // -- 0x1 move-stdlib --------------------------------------------------
         entry!(
             MoveStdlib,
@@ -1151,59 +1199,13 @@ fn expected_entries() -> Vec<Entry> {
     entries
 }
 
+/// Mirrors of types the node only serves on devnet. While this returns any entry,
+/// `registry_matches_published_api`, `published_api_types` and `registered_types` need
+/// `#[cfg(feature = "unstable")]`: the pinned `published_api.txt` lists these types, so the test
+/// fails without `unstable`.
 #[cfg(feature = "unstable")]
 fn unstable_entries() -> Vec<Entry> {
-    use Package::*;
-    vec![
-        entry!(
-            IotaFramework,
-            "signature_scheme",
-            "SignatureScheme",
-            iota_framework::signature_scheme::SignatureScheme
-        ),
-        entry!(
-            IotaFramework,
-            "public_key",
-            "PublicKey",
-            iota_framework::public_key::PublicKey
-        ),
-        entry!(
-            IotaFramework,
-            "builtin_authenticator_functions",
-            "PublicKeyAttached",
-            iota_framework::builtin_authenticator_functions::PublicKeyAttached
-        ),
-        entry!(
-            IotaFramework,
-            "builtin_authenticator_functions",
-            "PublicKeyDetached",
-            iota_framework::builtin_authenticator_functions::PublicKeyDetached
-        ),
-        entry!(
-            IotaFramework,
-            "builtin_authenticator_functions",
-            "PublicKeyRotated",
-            iota_framework::builtin_authenticator_functions::PublicKeyRotated
-        ),
-        entry!(
-            IotaFramework,
-            "builtin_authenticator_functions",
-            "PublicKeyFieldName",
-            iota_framework::builtin_authenticator_functions::PublicKeyFieldName
-        ),
-        entry!(
-            IotaFramework,
-            "smart_account",
-            "SmartAccount",
-            iota_framework::smart_account::SmartAccount
-        ),
-        entry!(
-            IotaFramework,
-            "smart_account",
-            "SmartAccountBuilder",
-            iota_framework::smart_account::SmartAccountBuilder
-        ),
-    ]
+    Vec::new()
 }
 
 #[cfg(not(feature = "unstable"))]
@@ -1504,7 +1506,6 @@ fn shapes_match() {
 ///
 /// The file stores one record per three lines: the type name, its kind (`public struct` / `public
 /// enum`), and its `address::module` path.
-#[cfg(feature = "unstable")]
 fn published_api_types() -> std::collections::BTreeSet<(String, String, String)> {
     let manifest =
         String::from_utf8(read_artifact("published_api.txt")).expect("manifest is UTF-8");
@@ -1528,7 +1529,6 @@ fn published_api_types() -> std::collections::BTreeSet<(String, String, String)>
 }
 
 /// The `(address, module, name)` keys currently registered in [`expected_entries`].
-#[cfg(feature = "unstable")]
 fn registered_types() -> std::collections::BTreeSet<(String, String, String)> {
     expected_entries()
         .iter()
@@ -1546,8 +1546,6 @@ fn registered_types() -> std::collections::BTreeSet<(String, String, String)> {
 /// correspond to a real published type. Without this guard a new mirror could be added but left out
 /// of [`expected_entries`] — silently skipping its shape check — or an upstream type could go
 /// unmirrored entirely, leaving [`shapes_match`]'s "exhaustive" claim unenforced.
-// The pinned published API lists the types behind `unstable`.
-#[cfg(feature = "unstable")]
 #[test]
 fn registry_matches_published_api() {
     let published = published_api_types();

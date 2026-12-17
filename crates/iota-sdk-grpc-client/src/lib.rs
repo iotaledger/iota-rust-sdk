@@ -10,10 +10,6 @@ mod transaction_builder_client;
 // Re-export feature-gated query builders
 #[cfg(feature = "move-types")]
 pub use api::state::move_objects::{ListOwnedMoveObjectsQuery, OwnedMoveObject};
-#[cfg(feature = "unstable")]
-pub use api::state::smart_accounts_by_key::{
-    ListSmartAccountIdsByKeyQuery, ListSmartAccountsByKeyQuery,
-};
 // Re-export all read mask constants (per-method fields)
 pub use api::{
     // CheckpointResponse per-method masks
@@ -107,8 +103,11 @@ pub use api::{
     },
     move_package::package_versions::ListPackageVersionsQuery,
     state::{
-        coin_info::GetCoinInfoQuery, coins::GetCoinsQuery, dynamic_fields::ListDynamicFieldsQuery,
+        coin_info::GetCoinInfoQuery,
+        coins::GetCoinsQuery,
+        dynamic_fields::ListDynamicFieldsQuery,
         owned_objects::ListOwnedObjectsQuery,
+        smart_accounts_by_key::{ListSmartAccountIdsByKeyQuery, ListSmartAccountsByKeyQuery},
     },
 };
 // Re-export typed read mask field enums

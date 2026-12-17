@@ -373,18 +373,14 @@ impl StructTag {
         package_metadata::PackageMetadataV1,
         package_metadata::PackageMetadataKey,
         module_metadata::ModuleMetadata,
-        account::AuthenticatorFunctionRefV1Key
-    );
-    add_struct_tag_ctor!(@with_module FRAMEWORK, deny_list::ConfigKey, deny_list::AddressKey, deny_list::GlobalPauseKey);
-    #[cfg(feature = "unstable")]
-    add_struct_tag_ctor!(
-        FRAMEWORK,
+        account::AuthenticatorFunctionRefV1Key,
         smart_account::SmartAccount,
         builtin_authenticator_functions::PublicKeyFieldName,
         builtin_authenticator_functions::PublicKeyAttached,
         builtin_authenticator_functions::PublicKeyDetached,
         builtin_authenticator_functions::PublicKeyRotated
     );
+    add_struct_tag_ctor!(@with_module FRAMEWORK, deny_list::ConfigKey, deny_list::AddressKey, deny_list::GlobalPauseKey);
     add_struct_tag_ctor!(
         SYSTEM,
         iota_system::IotaSystemState,
@@ -532,7 +528,6 @@ mod tests {
         assert!(!recv_no_params.is_transfer_receiving());
     }
 
-    #[cfg(feature = "unstable")]
     #[test]
     fn builtin_authenticator_event_tags() {
         for (tag, expected) in [
@@ -548,6 +543,14 @@ mod tests {
                 StructTag::new_public_key_rotated(),
                 "0x2::builtin_authenticator_functions::PublicKeyRotated",
             ),
+            (
+                StructTag::new_public_key_field_name(),
+                "0x2::builtin_authenticator_functions::PublicKeyFieldName",
+            ),
+            (
+                StructTag::new_smart_account(),
+                "0x2::smart_account::SmartAccount",
+            ),
         ] {
             assert_eq!(tag, expected.parse().unwrap());
         }
@@ -555,6 +558,8 @@ mod tests {
         assert!(!StructTag::new_public_key_detached().is_public_key_attached());
         assert!(StructTag::new_public_key_detached().is_public_key_detached());
         assert!(StructTag::new_public_key_rotated().is_public_key_rotated());
+        assert!(StructTag::new_public_key_field_name().is_public_key_field_name());
+        assert!(StructTag::new_smart_account().is_smart_account());
     }
 
     /// The generic constructors fill in `type_params` with the supplied inner type — they don't
