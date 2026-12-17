@@ -1,3 +1,21 @@
+## [1.2.0] - 2026-12-17
+
+### 🚀 Features
+
+- *(transaction-builder)* Add tracing spans for the build steps and gas station requests (#1931)
+
+### 🐛 Bug Fixes
+
+- *(grpc-client)* Make Finalized wait for the node's indexes and document IndexedOnNode staleness (#1849)
+- *(transaction-builder)* Build the gas station's default client with TLS features (#1788)
+- *(transaction-builder)* Transfer the merged coin, not the merge result (#1856)
+
+### ⚙️ Miscellaneous Tasks
+
+- Allow deprecated rustls ring default_provider (#1905)
+- *(transaction-builder)* Document sending whole coins with send_coins (#1858)
+- Document logging and tracing and add a tracing example (#1966)
+
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features

@@ -1,3 +1,15 @@
+## [1.2.0] - 2026-12-17
+
+### 🚀 Features
+
+- *(iota-sdk-types)* Add the execution error for a pending transaction dependency (#1868)
+- Stabilize SmartAccount and ClaimAccount (#1946)
+
+### 🐛 Bug Fixes
+
+- Reject nested MoveAuthentication errors without a thread-local flag (#1917)
+- *(types)* Add is_invalid_argument_arity to CommandArgumentError (#1940)
+
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features

@@ -1,3 +1,19 @@
+## [1.2.0] - 2026-12-17
+
+### 🚀 Features
+
+- *(grpc-client)* Add a tracing span per RPC and structured events (#1795)
+- Stabilize SmartAccount and ClaimAccount (#1946)
+
+### 🐛 Bug Fixes
+
+- *(grpc-client)* Make Finalized wait for the node's indexes and document IndexedOnNode staleness (#1849)
+- *(grpc-client)* Fail collect when the server repeats the page token it was sent (#1911)
+
+### ⚙️ Miscellaneous Tasks
+
+- Document logging and tracing and add a tracing example (#1966)
+
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features

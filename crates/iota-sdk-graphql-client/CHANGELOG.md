@@ -1,3 +1,28 @@
+## [1.2.0] - 2026-12-17
+
+### 🚀 Features
+
+- *(graphql-client)* Add a tracing span per request and structured events (#1794)
+- *(graphql)* Query the ledger view behind unstable (#1934)
+- *(graphql-client)* Add Page::try_map and build the list pages with it (#1860)
+- Stabilize SmartAccount and ClaimAccount (#1946)
+
+### 🐛 Bug Fixes
+
+- *(transaction-builder)* Build the gas station's default client with TLS features (#1788)
+- *(graphql-client)* Configure the subscription WebSocket from the TLS features (#1790)
+- *(graphql-client)* Check for an installed crypto provider without ClientConfig::builder (#1944)
+- *(graphql-client)* Return the faucet's error from request_status instead of no status (#1804)
+- *(graphql-client)* Skip the service config fetch when a limit is set (#1859)
+
+### ⚙️ Miscellaneous Tasks
+
+- Allow deprecated rustls ring default_provider (#1905)
+- *(graphql)* Sync the schema with the monorepo (#1912)
+- Move the graphql client tests that need a network to integration-tests (#1928)
+- *(graphql-client)* Answer test requests with scripted bodies (#1857)
+- Document logging and tracing and add a tracing example (#1966)
+
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features
