@@ -94,6 +94,7 @@ jobs:
           tool: cargo-release@0.25.20
 
       - name: Publish the crates to crates.io
+        id: publish
         if: steps.packages.outputs.unpublished != ''
         env:
           CRATES: ${{ steps.packages.outputs.unpublished }}
@@ -136,7 +137,7 @@ jobs:
         if: steps.packages.outputs.bindings == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ secrets.IOTA_GH_APP_ID }}
+          client-id: ${{ secrets.IOTA_GH_APP_ID }}
           private-key: ${{ secrets.IOTA_GH_APP_PRIVATE_KEY }}
 
       # Only once every crate is published and released, in case the crates
@@ -149,3 +150,43 @@ jobs:
           while read -r package version; do
             ./.github/create_release.sh "$package" "$version" "$GITHUB_SHA"
           done < "$RUNNER_TEMP/bindings.txt"
+
+      - name: Generate a GitHub App token for iota
+        id: iota-token
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.IOTA_GH_APP_ID }}
+          private-key: ${{ secrets.IOTA_GH_APP_PRIVATE_KEY }}
+          owner: iotaledger
+          repositories: iota
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Pin the latest SDK releases in iota
+        id: iota-pin
+        if: ${{ !cancelled() && steps.iota-token.outcome == 'success' }}
+        run: |
+          # Outside the SDK's checkout, whose Cargo workspace cargo would
+          # otherwise take as the one of the crates iota excludes from its own
+          git clone --quiet --depth 1 --branch develop https://github.com/iotaledger/iota.git "$RUNNER_TEMP/iota"
+          # A shallow clone only tracks develop, which keeps create-pull-request
+          # from checking out the branch of an open PR
+          git -C "$RUNNER_TEMP/iota" remote set-branches origin '*'
+          (cd "$RUNNER_TEMP/iota" && scripts/update_rust_sdk.sh)
+          # create-pull-request only works on a repository under the workspace
+          mv "$RUNNER_TEMP/iota" iota
+
+      # With `sign-commits`, GitHub creates the commit through its API and signs it
+      - name: Open or update the iota PR pinning the latest SDK releases
+        if: ${{ !cancelled() && steps.iota-pin.outcome == 'success' }}
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        with:
+          token: ${{ steps.iota-token.outputs.token }}
+          path: iota
+          sign-commits: true
+          commit-message: "chore(deps): update the iota-rust-sdk crates"
+          title: "chore(deps): update the iota-rust-sdk crates"
+          body: Pins the iota-rust-sdk crates to their latest crates.io releases, opened by the iota-rust-sdk release workflow.
+          branch: chore/update-iota-rust-sdk
+          base: develop

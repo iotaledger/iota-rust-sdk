@@ -3,21 +3,17 @@
 
 use std::sync::Arc;
 
-#[cfg(feature = "unstable")]
-use crate::types::{
-    crypto::{multisig::MultisigCommittee, public_key::PublicKey},
-    signature::SignatureScheme,
-};
 use crate::{
     error::Result,
     types::{
         address::Address,
         checkpoint::{CheckpointTimestamp, EpochId, ProtocolVersion},
+        crypto::{multisig::MultisigCommittee, public_key::PublicKey},
         digest::{ConsensusCommitDigest, TransactionDigest, TransactionEffectsDigest},
         events::Event,
         move_core::{Identifier, TypeTag},
         object::{GenesisObject, ObjectId, ObjectReference},
-        signature::UserSignature,
+        signature::{SignatureScheme, UserSignature},
         transaction::v1::TransactionEffectsV1,
         version::Version,
     },
@@ -254,11 +250,7 @@ impl TransactionKind {
             iota_sdk::types::TransactionKind::new_transaction_deny_rules_update(transaction.into()),
         )
     }
-}
 
-#[cfg(feature = "unstable")]
-#[uniffi::export]
-impl TransactionKind {
     /// Create a `TransactionKind` for a claim-account transaction.
     #[uniffi::constructor]
     pub fn new_claim_account(tx: &ClaimAccountTransaction) -> Self {
@@ -1610,12 +1602,10 @@ impl EndOfEpochTransactionKind {
 ///
 /// The BCS serialized form of this type is specified in
 /// [`bcs-schema.abnf`](https://github.com/iotaledger/iota-rust-sdk/blob/develop/crates/iota-sdk-types/bcs-schema.abnf).
-#[cfg(feature = "unstable")]
 #[derive(Debug, derive_more::From, Eq, PartialEq, uniffi::Object)]
 #[uniffi::export(Debug, Eq)]
 pub struct ClaimAccountTransaction(pub iota_sdk::types::ClaimAccountTransaction);
 
-#[cfg(feature = "unstable")]
 #[uniffi::export]
 impl ClaimAccountTransaction {
     /// Create a `ClaimAccountTransaction` that claims a smart account.
@@ -1638,12 +1628,10 @@ impl ClaimAccountTransaction {
 ///
 /// The BCS serialized form of this type is specified in
 /// [`bcs-schema.abnf`](https://github.com/iotaledger/iota-rust-sdk/blob/develop/crates/iota-sdk-types/bcs-schema.abnf).
-#[cfg(feature = "unstable")]
 #[derive(Debug, derive_more::From, Eq, PartialEq, uniffi::Object)]
 #[uniffi::export(Debug, Eq)]
 pub struct AccountClaimKind(pub iota_sdk::types::AccountClaimKind);
 
-#[cfg(feature = "unstable")]
 #[uniffi::export]
 impl AccountClaimKind {
     /// Create an `AccountClaimKind` that claims a smart account.
@@ -1680,12 +1668,10 @@ impl AccountClaimKind {
 ///
 /// The BCS serialized form of this type is specified in
 /// [`bcs-schema.abnf`](https://github.com/iotaledger/iota-rust-sdk/blob/develop/crates/iota-sdk-types/bcs-schema.abnf).
-#[cfg(feature = "unstable")]
 #[derive(Debug, derive_more::From, Eq, PartialEq, uniffi::Object)]
 #[uniffi::export(Debug, Eq)]
 pub struct SmartAccountClaim(pub iota_sdk::types::SmartAccountClaim);
 
-#[cfg(feature = "unstable")]
 #[uniffi::export]
 impl SmartAccountClaim {
     /// Create a `SmartAccountClaim` of the address derived from `public_key`, which is the address
@@ -2022,6 +2008,9 @@ crate::export_iota_types_objects_bcs_conversion!(
     TransactionEffects,
     Argument,
     MoveCall,
+    ClaimAccountTransaction,
+    AccountClaimKind,
+    SmartAccountClaim,
 );
 crate::export_iota_types_json_conversion!(
     SignedTransaction,
@@ -2055,6 +2044,9 @@ crate::export_iota_types_objects_json_conversion!(
     TransactionEffects,
     Argument,
     MoveCall,
+    ClaimAccountTransaction,
+    AccountClaimKind,
+    SmartAccountClaim,
 );
 crate::export_iota_types_display!(
     SignedTransaction,
@@ -2091,25 +2083,7 @@ crate::export_iota_types_objects_display!(
     EndOfEpochTransactionKind,
     TransactionEffects,
     Argument,
-    MoveCall
-);
-
-#[cfg(feature = "unstable")]
-crate::export_iota_types_objects_bcs_conversion!(
-    ClaimAccountTransaction,
-    AccountClaimKind,
-    SmartAccountClaim
-);
-
-#[cfg(feature = "unstable")]
-crate::export_iota_types_objects_json_conversion!(
-    ClaimAccountTransaction,
-    AccountClaimKind,
-    SmartAccountClaim
-);
-
-#[cfg(feature = "unstable")]
-crate::export_iota_types_objects_display!(
+    MoveCall,
     ClaimAccountTransaction,
     AccountClaimKind,
     SmartAccountClaim
