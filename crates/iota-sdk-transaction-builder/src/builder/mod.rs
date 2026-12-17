@@ -67,7 +67,9 @@ macro_rules! call_span {
 /// price, and the fields that follow.
 macro_rules! transaction_span {
     ($name:literal, $txn:expr, $($fields:tt)*) => {{
-        let txn = $txn.as_v1();
+        let Transaction::V1(txn) = $txn else {
+            unimplemented!("a new Transaction enum variant was added and needs to be handled")
+        };
         tracing::debug_span!(
             $name,
             gas_budget = txn.gas_payment.budget,
@@ -2275,7 +2277,11 @@ impl<C: TransactionBuilderLedgerClient + TransactionBuilderSimulationClient, L>
     async fn finish_internal(&mut self) -> Result<Transaction, TransactionBuilderError> {
         let mut txn = self.resolve_ptb(true).await?;
         if self.data.gas_budget.is_none() {
-            txn.as_mut_v1().gas_payment.budget = self.estimate_budget(&txn).await?;
+            let budget = self.estimate_budget(&txn).await?;
+            let Transaction::V1(txn) = &mut txn else {
+                unimplemented!("a new Transaction enum variant was added and needs to be handled")
+            };
+            txn.gas_payment.budget = budget;
         }
 
         Ok(txn)
@@ -2283,9 +2289,12 @@ impl<C: TransactionBuilderLedgerClient + TransactionBuilderSimulationClient, L>
 
     /// Estimate the gas budget of `txn` by simulating it, raised to the network's minimum.
     async fn estimate_budget(&mut self, txn: &Transaction) -> Result<u64, TransactionBuilderError> {
+        let Transaction::V1(txn_v1) = txn else {
+            unimplemented!("a new Transaction enum variant was added and needs to be handled")
+        };
         let span = tracing::debug_span!(
             "estimate_budget",
-            gas_price = txn.as_v1().gas_payment.price,
+            gas_price = txn_v1.gas_payment.price,
             gas_budget = tracing::field::Empty,
         );
         in_span(span.clone(), async {
@@ -2300,7 +2309,7 @@ impl<C: TransactionBuilderLedgerClient + TransactionBuilderSimulationClient, L>
             let min_gas_budget = self
                 .protocol_config_attribute::<u64>(BASE_TX_COST_FIXED_KEY)
                 .await?;
-            let budget = estimate.max(txn.as_v1().gas_payment.price.saturating_mul(min_gas_budget));
+            let budget = estimate.max(txn_v1.gas_payment.price.saturating_mul(min_gas_budget));
             span.record("gas_budget", budget);
             self.check_protocol_limit(MAX_TX_GAS_KEY, budget).await?;
             Ok(budget)
@@ -2327,7 +2336,7 @@ impl<C: TransactionBuilderLedgerClient + TransactionBuilderSimulationClient, L>
         let span = call_span!("dry_run", self.data);
         async move {
             let txn = self.resolve_ptb(false).await?;
-            {
+            let gas_price = {
                 let Transaction::V1(txn) = &txn else {
                     unimplemented!(
                         "a new Transaction enum variant was added and needs to be handled"
@@ -2338,12 +2347,13 @@ impl<C: TransactionBuilderLedgerClient + TransactionBuilderSimulationClient, L>
                         "gas coins were provided without a gas budget".to_owned(),
                     ));
                 }
-            }
+                txn.gas_payment.price
+            };
             // The budget the caller set, as the transaction holds 0 for none.
             let span = tracing::debug_span!(
                 "dry_run_transaction",
                 gas_budget = self.data.gas_budget,
-                gas_price = txn.as_v1().gas_payment.price,
+                gas_price,
                 digest = %txn.digest(),
             );
             in_span(span, async {
