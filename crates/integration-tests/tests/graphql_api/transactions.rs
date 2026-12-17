@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use iota_graphql_client::query_types::{AddressTransactionRelationship, TransactionsFilter};
+use iota_types::TransactionDigest;
 
 use crate::{network, test_client};
 
@@ -52,6 +53,23 @@ async fn test_transactions_query() {
         "Transactions query returned no data for {} network",
         network()
     );
+}
+
+#[tokio::test]
+async fn test_transactions_by_digest() {
+    let client = test_client();
+    let transactions = client.transactions().await.unwrap();
+    let digest = transactions.data()[0].transaction.digest();
+    let missing = TransactionDigest::MAX;
+
+    let transactions = client
+        .transactions_by_digest([digest, missing])
+        .await
+        .unwrap();
+
+    assert_eq!(transactions.len(), 1);
+    assert!(transactions.contains_key(&digest));
+    assert!(!transactions.contains_key(&missing));
 }
 
 #[tokio::test]
