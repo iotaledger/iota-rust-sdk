@@ -1,3 +1,13 @@
+## [1.2.0] - 2026-12-17
+
+### 🚀 Features
+
+- Stabilize SmartAccount and ClaimAccount (#1946)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(iota-sdk-move-types)* Correct the UpgradeCap version doc (#1945)
+
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features

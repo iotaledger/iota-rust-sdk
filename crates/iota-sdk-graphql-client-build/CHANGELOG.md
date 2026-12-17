@@ -1,3 +1,19 @@
+## [1.2.0] - 2026-12-17
+
+### 🚀 Features
+
+- Stabilize SmartAccount and ClaimAccount (#1946)
+
+### 🐛 Bug Fixes
+
+- *(graphql-client-build)* Parse the schema files instead of matching their lines (#1952)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(graphql)* Sync the schema and gate the smartAccounts query behind unstable (#1908)
+- *(graphql)* Sync the schema with the monorepo (#1912)
+- *(graphql)* Sync the schema and gate the ledgerView query behind unstable (#1932)
+
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features

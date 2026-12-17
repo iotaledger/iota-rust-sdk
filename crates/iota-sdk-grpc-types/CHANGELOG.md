@@ -1,3 +1,13 @@
+## [1.2.0] - 2026-12-17
+
+### 🚀 Features
+
+- Stabilize SmartAccount and ClaimAccount (#1946)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(grpc-types)* Regenerate types with tonic-build 0.14.11 (#1965)
+
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features

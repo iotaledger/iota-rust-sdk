@@ -1,3 +1,18 @@
+## [3.2.0] - 2026-12-17
+
+### 🚀 Features
+
+- *(ffi)* Add a Logger callback interface and set_logger (#1914)
+- Stabilize SmartAccount and ClaimAccount (#1946)
+
+### 🐛 Bug Fixes
+
+- *(transaction-builder)* Build the gas station's default client with TLS features (#1788)
+
+### ⚙️ Miscellaneous Tasks
+
+- Document logging and tracing and add a tracing example (#1966)
+
 ## [3.1.0] - 2026-12-03
 
 ### 🚀 Features
