@@ -4,7 +4,7 @@
 use std::{
     cell::Cell,
     collections::HashMap,
-    fmt::Debug,
+    fmt::{Debug, Write},
     sync::{
         Arc, Once,
         atomic::{AtomicU8, Ordering},
@@ -386,6 +386,98 @@ impl Drop for InLoggerGuard {
     }
 }
 
+/// Returns a `Logger` that writes each event as one line to stderr, or on WASM
+/// to the JS console method matching the event's level.
+#[uniffi::export]
+pub fn console_logger() -> Arc<dyn Logger> {
+    Arc::new(ConsoleLogger)
+}
+
+#[derive(Debug)]
+struct ConsoleLogger;
+
+impl Logger for ConsoleLogger {
+    fn log(&self, event: LogEvent) -> Result<(), LoggerError> {
+        write_line(event.level, &format_line(&event));
+        Ok(())
+    }
+}
+
+fn format_line(event: &LogEvent) -> String {
+    let mut line = format!(
+        "{} {}: {}",
+        level_name(event.level),
+        event.target,
+        event.message
+    );
+    if !event.fields.is_empty() {
+        line.push(' ');
+        write_fields(&mut line, &event.fields);
+    }
+    for span in &event.spans {
+        let _ = write!(line, " {}{{", span.name);
+        write_fields(&mut line, &span.fields);
+        line.push('}');
+    }
+    line
+}
+
+fn write_fields(line: &mut String, fields: &HashMap<String, String>) {
+    let mut fields: Vec<_> = fields.iter().collect();
+    fields.sort();
+    for (i, (key, value)) in fields.into_iter().enumerate() {
+        if i > 0 {
+            line.push(' ');
+        }
+        let _ = write!(line, "{key}={value}");
+    }
+}
+
+fn level_name(level: LogLevel) -> &'static str {
+    match level {
+        LogLevel::Error => "ERROR",
+        LogLevel::Warn => "WARN",
+        LogLevel::Info => "INFO",
+        LogLevel::Debug => "DEBUG",
+        LogLevel::Trace => "TRACE",
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write_line(_level: LogLevel, line: &str) {
+    use std::io::Write as _;
+
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
+// std's stderr on wasm32-unknown-unknown discards what is written.
+#[cfg(target_arch = "wasm32")]
+fn write_line(level: LogLevel, line: &str) {
+    match level {
+        LogLevel::Error => console::error(line),
+        LogLevel::Warn => console::warn(line),
+        LogLevel::Info => console::info(line),
+        LogLevel::Debug | LogLevel::Trace => console::debug(line),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod console {
+    use wasm_bindgen::prelude::wasm_bindgen;
+
+    #[wasm_bindgen]
+    unsafe extern "C" {
+        #[wasm_bindgen(js_namespace = console)]
+        pub fn error(line: &str);
+        #[wasm_bindgen(js_namespace = console)]
+        pub fn warn(line: &str);
+        #[wasm_bindgen(js_namespace = console)]
+        pub fn info(line: &str);
+        #[wasm_bindgen(js_namespace = console)]
+        pub fn debug(line: &str);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -480,6 +572,41 @@ mod tests {
             message: message.to_owned(),
             fields: HashMap::new(),
             spans: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn console_logger_formats_one_line() {
+        let mut logged = event(LogLevel::Debug, "ok");
+        logged.fields = HashMap::from([
+            ("elapsed_ms".to_owned(), "1".to_owned()),
+            ("attempt".to_owned(), "9".to_owned()),
+        ]);
+        logged.spans = vec![
+            LogSpan {
+                name: "wait".to_owned(),
+                fields: HashMap::new(),
+            },
+            LogSpan {
+                name: "request".to_owned(),
+                fields: HashMap::from([
+                    ("url".to_owned(), "a".to_owned()),
+                    ("method".to_owned(), "z".to_owned()),
+                ]),
+            },
+        ];
+        assert_eq!(
+            format_line(&logged),
+            "DEBUG iota_sdk_test: ok attempt=9 elapsed_ms=1 wait{} request{method=z url=a}"
+        );
+        for (level, line) in [
+            (LogLevel::Error, "ERROR iota_sdk_test: bare"),
+            (LogLevel::Warn, "WARN iota_sdk_test: bare"),
+            (LogLevel::Info, "INFO iota_sdk_test: bare"),
+            (LogLevel::Debug, "DEBUG iota_sdk_test: bare"),
+            (LogLevel::Trace, "TRACE iota_sdk_test: bare"),
+        ] {
+            assert_eq!(format_line(&event(level, "bare")), line);
         }
     }
 

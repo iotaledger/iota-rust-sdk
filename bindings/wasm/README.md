@@ -93,6 +93,35 @@ console.log("Chain ID:", chainId);
 
 See [`examples/chain_id.html`](examples/chain_id.html) for a complete browser example.
 
+## Logging
+
+`setLogger` installs a logger for the SDK's log events; events at the given level and more severe are forwarded. `consoleLogger()` returns one that writes each event as a line to the JS console, at the console method matching its level:
+
+```javascript
+import { consoleLogger, LogLevel, setLogger } from "@iota/sdk-wasm";
+
+setLogger(consoleLogger(), LogLevel.Debug);
+```
+
+At `LogLevel.Debug` a GraphQL request emits an event when it completes, inside a `graphql_request` span. `LogLevel.Trace` adds more detail, such as GraphQL request and response bodies. `setLogger(undefined, level)` stops forwarding.
+
+The complete program is the [`logger`](examples/logger.mjs) example.
+
+To send the events elsewhere, implement a `Logger`: any object with a `log(event)` method. Each event carries a level, target, message, fields and the spans it was emitted in:
+
+```javascript
+setLogger(
+  {
+    log(event) {
+      console.log(LogLevel[event.level], event.target, event.message, event.fields);
+    },
+  },
+  LogLevel.Debug,
+);
+```
+
+An exception thrown in `log` drops that event, and the logger then receives a `LogLevel.Error` event reporting the failure.
+
 ## Ledger
 
 `Ledger` connects to the IOTA app on a Ledger hardware wallet, and a `LedgerSigner` signs transactions and personal messages with the key at one derivation path.
@@ -180,3 +209,4 @@ bindings/wasm/
 - The `fix-generated-typescript.mjs` script fixes known issues in the generated TypeScript: wrong `async public` method order, a generated `Object` class that shadows the built-in, a reserved `arguments` parameter name, and redirecting `index.js` imports to `index_bg.js` (avoids WASM loader issues in esbuild).
 - Async operations use Tokio's minimal `macros` + `rt` + `sync` feature set when compiled for WASM.
 - `getrandom` is configured with the `wasm_js` feature for browser-compatible randomness.
+- `patches/@ubjs__core@0.31.0-3.patch` adds a `write` to `FfiConverterObjectWithCallbacks`: without it, an object implemented in JS cannot be passed inside an `Option`, such as the logger of `setLogger`. 0.31.0-8 still lacks it; drop the patch once a `@ubjs/core` release has it.

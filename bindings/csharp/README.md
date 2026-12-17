@@ -75,6 +75,34 @@ More examples are available in the [examples directory](https://github.com/iotal
 - Managing addresses and keys
 - And many more
 
+## Logging
+
+`Iota.SetLogger` installs a logger for the SDK's log events; events at the given level and more severe are forwarded. `Iota.ConsoleLogger()` returns one that writes each event as a line to stderr:
+
+```csharp
+Iota.SetLogger(Iota.ConsoleLogger(), LogLevel.Debug);
+```
+
+At `LogLevel.Debug` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.Trace` adds more detail, such as GraphQL request and response bodies. `Iota.SetLogger(null, level)` stops forwarding.
+
+The complete program is the [`Logger`](https://github.com/iotaledger/iota-rust-sdk/tree/develop/bindings/csharp/examples/Logger) example.
+
+To send the events elsewhere, implement `Logger`. Each event carries a level, target, message, fields and the spans it was emitted in:
+
+```csharp
+class PrintLogger : Logger
+{
+    public void Log(LogEvent @event)
+    {
+        Console.WriteLine($"{@event.Level} {@event.Target} {@event.Message}");
+    }
+}
+
+Iota.SetLogger(new PrintLogger(), LogLevel.Debug);
+```
+
+An exception thrown in `Log` drops that event, and the logger then receives a `LogLevel.Error` event reporting the failure.
+
 ## Ledger
 
 `Ledger` connects to the IOTA app on a Ledger hardware wallet, and a `LedgerSigner` signs transactions and personal messages with the key at one derivation path:

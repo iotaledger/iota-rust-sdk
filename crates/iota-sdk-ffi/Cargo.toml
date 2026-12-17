@@ -82,3 +82,4 @@ webpki-root-certs.workspace = true
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # wasm additionally needs macros+rt for async
 tokio = { workspace = true, features = ["macros", "rt", "sync"] }
+wasm-bindgen.workspace = true

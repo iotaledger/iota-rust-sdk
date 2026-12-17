@@ -20,6 +20,32 @@ Verify by running `make --version` and `python3 --version`.
 1. Build the bindings: `make python`
 2. Test by running the following minimal example: `make python-example chain_id`
 
+## Logging
+
+`set_logger` installs a logger for the SDK's log events; events at the given level and more severe are forwarded. `console_logger()` returns one that writes each event as a line to stderr:
+
+```python
+set_logger(console_logger(), LogLevel.DEBUG)
+```
+
+At `LogLevel.DEBUG` a GraphQL or gRPC request emits an event when it completes, inside a `graphql_request` or `grpc_request` span. `LogLevel.TRACE` adds more detail, such as GraphQL request and response bodies. `set_logger(None, level)` stops forwarding.
+
+The complete program is the [`logger`](examples/logger.py) example.
+
+To send the events elsewhere, implement `Logger`. Each event carries a level, target, message, fields and the spans it was emitted in:
+
+```python
+class PrintLogger(Logger):
+
+    def log(self, event):
+        print(event.level.name, event.target, event.message, event.fields)
+
+
+set_logger(PrintLogger(), LogLevel.DEBUG)
+```
+
+An exception raised in `log` drops that event, and the logger then receives a `LogLevel.ERROR` event reporting the failure.
+
 ## Ledger
 
 `Ledger` connects to the IOTA app on a Ledger hardware wallet, and a `LedgerSigner` signs transactions and personal messages with the key at one derivation path:
