@@ -321,6 +321,8 @@
 
 mod builder;
 pub mod error;
+#[cfg(all(test, feature = "test-client"))]
+mod test_utils;
 pub mod types;
 #[allow(missing_docs)]
 pub mod unresolved;
@@ -1012,6 +1014,7 @@ mod tests {
             executed: Mutex<Option<Transaction>>,
             wrong_digest: bool,
             owner_is_sender: bool,
+            out_of_gas: bool,
         }
 
         impl RecordingSponsor {
@@ -1035,6 +1038,9 @@ mod tests {
                 &self,
                 transaction: &Transaction,
             ) -> Result<(Self::Reservation, SponsoredGas), Self::Error> {
+                if self.out_of_gas {
+                    return Err(TestClientError("out of gas".to_owned()));
+                }
                 *self.reserved_budget.lock().unwrap() =
                     Some(transaction.as_v1().gas_payment.budget);
                 let mut gas = Self::gas();
@@ -1261,6 +1267,39 @@ mod tests {
             assert!(sponsor.executed.lock().unwrap().is_none());
         }
 
+        #[tokio::test]
+        async fn an_error_from_the_sponsor_is_returned_as_a_gas_sponsor_error() {
+            let builder = super::builder_with(TestClient);
+            let sponsor = RecordingSponsor {
+                out_of_gas: true,
+                ..Default::default()
+            };
+
+            let err = builder
+                .execute_with_gas_sponsor(&sponsor, &signer())
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&err, TransactionBuilderError::GasSponsor(_))
+                    && err.to_string().contains("out of gas"),
+                "{err}"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_effects_the_client_reports_are_returned() {
+            let client = crate::test_utils::ScriptedClient::default();
+            let sponsor = RecordingSponsor::default();
+
+            let effects = super::builder_with(&client)
+                .execute_with_gas_sponsor(&sponsor, &signer())
+                .await
+                .unwrap();
+
+            let executed = sponsor.executed.lock().unwrap().clone().unwrap();
+            assert_eq!(effects, crate::test_utils::effects_of(executed.digest()));
+        }
+
         fn offline_builder() -> crate::TransactionBuilder {
             let mut builder = crate::TransactionBuilder::new(
                 "0xc574ea804d9c1a27c886312e96c0e2c9cfd71923ebaeb3000d04b5e65fca2793"
@@ -1305,6 +1344,49 @@ mod tests {
                 TransactionBuilderError::SponsorDigestMismatch { expected, got }
                     if expected == executed.digest() && got == TransactionDigest::ZERO
             ));
+        }
+
+        #[tokio::test]
+        async fn offline_rejects_a_sponsor_address_set_on_the_builder() {
+            let mut builder = offline_builder();
+            builder.sponsor(SPONSOR.parse().unwrap());
+            let sponsor = RecordingSponsor::default();
+
+            assert!(matches!(
+                builder.execute_with_gas_sponsor(&sponsor, &signer()).await,
+                Err(TransactionBuilderError::SponsorAddressConflict { .. })
+            ));
+            assert!(sponsor.reserved_budget.lock().unwrap().is_none());
+        }
+
+        #[tokio::test]
+        async fn offline_rejects_gas_coins_set_on_the_builder() {
+            let mut builder = offline_builder();
+            builder.gas(RecordingSponsor::gas().objects);
+            let sponsor = RecordingSponsor::default();
+
+            assert!(matches!(
+                builder.execute_with_gas_sponsor(&sponsor, &signer()).await,
+                Err(TransactionBuilderError::SponsorGasConflict)
+            ));
+            assert!(sponsor.reserved_budget.lock().unwrap().is_none());
+        }
+
+        /// Without a client there is no estimate to fall back on.
+        #[tokio::test]
+        async fn offline_requires_a_gas_budget() {
+            let mut builder = crate::TransactionBuilder::new(Address::ZERO);
+            builder
+                .gas_price(1000)
+                .move_call(Address::STD, "u64", "sqrt")
+                .arguments([64u64]);
+            let sponsor = RecordingSponsor::default();
+
+            assert!(matches!(
+                builder.execute_with_gas_sponsor(&sponsor, &signer()).await,
+                Err(TransactionBuilderError::MissingGasBudget)
+            ));
+            assert!(sponsor.reserved_budget.lock().unwrap().is_none());
         }
 
         #[tokio::test]

@@ -713,3 +713,90 @@ pub(crate) mod test_client {
         }
     }
 }
+
+#[cfg(all(test, feature = "test-client"))]
+mod tests {
+    use std::sync::Arc;
+
+    use iota_crypto::ed25519::Ed25519PrivateKey;
+
+    use super::*;
+    use crate::{
+        MoveAuthenticatorBuilder, RecordingClient, TransactionBuilder, test_utils::TestSponsor,
+    };
+
+    const COIN: ObjectId = ObjectId::new([1; ObjectId::LENGTH]);
+
+    /// Send every kind of request through `client`, a handle to a [`RecordingClient`].
+    async fn send_every_request<C>(client: C)
+    where
+        C: TransactionBuilderClient<DryRunResult = ()> + Clone,
+    {
+        let builder = || {
+            let mut builder = TransactionBuilder::new(Address::ZERO).with_client(client.clone());
+            builder.transfer_objects(Address::new([2; Address::LENGTH]), [COIN]);
+            builder
+        };
+        let signer = Ed25519PrivateKey::new([9; 32]);
+
+        // A single object.
+        MoveAuthenticatorBuilder::new(ObjectId::SYSTEM_STATE)
+            .finish(client.clone())
+            .await
+            .unwrap();
+
+        // Batched objects, gas coins, the gas price, the protocol config and a budget estimate.
+        let transaction = builder().finish().await.unwrap();
+        assert_eq!(transaction.as_v1().gas_payment.objects.len(), 1);
+        assert_eq!(transaction.as_v1().gas_payment.price, 1000);
+        assert_eq!(transaction.as_v1().gas_payment.budget, 50_000_000);
+
+        builder().dry_run(false).await.unwrap();
+
+        // The underlying `TestClient` executes nothing and knows of no transaction.
+        let err = builder().execute(&signer, None).await.unwrap_err();
+        assert!(
+            matches!(&err, TransactionBuilderError::Client(_))
+                && err.to_string().contains("cannot execute transactions"),
+            "{err}"
+        );
+        let err = builder()
+            .execute_with_gas_sponsor(&TestSponsor, &signer)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, TransactionBuilderError::MissingTransaction(_)),
+            "{err}"
+        );
+    }
+
+    /// What [`send_every_request`] leaves in the client it reached.
+    fn assert_every_request_was_recorded(client: &RecordingClient) {
+        assert_eq!(client.singles(), [ObjectId::SYSTEM_STATE]);
+        assert_eq!(client.batches(), vec![vec![COIN]; 4]);
+    }
+
+    #[tokio::test]
+    async fn a_borrowed_client_forwards_to_the_client() {
+        let client = RecordingClient::default();
+        send_every_request(&client).await;
+        assert_every_request_was_recorded(&client);
+    }
+
+    #[tokio::test]
+    async fn a_client_in_an_arc_forwards_to_the_client() {
+        let client = Arc::new(RecordingClient::default());
+        send_every_request(client.clone()).await;
+        assert_every_request_was_recorded(&client);
+    }
+
+    #[test]
+    fn protocol_config_gives_its_attributes_by_name() {
+        let attributes = BTreeMap::from([("max_tx_gas".to_owned(), "5".to_owned())]);
+        let config = ProtocolConfig::new(attributes.clone());
+
+        assert_eq!(config.attributes(), &attributes);
+        assert_eq!(config.attribute("max_tx_gas"), Some("5"));
+        assert_eq!(config.attribute("max_gas_price"), None);
+    }
+}
