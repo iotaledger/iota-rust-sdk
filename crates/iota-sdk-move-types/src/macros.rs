@@ -1,12 +1,13 @@
 // Copyright (c) 2026 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-//! Internal macros generating the `Object` constructors that every `key` Move-object mirror shares.
+//! Internal macros generating the `Object` constructors that every `key` Move-object mirror shares,
+//! and the getters of the mirrors' `UID`, `ID`, `Balance` and `Supply` fields.
 //!
-//! The mirrors differ only in their type and (for generic mirrors) their single type parameter, so
-//! the [`MoveObject`](crate::MoveObject) impl and the `TryFrom<&Object>` /
-//! `try_from_object_with_type` bodies are otherwise identical boilerplate. `from_bcs` and the field
-//! accessors stay hand-written per type.
+//! For the `Object` constructors, the mirrors differ only in their type and (for generic mirrors)
+//! their single type parameter, so the [`MoveObject`](crate::MoveObject) impl and the
+//! `TryFrom<&Object>` / `try_from_object_with_type` bodies are otherwise identical boilerplate.
+//! `from_bcs` and the other accessors stay hand-written per type.
 //!
 //! The struct tag comes from the [`StructTag`] constructor derived from the mirror's name as
 //! `new_<name:snake>` — the same `paste` snake-casing that generated that constructor in the first
@@ -14,6 +15,38 @@
 //! returns.
 //!
 //! [`StructTag`]: iota_types::StructTag
+
+/// Generate, inside an `impl` block, a getter named after each listed field: the object ID by
+/// reference for a `UID` or `ID` field, the amount for a `Balance` or `Supply` field.
+macro_rules! def_id_amount_getters {
+    (@getter $field:ident UID) => {
+        #[doc = concat!("Returns the object ID of the `", stringify!($field), "` UID.")]
+        pub fn $field(&self) -> &::iota_types::ObjectId {
+            self.$field.object_id()
+        }
+    };
+    (@getter $field:ident ID) => {
+        #[doc = concat!("Returns the object ID of the `", stringify!($field), "` ID.")]
+        pub fn $field(&self) -> &::iota_types::ObjectId {
+            &self.$field.bytes
+        }
+    };
+    (@getter $field:ident Balance) => {
+        #[doc = concat!("Returns the value of the `", stringify!($field), "` balance.")]
+        pub fn $field(&self) -> u64 {
+            self.$field.value()
+        }
+    };
+    (@getter $field:ident Supply) => {
+        #[doc = concat!("Returns the value of the `", stringify!($field), "` supply.")]
+        pub fn $field(&self) -> u64 {
+            self.$field.value()
+        }
+    };
+    ($($field:ident: $kind:ident $(<$($arg:ty),+>)?),+ $(,)?) => {
+        $(def_id_amount_getters!(@getter $field $kind);)+
+    };
+}
 
 /// Generate the [`MoveObject`](crate::MoveObject) impl and the `TryFrom<&Object>` constructor for a
 /// non-generic mirror.
