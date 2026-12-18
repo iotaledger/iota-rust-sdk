@@ -25,6 +25,7 @@ pub(crate) const LOCAL_HOST: &str = "http://localhost:9125/graphql";
 /// Connect timeout of the HTTP clients this crate builds itself.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const DEFAULT_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const DEFAULT_MAX_RESPONSE_SIZE: usize = 64 << 20;
 /// Size the request and response bodies are cut to in TRACE events.
 const MAX_TRACE_BODY_BYTES: usize = 4096;
 /// Value this crate sends as the `User-Agent` header.
@@ -114,6 +115,7 @@ pub struct GraphQLClient {
     pub(crate) service_config: Arc<OnceLock<ServiceConfig>>,
     /// The URL subscriptions connect to, when set explicitly.
     pub(crate) subscription_url: Option<Url>,
+    pub(crate) max_response_size: usize,
 }
 
 // The HTTP client is left out: one passed to `new_with_reqwest_client` prints its default headers.
@@ -126,6 +128,7 @@ impl std::fmt::Debug for GraphQLClient {
                 "subscription_url",
                 &self.subscription_url.as_ref().map(mask_credentials),
             )
+            .field("max_response_size", &self.max_response_size)
             .finish_non_exhaustive()
     }
 }
@@ -234,7 +237,15 @@ impl GraphQLClient {
             inner: client,
             service_config: Default::default(),
             subscription_url: None,
+            max_response_size: DEFAULT_MAX_RESPONSE_SIZE,
         })
+    }
+
+    /// Fail a query with [`GraphQLError::ResponseTooLarge`] once its response body is larger than
+    /// `limit` bytes. Defaults to 64 MiB. Subscriptions are not affected.
+    pub fn with_max_response_size(mut self, limit: usize) -> Self {
+        self.max_response_size = limit;
+        self
     }
 
     /// Connect subscriptions to `url` instead of the `subscriptions` endpoint under the RPC URL. An
@@ -338,7 +349,7 @@ impl GraphQLClient {
             span.record("http.response.status_code", status.as_u16());
             check_client_version(resp.headers())?;
             let url = mask_credentials(resp.url());
-            let bytes = resp.bytes().await?;
+            let bytes = read_body(resp, self.max_response_size).await?;
             tracing::trace!(
                 body = %truncated(&bytes, MAX_TRACE_BODY_BYTES),
                 "response body"
@@ -411,6 +422,40 @@ impl GraphQLClient {
         GetMaxPageSizeQuery {
             client: self.clone(),
         }
+    }
+}
+
+async fn read_body(resp: reqwest::Response, limit: usize) -> GraphQLResult<Vec<u8>> {
+    let too_large = || GraphQLError::ResponseTooLarge { limit };
+    let declared = resp.content_length();
+    if declared.is_some_and(|len| usize::try_from(len).map_or(true, |len| len > limit)) {
+        return Err(too_large());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut resp = resp;
+        let mut body = Vec::with_capacity(
+            declared
+                .and_then(|len| usize::try_from(len).ok())
+                .unwrap_or(0),
+        );
+        while let Some(chunk) = resp.chunk().await? {
+            if body.len() + chunk.len() > limit {
+                return Err(too_large());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
+    }
+    // On wasm, reqwest has no `chunk` and `bytes_stream` needs its `stream` feature; `bytes` reads
+    // the whole body through `arrayBuffer()`, so an undeclared length is checked afterwards.
+    #[cfg(target_arch = "wasm32")]
+    {
+        let body = resp.bytes().await?;
+        if body.len() > limit {
+            return Err(too_large());
+        }
+        Ok(Vec::from(body))
     }
 }
 
@@ -674,6 +719,74 @@ mod tests {
             panic!("expected a request error, got {err:?}");
         };
         assert!(err.is_timeout(), "{err:?}");
+    }
+
+    const SMALL_BODY: &str = r#"{"data":{"a":1}}"#;
+
+    async fn query_with_small_limit(response: String) -> GraphQLResult<serde_json::Value> {
+        let (listener, url) = bind().await;
+        let _server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0; 4096];
+            let _ = socket.read(&mut buf).await.unwrap();
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        GraphQLClient::new(&url)
+            .unwrap()
+            .with_max_response_size(SMALL_BODY.len())
+            .run_query_from_json(Default::default())
+            .await
+    }
+
+    fn with_content_length(body: &str, content_length: usize) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {content_length}\r\n\r\n{body}"
+        )
+    }
+
+    /// A response without a declared length, so only the bytes read can exceed the limit. The body
+    /// is sent in two chunks, each within the limit.
+    fn chunked(body: &str) -> String {
+        let (first, second) = body.split_at(body.len() / 2);
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ntransfer-encoding: chunked\r\n\r\n{:x}\r\n{first}\r\n{:x}\r\n{second}\r\n0\r\n\r\n",
+            first.len(),
+            second.len()
+        )
+    }
+
+    fn assert_too_large(result: GraphQLResult<serde_json::Value>) {
+        let err = result.unwrap_err();
+        let GraphQLError::ResponseTooLarge { limit } = err else {
+            panic!("expected a response too large error, got {err:?}");
+        };
+        assert_eq!(limit, SMALL_BODY.len());
+    }
+
+    #[tokio::test]
+    async fn a_response_of_the_maximum_size_is_read() {
+        for response in [
+            with_content_length(SMALL_BODY, SMALL_BODY.len()),
+            chunked(SMALL_BODY),
+        ] {
+            let data = query_with_small_limit(response).await.unwrap();
+            assert_eq!(data, json!({ "a": 1 }));
+        }
+    }
+
+    /// The server closes the connection before the declared length is reached, so only the declared
+    /// length can exceed the limit.
+    #[tokio::test]
+    async fn a_declared_length_over_the_maximum_response_size_fails() {
+        let response = with_content_length(SMALL_BODY, SMALL_BODY.len() + 1);
+        assert_too_large(query_with_small_limit(response).await);
+    }
+
+    #[tokio::test]
+    async fn a_body_over_the_maximum_response_size_without_a_declared_length_fails() {
+        let body = r#"{"data":{"a":12}}"#;
+        assert_too_large(query_with_small_limit(chunked(body)).await);
     }
 
     /// Runs a query against an indexer answering with `response` and asserts that it fails because
