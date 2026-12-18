@@ -4,20 +4,25 @@
 use std::time::Duration;
 
 use eyre::Context;
-use iota_crypto::ed25519::Ed25519PrivateKey;
+use iota_crypto::{IotaSigner, ed25519::Ed25519PrivateKey};
 use iota_graphql_client::{
     Direction, GraphQLClient,
     faucet::{CoinInfo, FaucetClient},
     pagination::PaginationFilter,
     query_types::SubscriptionEventFilter,
 };
+use iota_move_types::iota_framework::iota::IOTA;
 use iota_transaction_builder::{
-    TransactionBuilder, WaitForTransaction, assigned, error::TransactionBuilderError,
-    unresolved::Argument,
+    GasStation, HeaderValue, MoveAuthenticatorBuilder, Receiving, Shared, SharedMut,
+    TransactionBuilder, TransactionBuilderExecutionClient, WaitForTransaction, assigned,
+    error::TransactionBuilderError,
+    header::AUTHORIZATION,
+    unresolved::{Argument, Command, SplitCoins, TransferObjects},
 };
 use iota_types::{
-    Address, ExecutionStatus, IdOperation, MovePackageData, ObjectId, ObjectType, Transaction,
-    TransactionEffects, U256, UpgradePolicy,
+    Address, ExecutionStatus, IdOperation, Input, MovePackageData, ObjectId, ObjectOut,
+    ObjectReference, ObjectType, Owner, StructTag, Transaction, TransactionEffects, TypeTag, U256,
+    UpgradePolicy,
 };
 
 /// This is used to read the json file that contains the modules/deps/digest generated with iota
@@ -708,4 +713,657 @@ async fn test_move_view_call() {
         .await
         .unwrap();
     assert_doubled(result);
+}
+
+/// The effects of a transaction that is expected to have succeeded.
+fn successful(effects: Result<TransactionEffects, TransactionBuilderError>) -> TransactionEffects {
+    let effects = effects.unwrap();
+    assert_eq!(
+        effects.as_v1().status,
+        ExecutionStatus::Success,
+        "transaction failed: {effects:?}"
+    );
+    effects
+}
+
+/// The packages a transaction created, and the other objects it created.
+fn created(effects: &TransactionEffects) -> (Vec<ObjectId>, Vec<ObjectId>) {
+    let mut packages = Vec::new();
+    let mut objects = Vec::new();
+    for change in &effects.as_v1().changed_objects {
+        if change.id_operation != IdOperation::Created {
+            continue;
+        }
+        match change.output_state {
+            ObjectOut::PackageWrite { .. } => packages.push(change.object_id),
+            ObjectOut::ObjectWrite { .. } => objects.push(change.object_id),
+            _ => {}
+        }
+    }
+    (packages, objects)
+}
+
+/// The one object of type `name` among `objects`.
+async fn object_named(client: &GraphQLClient, objects: &[ObjectId], name: &str) -> ObjectId {
+    for id in objects {
+        let object = client.object(*id).await.unwrap().unwrap();
+        if matches!(object.object_type(), ObjectType::Struct(tag) if tag.name() == name) {
+            return *id;
+        }
+    }
+    panic!("no {name} among {objects:?}");
+}
+
+/// The balances of the coins `owner` holds, in ascending order.
+async fn coin_balances(client: &GraphQLClient, owner: Address) -> Vec<u64> {
+    let coins = client.coins(owner).await.unwrap();
+    let mut balances: Vec<_> = coins.data().iter().map(|coin| coin.balance()).collect();
+    balances.sort();
+    balances
+}
+
+/// The owner of the coin a transaction paid its gas with.
+fn gas_owner(effects: &TransactionEffects) -> Owner {
+    *effects
+        .as_v1()
+        .gas_object()
+        .expect("the transaction paid no gas")
+        .owner()
+}
+
+/// The amount goes to the recipient and the rest of both coins stays in the first one.
+#[tokio::test]
+async fn test_send_coins() {
+    const AMOUNT: u64 = 1_000_000_000;
+
+    let (mut tx, sender, pk, coins) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let recipient = Address::random();
+
+    tx.send_coins([coins[0].id, coins[1].id], recipient, AMOUNT);
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    assert_eq!(coin_balances(&client, recipient).await, [AMOUNT]);
+    let owned = client.coins(sender).await.unwrap();
+    let merged = owned
+        .data()
+        .iter()
+        .find(|coin| *coin.id() == coins[0].id)
+        .expect("the first coin is still owned by the sender");
+    assert_eq!(merged.balance(), coins[0].amount + coins[1].amount - AMOUNT);
+    assert!(owned.data().iter().all(|coin| *coin.id() != coins[1].id));
+}
+
+#[tokio::test]
+async fn test_send_coins_without_amount() {
+    let (mut tx, _, pk, coins) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let recipient = Address::random();
+
+    tx.send_coins::<_, u64>([coins[0].id, coins[1].id], recipient, None);
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    assert_eq!(
+        coin_balances(&client, recipient).await,
+        [coins[0].amount + coins[1].amount]
+    );
+}
+
+/// Each payment is a coin of its own, also when two of them go to the same recipient.
+#[tokio::test]
+async fn test_pay() {
+    let (mut tx, _, pk, coins) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let (first, second) = (Address::random(), Address::random());
+
+    tx.pay(
+        [coins[0].id, coins[1].id],
+        [(first, 100u64), (second, 200), (first, 300)],
+    );
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    assert_eq!(coin_balances(&client, first).await, [100, 300]);
+    assert_eq!(coin_balances(&client, second).await, [200]);
+}
+
+#[tokio::test]
+async fn test_publish_package_id() {
+    let (mut tx, address, pk, _) = helper_setup().await;
+
+    tx.publish_package(move_package_data("../package_test_example_v1.json"))
+        .assign("cap")
+        .package_id("package_id");
+    tx.transfer_objects(address, [assigned("cap")]);
+
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+}
+
+/// Publish `test_example_v1` with `tx` and return the package and its upgrade cap.
+async fn publish_test_example(
+    mut tx: TransactionBuilder<GraphQLClient>,
+    address: Address,
+    pk: &Ed25519PrivateKey,
+) -> (ObjectId, ObjectId) {
+    let client = tx.get_client().clone();
+    tx.publish_package(move_package_data("../package_test_example_v1.json"))
+        .upgrade_cap("cap")
+        .transfer_objects(address, [assigned("cap")]);
+    let effects = successful(tx.execute(pk, WaitForTransaction::Finalized).await);
+    let (packages, objects) = created(&effects);
+    assert_eq!(packages.len(), 1, "expected one published package");
+    let upgrade_cap = object_named(&client, &objects, "UpgradeCap").await;
+    (packages[0], upgrade_cap)
+}
+
+/// Check that a transaction created one package, the upgrade of `package`.
+fn assert_upgraded(effects: &TransactionEffects, package: ObjectId) {
+    let (upgraded, _) = created(effects);
+    assert_eq!(upgraded.len(), 1, "expected one upgraded package");
+    assert_ne!(upgraded[0], package);
+}
+
+#[tokio::test]
+async fn test_upgrade_package() {
+    let (tx, address, pk, _) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let (package, upgrade_cap) = publish_test_example(tx, address, &pk).await;
+
+    let mut tx = TransactionBuilder::new(address).with_client(client);
+    tx.upgrade_package(
+        package,
+        move_package_data("../package_test_example_v2.json"),
+        upgrade_cap,
+        UpgradePolicy::Compatible as u8,
+    );
+    let effects = successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    assert_upgraded(&effects, package);
+}
+
+/// The three steps `upgrade_package` adds, each through its own method.
+#[tokio::test]
+async fn test_upgrade_in_steps() {
+    let (tx, address, pk, _) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let (package, upgrade_cap) = publish_test_example(tx, address, &pk).await;
+    let upgraded = move_package_data("../package_test_example_v2.json");
+
+    let mut tx = TransactionBuilder::new(address).with_client(client);
+    let ticket = tx
+        .authorize_upgrade(
+            upgrade_cap,
+            UpgradePolicy::Compatible as u8,
+            upgraded.digest,
+        )
+        .result();
+    let receipt = tx.upgrade(package, upgraded, ticket).result();
+    tx.commit_upgrade(upgrade_cap, receipt);
+    let effects = successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    assert_upgraded(&effects, package);
+}
+
+#[tokio::test]
+async fn test_unstake() {
+    let (mut tx, address, pk, _) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let validator = client
+        .active_validators()
+        .await
+        .unwrap()
+        .data()
+        .first()
+        .expect("localnet runs at least one validator")
+        .address
+        .address;
+
+    tx.stake(1_000_000_000u64, validator);
+    let effects = successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+    let (_, objects) = created(&effects);
+    assert_eq!(objects.len(), 1, "expected the stake only");
+    let staked = objects[0];
+
+    let mut tx = TransactionBuilder::new(address).with_client(client);
+    tx.unstake(staked);
+    let effects = successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    let withdrawn = effects
+        .as_v1()
+        .changed_objects
+        .iter()
+        .any(|change| change.object_id == staked && change.output_state.is_missing());
+    assert!(withdrawn, "the stake still exists: {effects:?}");
+}
+
+/// The sender owns nothing: the sponsor's coins pay the gas and fund the transfer.
+#[tokio::test]
+async fn test_execute_with_sponsor_signer() {
+    const AMOUNT: u64 = 1_000_000_000;
+
+    let (_, sponsor, sponsor_pk, _) = helper_setup().await;
+    let (sender, pk) = helper_address_pk();
+    let client = GraphQLClient::new_localnet().unwrap();
+    let recipient = Address::random();
+
+    let mut tx = TransactionBuilder::new(sender).with_client(client.clone());
+    tx.sponsor(sponsor).send_iota(recipient, AMOUNT);
+    let effects = successful(
+        tx.execute_with_sponsor_signer(&pk, &sponsor_pk, WaitForTransaction::Finalized)
+            .await,
+    );
+
+    assert_eq!(gas_owner(&effects), Owner::Address(sponsor));
+    assert_eq!(coin_balances(&client, recipient).await, [AMOUNT]);
+}
+
+/// The gas station that `run_localnet.sh` starts.
+fn gas_station() -> GasStation {
+    GasStation::builder("http://127.0.0.1:9527".parse().unwrap())
+        .header(AUTHORIZATION, HeaderValue::from_static("Bearer test"))
+        .build()
+}
+
+/// The sender owns nothing, so only the gas station can have paid.
+#[tokio::test]
+async fn test_execute_with_gas_station() {
+    let (sender, pk) = helper_address_pk();
+    let client = GraphQLClient::new_localnet().unwrap();
+
+    let mut tx = TransactionBuilder::new(sender).with_client(client);
+    tx.move_call(Address::STD, "u64", "sqrt").arguments([64u64]);
+    let effects = successful(tx.execute_with_gas_sponsor(&gas_station(), &pk).await);
+
+    assert_ne!(gas_owner(&effects), Owner::Address(sender));
+}
+
+/// Without a client the builder returns the digest the gas station executed.
+#[tokio::test]
+async fn test_execute_with_gas_station_without_client() {
+    let (sender, pk) = helper_address_pk();
+    let client = GraphQLClient::new_localnet().unwrap();
+    let gas_price = client
+        .reference_gas_price()
+        .await
+        .unwrap()
+        .expect("the network has a reference gas price");
+
+    let mut tx = TransactionBuilder::new(sender);
+    tx.gas_price(gas_price)
+        .gas_budget(10_000_000)
+        .move_call(Address::STD, "u64", "sqrt")
+        .arguments([64u64]);
+    let digest = tx
+        .execute_with_gas_sponsor(&gas_station(), &pk)
+        .await
+        .unwrap();
+
+    client
+        .wait_for_transaction(digest, WaitForTransaction::Finalized)
+        .timeout(Duration::from_secs(60))
+        .await
+        .unwrap();
+    let effects = client.transaction_effects(digest).await.unwrap();
+    let effects = successful(Ok(effects.expect("the transaction was not executed")));
+    assert_ne!(gas_owner(&effects), Owner::Address(sender));
+}
+
+/// The `account` package of the `abstract_account` example, built with `iota move build
+/// --dump-bytecode-as-base64`. Publishing it shares an `Account`, and its `authenticate` function
+/// accepts the message `hello`.
+const ACCOUNT_PACKAGE: &str = include_str!("fixtures/account_package.json");
+
+#[tokio::test]
+async fn test_move_authenticator() {
+    const AMOUNT: u64 = 1_000_000_000;
+
+    let (mut tx, owner, pk, _) = helper_setup().await;
+    let client = tx.get_client().clone();
+
+    tx.publish_package(serde_json::from_str(ACCOUNT_PACKAGE).unwrap())
+        .upgrade_cap("cap")
+        .transfer_objects(owner, [assigned("cap")]);
+    let effects = successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+    let (packages, objects) = created(&effects);
+    let account = object_named(&client, &objects, "Account").await;
+    let metadata = object_named(&client, &objects, "PackageMetadataV1").await;
+
+    // Make the shared object an account that `authenticate` signs for.
+    let mut tx = TransactionBuilder::new(owner).with_client(client.clone());
+    tx.move_call(packages[0], "account", "link_auth")
+        .arguments((SharedMut(account), metadata, "account", "authenticate"));
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    FaucetClient::new_localnet()
+        .request_and_wait_for_finalized(account.into(), &client)
+        .await
+        .unwrap()
+        .expect("the faucet sent no coins");
+    let send_as_account = async |message: &str| {
+        let authenticator = MoveAuthenticatorBuilder::new(account)
+            .call_args((message, Shared(ObjectId::CLOCK)))
+            .finish(&client)
+            .await
+            .unwrap();
+        let recipient = Address::random();
+        let mut tx = TransactionBuilder::new(account.into()).with_client(client.clone());
+        tx.send_iota(recipient, AMOUNT);
+        let effects = tx
+            .execute(&authenticator, WaitForTransaction::Finalized)
+            .await;
+        (recipient, effects)
+    };
+
+    let (recipient, effects) = send_as_account("hello").await;
+    successful(effects);
+    assert_eq!(coin_balances(&client, recipient).await, [AMOUNT]);
+
+    // The node runs the authenticator with the call arguments it was given.
+    let (recipient, effects) = send_as_account("goodbye").await;
+    assert!(effects.is_err(), "{effects:?}");
+    assert!(coin_balances(&client, recipient).await.is_empty());
+}
+
+/// Sign `transaction` and execute it, as a caller does with a transaction it only built.
+async fn sign_and_execute(
+    client: &GraphQLClient,
+    pk: &Ed25519PrivateKey,
+    transaction: &Transaction,
+) -> TransactionEffects {
+    let signature = pk.sign_transaction(transaction).unwrap();
+    let effects = TransactionBuilderExecutionClient::execute_transaction(
+        client,
+        &[signature],
+        transaction,
+        WaitForTransaction::Finalized,
+    )
+    .await;
+    successful(effects.map_err(TransactionBuilderError::client))
+}
+
+/// The current reference to the object `id`.
+async fn object_ref(client: &GraphQLClient, id: ObjectId) -> ObjectReference {
+    client.object(id).await.unwrap().unwrap().object_ref()
+}
+
+#[tokio::test]
+async fn test_pay_iota() {
+    let (mut tx, _, pk, _) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let (first, second) = (Address::random(), Address::random());
+
+    tx.pay_iota([(first, 100u64), (second, 200), (first, 300)]);
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    assert_eq!(coin_balances(&client, first).await, [100, 300]);
+    assert_eq!(coin_balances(&client, second).await, [200]);
+}
+
+#[tokio::test]
+async fn test_gas_refs() {
+    let (_, sender, pk, coins) = helper_setup().await;
+    let client = GraphQLClient::new_localnet().unwrap();
+    let gas = object_ref(&client, coins[0].id).await;
+
+    let mut tx = TransactionBuilder::new(sender).with_client(client);
+    tx.gas_refs([gas]).send_iota(Address::random(), 1_000u64);
+    let effects = successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    let paid_with = effects.as_v1().gas_object().unwrap();
+    assert_eq!(paid_with.reference().object_id, gas.object_id);
+}
+
+/// A transaction is accepted up to its expiration epoch and rejected after it.
+#[tokio::test]
+async fn test_expiration() {
+    let (_, sender, pk, _) = helper_setup().await;
+    let client = GraphQLClient::new_localnet().unwrap();
+    // An epoch has to be over for a transaction to have expired in it.
+    let epoch = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let epoch = client.epoch().await.unwrap().unwrap().epoch_id;
+            if epoch > 0 {
+                return epoch;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    })
+    .await
+    .expect("the network stayed in its first epoch");
+
+    let mut tx = TransactionBuilder::new(sender).with_client(client.clone());
+    tx.expiration(epoch + 100)
+        .send_iota(Address::random(), 1_000u64);
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    let recipient = Address::random();
+    let mut tx = TransactionBuilder::new(sender).with_client(client.clone());
+    tx.expiration(epoch - 1).send_iota(recipient, 1_000u64);
+    let effects = tx.execute(&pk, WaitForTransaction::Finalized).await;
+    assert!(effects.is_err(), "{effects:?}");
+    assert!(coin_balances(&client, recipient).await.is_empty());
+}
+
+#[tokio::test]
+async fn test_finish_with_budget() {
+    const BUDGET: u64 = 20_000_000;
+
+    let (mut tx, _, pk, _) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let recipient = Address::random();
+
+    tx.send_iota(recipient, 1_000u64);
+    let transaction = tx.finish_with_budget(BUDGET).await.unwrap();
+    assert_eq!(transaction.as_v1().gas_payment.budget, BUDGET);
+    sign_and_execute(&client, &pk, &transaction).await;
+
+    assert_eq!(coin_balances(&client, recipient).await, [1_000]);
+}
+
+/// A transaction kind has no sender and no gas: a builder made from it gets a sender, selects gas
+/// and executes it.
+#[tokio::test]
+async fn test_finish_kind() {
+    let (mut tx, sender, pk, coins) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let recipient = Address::random();
+
+    tx.transfer_objects(recipient, [coins[0].id]);
+    let kind = tx.finish_kind().await.unwrap();
+
+    let mut tx = TransactionBuilder::from(kind.into_programmable()).with_client(client.clone());
+    tx.sender(sender);
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    assert_eq!(coin_balances(&client, recipient).await, [coins[0].amount]);
+}
+
+/// Without a client every object is given by reference and gas is set by hand. A builder made
+/// from the finished transaction builds the same transaction again.
+#[tokio::test]
+async fn test_finish_without_client() {
+    let (_, sender, pk, coins) = helper_setup().await;
+    let client = GraphQLClient::new_localnet().unwrap();
+    let gas_price = client.reference_gas_price().await.unwrap().unwrap();
+    let coin = object_ref(&client, coins[0].id).await;
+    let gas = object_ref(&client, coins[1].id).await;
+    let recipient = Address::random();
+
+    let mut tx = TransactionBuilder::new(sender);
+    tx.gas([gas])
+        .gas_price(gas_price)
+        .gas_budget(20_000_000)
+        .transfer_objects(recipient, [coin]);
+    let transaction = tx.finish().unwrap();
+    let rebuilt = TransactionBuilder::try_from(transaction.clone())
+        .unwrap()
+        .finish()
+        .unwrap();
+    assert_eq!(rebuilt, transaction);
+    sign_and_execute(&client, &pk, &rebuilt).await;
+
+    assert_eq!(coin_balances(&client, recipient).await, [coins[0].amount]);
+}
+
+/// Inputs and commands added one by one, without the helpers that assemble them.
+#[tokio::test]
+async fn test_manual_inputs_and_commands() {
+    const AMOUNT: u64 = 1_000_000_000;
+
+    let (mut tx, _, pk, coins) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let recipient = Address::random();
+
+    let coin = tx.input(Input::ImmutableOrOwned(
+        object_ref(&client, coins[0].id).await,
+    ));
+    let amount = tx.pure_bytes(AMOUNT.to_le_bytes().to_vec());
+    tx.assigned_command(
+        Command::SplitCoins(SplitCoins::new(coin, vec![amount])),
+        "split",
+    );
+    let split = tx
+        .get_assigned_result("split")
+        .expect("the split was named");
+    let to = tx.apply_argument(recipient);
+    let objects = tx.apply_arguments([split]);
+    tx.command(Command::TransferObjects(TransferObjects::new(objects, to)));
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    assert_eq!(coin_balances(&client, recipient).await, [AMOUNT]);
+}
+
+#[tokio::test]
+async fn test_type_tags_and_shared_argument() {
+    let (mut tx, _, pk, _) = helper_setup().await;
+
+    tx.move_call(Address::STD, "option", "is_none")
+        .type_tags([TypeTag::U64])
+        .arguments([Some(1u64)]);
+    tx.move_call(Address::FRAMEWORK, "clock", "timestamp_ms")
+        .arguments([Shared(ObjectId::CLOCK)]);
+
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+}
+
+#[tokio::test]
+async fn test_divide_coin_with_coin_type() {
+    const PARTS: u64 = 4;
+
+    let (mut tx, address, pk, coins) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let share = coins[0].amount / PARTS;
+
+    tx.divide_coin(coins[0].id, PARTS).coin_type::<IOTA>();
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    let shares = coin_balances(&client, address)
+        .await
+        .into_iter()
+        .filter(|balance| *balance == share)
+        .count();
+    assert_eq!(shares, PARTS as usize);
+}
+
+/// A coin of a type other than IOTA is divided when the type is named.
+#[tokio::test]
+async fn test_divide_coin_with_coin_type_tag() {
+    let (tx, address, pk, _) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let (package, _) = publish_test_example(tx, address, &pk).await;
+    let token: StructTag = format!("{package}::assets::Token").parse().unwrap();
+
+    let mut tx = TransactionBuilder::new(address).with_client(client.clone());
+    tx.move_call(package, "assets", "mint")
+        .arguments([100u64])
+        .assign("tokens");
+    tx.transfer_objects(address, [assigned("tokens")]);
+    let effects = successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+    let (_, objects) = created(&effects);
+    let tokens = object_named(&client, &objects, "Coin").await;
+
+    let mut tx = TransactionBuilder::new(address).with_client(client.clone());
+    tx.divide_coin(tokens, 4)
+        .coin_type_tag(token.clone().into());
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    let owned = client.coins(address).coin_type(token).await.unwrap();
+    let balances: Vec<_> = owned.data().iter().map(|coin| coin.balance()).collect();
+    assert_eq!(balances, [25; 4]);
+}
+
+/// A coin sent to an object is taken out of it again as a receiving argument.
+#[tokio::test]
+async fn test_receiving_argument() {
+    let (tx, address, pk, coins) = helper_setup().await;
+    let client = tx.get_client().clone();
+    let (package, _) = publish_test_example(tx, address, &pk).await;
+    let coin = &coins[0];
+    // Paid for by hand: automatic gas selection would merge every coin of the sender, the one
+    // sent to the vault included.
+    let builder = || {
+        let mut tx = TransactionBuilder::new(address).with_client(client.clone());
+        tx.gas([coins.last().unwrap().id]);
+        tx
+    };
+
+    let mut tx = builder();
+    tx.move_call(package, "assets", "new_vault").assign("vault");
+    tx.transfer_objects(address, [assigned("vault")]);
+    let effects = successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+    let (_, objects) = created(&effects);
+    let vault = object_named(&client, &objects, "Vault").await;
+
+    let mut tx = builder();
+    tx.transfer_objects(vault.into(), [coin.id]);
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    let recipient = Address::random();
+    let mut tx = builder();
+    tx.move_call(package, "assets", "withdraw")
+        .generics::<IOTA>()
+        .arguments((vault, Receiving(coin.id)))
+        .assign("coin");
+    tx.transfer_objects(recipient, [assigned("coin")]);
+    successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+
+    assert_eq!(coin_balances(&client, recipient).await, [coin.amount]);
+}
+
+/// The node only accepts a transaction dependency in the epoch its transaction executed in, and
+/// with that epoch as expiration. An epoch lasts a few seconds here and the indexer behind GraphQL
+/// can trail the node by one, so both transactions are sent again when the epoch moved on.
+///
+/// The gas budget is set by hand: the node (iota v1.38) refuses to dry run a transaction with a
+/// dependency, which estimating the budget needs.
+#[tokio::test]
+async fn test_transaction_dependency() {
+    let (_, sender, pk, _) = helper_setup().await;
+    let client = GraphQLClient::new_localnet().unwrap();
+    let builder = || TransactionBuilder::new(sender).with_client(client.clone());
+
+    let mut rejected = Vec::new();
+    for _ in 0..5 {
+        let mut tx = builder();
+        tx.send_iota(Address::random(), 1_000u64);
+        let first = successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
+        let epoch = client.epoch().await.unwrap().unwrap().epoch_id;
+
+        for expiration in [epoch, epoch + 1] {
+            let recipient = Address::random();
+            let mut tx = builder();
+            tx.transaction_dependency(first.as_v1().transaction_digest)
+                .expiration(expiration)
+                .gas_budget(20_000_000)
+                .send_iota(recipient, 1_000u64);
+            match tx.execute(&pk, WaitForTransaction::Finalized).await {
+                Ok(effects) => {
+                    successful(Ok(effects));
+                    assert_eq!(coin_balances(&client, recipient).await, [1_000]);
+                    return;
+                }
+                Err(err) => rejected.push(err),
+            }
+        }
+    }
+    panic!("no transaction with a dependency was accepted: {rejected:#?}");
 }
