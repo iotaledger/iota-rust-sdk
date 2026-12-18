@@ -32,6 +32,28 @@ pub const FIELD_PATH_WILDCARD: &str = "*";
 /// the name but is never a read-mask target, so it is not affected.
 pub const SERVER_RENDERED_FIELD_NAMES: &[&str] = &["json", "display", "json_name", "json_contents"];
 
+/// Map field names whose entries the server returns only when the map field, or one of its keys,
+/// is named explicitly — never pulled in by a parent path or the `*` wildcard.
+///
+/// Like [`SERVER_RENDERED_FIELD_NAMES`], they are part of [`EXPLICIT_ONLY_FIELD_NAMES`], so
+/// `[protocol_config, protocol_config.feature_flags]` keeps both paths instead of collapsing into
+/// the bare parent, which would return no feature flags.
+pub const MAP_FIELD_NAMES: &[&str] = &["feature_flags", "attributes"];
+
+/// The field names a parent path or the `*` wildcard does not include: the
+/// [`SERVER_RENDERED_FIELD_NAMES`] and the [`MAP_FIELD_NAMES`].
+///
+/// Pass them as the exceptions to [`FieldMaskTree::from_field_mask_with_exceptions`] when building
+/// the tree a response is filtered with. [`crate::field_mask_normalize`] uses them too.
+pub const EXPLICIT_ONLY_FIELD_NAMES: &[&str] = &[
+    "json",
+    "display",
+    "json_name",
+    "json_contents",
+    "feature_flags",
+    "attributes",
+];
+
 /// Maximum number of components in a field path. The deepest path into the generated messages is
 /// far shorter.
 const MAX_FIELD_PATH_COMPONENTS: usize = 64;
@@ -169,6 +191,16 @@ impl MessageField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_only_field_names_are_the_server_rendered_and_map_fields() {
+        let expected: Vec<_> = SERVER_RENDERED_FIELD_NAMES
+            .iter()
+            .chain(MAP_FIELD_NAMES)
+            .collect();
+        let actual: Vec<_> = EXPLICIT_ONLY_FIELD_NAMES.iter().collect();
+        assert_eq!(actual, expected);
+    }
 
     #[test]
     fn test_valid_path_component() {
