@@ -18,29 +18,33 @@
 
 /// Generate, inside an `impl` block, a getter named after each listed field: the object ID by
 /// reference for a `UID` or `ID` field, the amount for a `Balance` or `Supply` field.
-macro_rules! impl_getters {
+macro_rules! def_id_amount_getters {
     (@getter $field:ident UID) => {
+        #[doc = concat!("Returns the object ID of the `", stringify!($field), "` UID.")]
         pub fn $field(&self) -> &::iota_types::ObjectId {
             self.$field.object_id()
         }
     };
     (@getter $field:ident ID) => {
+        #[doc = concat!("Returns the object ID of the `", stringify!($field), "` ID.")]
         pub fn $field(&self) -> &::iota_types::ObjectId {
             &self.$field.bytes
         }
     };
     (@getter $field:ident Balance) => {
+        #[doc = concat!("Returns the value of the `", stringify!($field), "` balance.")]
         pub fn $field(&self) -> u64 {
             self.$field.value()
         }
     };
     (@getter $field:ident Supply) => {
+        #[doc = concat!("Returns the value of the `", stringify!($field), "` supply.")]
         pub fn $field(&self) -> u64 {
             self.$field.value()
         }
     };
     ($($field:ident: $kind:ident $(<$($arg:ty),+>)?),+ $(,)?) => {
-        $(impl_getters!(@getter $field $kind);)+
+        $(def_id_amount_getters!(@getter $field $kind);)+
     };
 }
 

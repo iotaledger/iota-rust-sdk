@@ -101,7 +101,7 @@ pub mod staking_pool {
             self.stake_activation_epoch
         }
 
-        impl_getters!(id: UID, pool_id: ID, principal: Balance<IOTA>);
+        def_id_amount_getters!(id: UID, pool_id: ID, principal: Balance<IOTA>);
     }
 
     #[cfg(feature = "serde")]
@@ -199,7 +199,7 @@ pub mod staking_pool {
             }
         }
 
-        impl_getters!(id: UID, rewards_pool: Balance<IOTA>);
+        def_id_amount_getters!(id: UID, rewards_pool: Balance<IOTA>);
     }
 
     #[cfg(test)]
@@ -292,7 +292,7 @@ pub mod validator_cap {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object!(UnverifiedValidatorOperationCap);
@@ -451,7 +451,7 @@ pub mod validator {
     }
 
     impl ValidatorV1 {
-        impl_getters!(operation_cap_id: ID);
+        def_id_amount_getters!(operation_cap_id: ID);
     }
 
     /// Rust version of the Move `iota_system::validator::StakingRequestEvent` type.
@@ -478,7 +478,7 @@ pub mod validator {
     }
 
     impl StakingRequestEvent {
-        impl_getters!(pool_id: ID);
+        def_id_amount_getters!(pool_id: ID);
     }
 
     /// Rust version of the Move `iota_system::validator::UnstakingRequestEvent` type.
@@ -509,7 +509,7 @@ pub mod validator {
     }
 
     impl UnstakingRequestEvent {
-        impl_getters!(pool_id: ID);
+        def_id_amount_getters!(pool_id: ID);
     }
 }
 
@@ -656,7 +656,7 @@ pub mod validator_set {
     }
 
     impl ValidatorJoinEvent {
-        impl_getters!(staking_pool_id: ID);
+        def_id_amount_getters!(staking_pool_id: ID);
     }
 
     /// Rust version of the Move `iota_system::validator_set::ValidatorLeaveEvent` type.
@@ -681,7 +681,7 @@ pub mod validator_set {
     }
 
     impl ValidatorLeaveEvent {
-        impl_getters!(staking_pool_id: ID);
+        def_id_amount_getters!(staking_pool_id: ID);
     }
 
     /// Rust version of the Move `iota_system::validator_set::CommitteeValidatorJoinEvent` type.
@@ -705,7 +705,7 @@ pub mod validator_set {
     }
 
     impl CommitteeValidatorJoinEvent {
-        impl_getters!(staking_pool_id: ID);
+        def_id_amount_getters!(staking_pool_id: ID);
     }
 
     /// Rust version of the Move `iota_system::validator_set::CommitteeValidatorLeaveEvent` type.
@@ -729,7 +729,7 @@ pub mod validator_set {
     }
 
     impl CommitteeValidatorLeaveEvent {
-        impl_getters!(staking_pool_id: ID);
+        def_id_amount_getters!(staking_pool_id: ID);
     }
 }
 
@@ -844,7 +844,7 @@ pub mod iota_system_state_inner {
     }
 
     impl IotaSystemStateV1 {
-        impl_getters!(
+        def_id_amount_getters!(
             safe_mode_storage_charges: Balance<IOTA>,
             safe_mode_computation_rewards: Balance<IOTA>,
         );
@@ -892,7 +892,7 @@ pub mod iota_system_state_inner {
     }
 
     impl IotaSystemStateV2 {
-        impl_getters!(
+        def_id_amount_getters!(
             safe_mode_storage_charges: Balance<IOTA>,
             safe_mode_computation_charges: Balance<IOTA>,
         );
@@ -1025,7 +1025,7 @@ pub mod iota_system {
             Self { id, version }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]
@@ -1070,7 +1070,7 @@ pub mod storage_fund {
             }
         }
 
-        impl_getters!(
+        def_id_amount_getters!(
             total_object_storage_rebates: Balance<IOTA>,
             non_refundable_balance: Balance<IOTA>,
         );
@@ -1111,7 +1111,7 @@ pub mod timelocked_staking {
             self.expiration_timestamp_ms
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]

@@ -292,7 +292,7 @@ pub mod bag {
             Self { id, size }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 }
 
@@ -326,7 +326,7 @@ pub mod coin {
             Self { id, balance }
         }
 
-        impl_getters!(id: UID, balance: Balance<T>);
+        def_id_amount_getters!(id: UID, balance: Balance<T>);
     }
 
     #[cfg(feature = "serde")]
@@ -388,7 +388,7 @@ pub mod coin {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]
@@ -434,7 +434,7 @@ pub mod coin {
             }
         }
 
-        impl_getters!(id: UID, coin_metadata_object: ID, deny_cap_object: ID);
+        def_id_amount_getters!(id: UID, coin_metadata_object: ID, deny_cap_object: ID);
     }
 
     impl_try_from_object_generic!(RegulatedCoinMetadata<phantom T>);
@@ -458,7 +458,7 @@ pub mod coin {
             Self { id, total_supply }
         }
 
-        impl_getters!(id: UID, total_supply: Supply<T>);
+        def_id_amount_getters!(id: UID, total_supply: Supply<T>);
     }
 
     impl_try_from_object_generic!(TreasuryCap<phantom T>);
@@ -489,7 +489,7 @@ pub mod coin {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object_generic!(DenyCapV1<phantom T>);
@@ -533,7 +533,7 @@ pub mod table {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 }
 
@@ -871,7 +871,7 @@ pub mod versioned {
             Self { id, version }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     /// Rust version of the Move `iota::versioned::VersionChangeCap` type.
@@ -904,7 +904,7 @@ pub mod versioned {
             }
         }
 
-        impl_getters!(versioned_id: ID);
+        def_id_amount_getters!(versioned_id: ID);
     }
 }
 
@@ -970,7 +970,7 @@ pub mod clock {
             Self { id, timestamp_ms }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]
@@ -1094,7 +1094,7 @@ pub mod zklogin_verified_id {
     }
 
     impl VerifiedID {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 }
 
@@ -1125,7 +1125,7 @@ pub mod zklogin_verified_issuer {
     }
 
     impl VerifiedIssuer {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 }
 
@@ -1162,7 +1162,7 @@ pub mod transfer {
             }
         }
 
-        impl_getters!(id: ID);
+        def_id_amount_getters!(id: ID);
     }
 }
 
@@ -1206,7 +1206,7 @@ pub mod timelock {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]
@@ -1271,7 +1271,7 @@ pub mod borrow {
     }
 
     impl Borrow {
-        impl_getters!(obj: ID);
+        def_id_amount_getters!(obj: ID);
     }
 }
 
@@ -1302,7 +1302,7 @@ pub mod dynamic_field {
             Self { id, name, value }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 }
 
@@ -1365,7 +1365,7 @@ pub mod labeler {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object_generic!(LabelerCap<phantom L>);
@@ -1411,7 +1411,7 @@ pub mod linked_table {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     /// Rust version of the Move `iota::linked_table::Node<K, V>` type.
@@ -1469,7 +1469,7 @@ pub mod object_table {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 }
 
@@ -1497,7 +1497,7 @@ pub mod object_bag {
     }
 
     impl ObjectBag {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 }
 
@@ -1588,7 +1588,7 @@ pub mod authenticator_state {
     }
 
     impl AuthenticatorState {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     /// Rust version of the Move `iota::authenticator_state::AuthenticatorStateInner` type.
@@ -1719,7 +1719,7 @@ pub mod display {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object_generic!(Display<phantom T>);
@@ -1745,7 +1745,7 @@ pub mod display {
             }
         }
 
-        impl_getters!(id: ID);
+        def_id_amount_getters!(id: ID);
     }
 
     /// Rust version of the Move `iota::display::VersionUpdated<T>` event type.
@@ -1777,7 +1777,7 @@ pub mod display {
             }
         }
 
-        impl_getters!(id: ID);
+        def_id_amount_getters!(id: ID);
     }
 }
 
@@ -1809,7 +1809,7 @@ pub mod package {
     }
 
     impl Publisher {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]
@@ -1859,7 +1859,7 @@ pub mod package {
             }
         }
 
-        impl_getters!(id: UID, package: ID);
+        def_id_amount_getters!(id: UID, package: ID);
     }
 
     #[cfg(feature = "serde")]
@@ -1898,7 +1898,7 @@ pub mod package {
     }
 
     impl UpgradeTicket {
-        impl_getters!(cap: ID, package: ID);
+        def_id_amount_getters!(cap: ID, package: ID);
     }
 
     /// Rust version of the Move `iota::package::UpgradeReceipt` type.
@@ -1928,7 +1928,7 @@ pub mod package {
             Self { cap, package }
         }
 
-        impl_getters!(cap: ID, package: ID);
+        def_id_amount_getters!(cap: ID, package: ID);
     }
 }
 
@@ -2166,7 +2166,7 @@ pub mod authenticator_function {
             }
         }
 
-        impl_getters!(package: ID);
+        def_id_amount_getters!(package: ID);
     }
 }
 
@@ -2187,7 +2187,7 @@ pub mod account {
     }
 
     impl<Account> ImmutableAccountCreated<Account> {
-        impl_getters!(account_id: ID);
+        def_id_amount_getters!(account_id: ID);
     }
 
     /// Rust version of the Move `iota::account::MutableAccountCreated` event type.
@@ -2203,7 +2203,7 @@ pub mod account {
     }
 
     impl<Account> MutableAccountCreated<Account> {
-        impl_getters!(account_id: ID);
+        def_id_amount_getters!(account_id: ID);
     }
 
     /// Rust version of the Move `iota::account::AuthenticatorFunctionRefV1Rotated` event type.
@@ -2220,7 +2220,7 @@ pub mod account {
     }
 
     impl<Account> AuthenticatorFunctionRefV1Rotated<Account> {
-        impl_getters!(account_id: ID);
+        def_id_amount_getters!(account_id: ID);
     }
 
     /// Rust version of the Move `iota::account::AuthenticatorFunctionRefV1Key` type.
@@ -3106,7 +3106,7 @@ pub mod builtin_authenticator_functions {
     }
 
     impl PublicKeyAttached {
-        impl_getters!(account_id: ID);
+        def_id_amount_getters!(account_id: ID);
     }
 
     /// Rust version of the Move `iota::builtin_authenticator_functions::PublicKeyDetached` event
@@ -3129,7 +3129,7 @@ pub mod builtin_authenticator_functions {
     }
 
     impl PublicKeyDetached {
-        impl_getters!(account_id: ID);
+        def_id_amount_getters!(account_id: ID);
     }
 
     /// Rust version of the Move `iota::builtin_authenticator_functions::PublicKeyRotated` event
@@ -3153,7 +3153,7 @@ pub mod builtin_authenticator_functions {
     }
 
     impl PublicKeyRotated {
-        impl_getters!(account_id: ID);
+        def_id_amount_getters!(account_id: ID);
     }
 
     /// Rust version of the Move `iota::builtin_authenticator_functions::PublicKeyFieldName` type.
@@ -3266,7 +3266,7 @@ pub mod smart_account {
     }
 
     impl SmartAccount {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]
@@ -3334,7 +3334,7 @@ pub mod coin_manager {
     }
 
     impl<T> CoinManager<T> {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object_generic!(CoinManager<phantom T>);
@@ -3360,7 +3360,7 @@ pub mod coin_manager {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object_generic!(CoinManagerTreasuryCap<phantom T>);
@@ -3386,7 +3386,7 @@ pub mod coin_manager {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object_generic!(CoinManagerMetadataCap<phantom T>);
@@ -3513,7 +3513,7 @@ pub mod token {
             Self { id, balance }
         }
 
-        impl_getters!(id: UID, balance: Balance<T>);
+        def_id_amount_getters!(id: UID, balance: Balance<T>);
     }
 
     impl_try_from_object_generic!(Token<phantom T>);
@@ -3541,7 +3541,7 @@ pub mod token {
             }
         }
 
-        impl_getters!(id: UID, r#for: ID);
+        def_id_amount_getters!(id: UID, r#for: ID);
     }
 
     impl_try_from_object_generic!(TokenPolicyCap<phantom T>);
@@ -3575,7 +3575,7 @@ pub mod token {
             }
         }
 
-        impl_getters!(id: UID, spent_balance: Balance<T>);
+        def_id_amount_getters!(id: UID, spent_balance: Balance<T>);
     }
 
     impl_try_from_object_generic!(TokenPolicy<phantom T>);
@@ -3649,7 +3649,7 @@ pub mod token {
             }
         }
 
-        impl_getters!(id: ID);
+        def_id_amount_getters!(id: ID);
     }
 }
 
@@ -3684,7 +3684,7 @@ pub mod module_metadata {
     }
 
     impl ModuleMetadata {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object!(ModuleMetadata);
@@ -3857,7 +3857,7 @@ pub mod package_metadata {
     }
 
     impl PackageMetadataV1 {
-        impl_getters!(id: UID, storage_id: ID, runtime_id: ID);
+        def_id_amount_getters!(id: UID, storage_id: ID, runtime_id: ID);
     }
 
     impl_try_from_object!(PackageMetadataV1);
@@ -3932,7 +3932,7 @@ pub mod deny_list {
     }
 
     impl DenyList {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object!(DenyList);
@@ -4056,7 +4056,7 @@ pub mod deny_list {
     }
 
     impl PerTypeConfigCreated {
-        impl_getters!(config_id: ID);
+        def_id_amount_getters!(config_id: ID);
     }
 }
 
@@ -4092,7 +4092,7 @@ pub mod transaction_deny_rules {
     }
 
     impl TransactionDenyRules {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object!(TransactionDenyRules);
@@ -4207,7 +4207,7 @@ pub mod random {
     }
 
     impl Random {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object!(Random);
@@ -4284,7 +4284,7 @@ pub mod config {
             }
         }
 
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object_generic!(Config<phantom WriteCap>);
@@ -4413,7 +4413,7 @@ pub mod ptb_command {
     }
 
     impl ProgrammableMoveCall {
-        impl_getters!(package: ID);
+        def_id_amount_getters!(package: ID);
     }
 
     /// Rust version of the Move `iota::ptb_command::TransferObjectsData` type.
@@ -4491,7 +4491,7 @@ pub mod ptb_command {
     }
 
     impl UpgradeData {
-        impl_getters!(package: ID);
+        def_id_amount_getters!(package: ID);
     }
 
     /// Rust version of the Move `iota::ptb_command::Command` type.
@@ -4531,7 +4531,7 @@ pub mod ptb_call_arg {
     }
 
     impl ObjectRef {
-        impl_getters!(object_id: ID);
+        def_id_amount_getters!(object_id: ID);
     }
 
     /// Rust version of the Move `iota::ptb_call_arg::ObjectArg` type.
@@ -4626,7 +4626,7 @@ pub mod auth_context {
     }
 
     impl AuthenticatorFunctionInfoV1 {
-        impl_getters!(package: ID);
+        def_id_amount_getters!(package: ID);
     }
 }
 
@@ -4663,7 +4663,7 @@ pub mod kiosk {
     }
 
     impl Kiosk {
-        impl_getters!(id: UID, profits: Balance<IOTA>);
+        def_id_amount_getters!(id: UID, profits: Balance<IOTA>);
     }
 
     #[cfg(feature = "serde")]
@@ -4695,7 +4695,7 @@ pub mod kiosk {
     }
 
     impl KioskOwnerCap {
-        impl_getters!(id: UID, r#for: ID);
+        def_id_amount_getters!(id: UID, r#for: ID);
     }
 
     #[cfg(feature = "serde")]
@@ -4736,7 +4736,7 @@ pub mod kiosk {
             }
         }
 
-        impl_getters!(id: UID, kiosk_id: ID, item_id: ID);
+        def_id_amount_getters!(id: UID, kiosk_id: ID, item_id: ID);
     }
 
     impl_try_from_object_generic!(PurchaseCap<phantom T>);
@@ -4767,7 +4767,7 @@ pub mod kiosk {
     }
 
     impl Borrow {
-        impl_getters!(kiosk_id: ID, item_id: ID);
+        def_id_amount_getters!(kiosk_id: ID, item_id: ID);
     }
 
     /// Rust version of the Move `iota::kiosk::Item` type.
@@ -4790,7 +4790,7 @@ pub mod kiosk {
     }
 
     impl Item {
-        impl_getters!(id: ID);
+        def_id_amount_getters!(id: ID);
     }
 
     /// Rust version of the Move `iota::kiosk::Listing` type.
@@ -4812,7 +4812,7 @@ pub mod kiosk {
     }
 
     impl Listing {
-        impl_getters!(id: ID);
+        def_id_amount_getters!(id: ID);
     }
 
     /// Rust version of the Move `iota::kiosk::Lock` type.
@@ -4833,7 +4833,7 @@ pub mod kiosk {
     }
 
     impl Lock {
-        impl_getters!(id: ID);
+        def_id_amount_getters!(id: ID);
     }
 
     /// Rust version of the Move `iota::kiosk::ItemListed<T>` event.
@@ -4862,7 +4862,7 @@ pub mod kiosk {
             }
         }
 
-        impl_getters!(kiosk: ID, id: ID);
+        def_id_amount_getters!(kiosk: ID, id: ID);
     }
 
     /// Rust version of the Move `iota::kiosk::ItemPurchased<T>` event.
@@ -4891,7 +4891,7 @@ pub mod kiosk {
             }
         }
 
-        impl_getters!(kiosk: ID, id: ID);
+        def_id_amount_getters!(kiosk: ID, id: ID);
     }
 
     /// Rust version of the Move `iota::kiosk::ItemDelisted<T>` event.
@@ -4917,7 +4917,7 @@ pub mod kiosk {
             }
         }
 
-        impl_getters!(kiosk: ID, id: ID);
+        def_id_amount_getters!(kiosk: ID, id: ID);
     }
 }
 
@@ -5012,7 +5012,7 @@ pub mod transfer_policy {
             }
         }
 
-        impl_getters!(item: ID, from: ID);
+        def_id_amount_getters!(item: ID, from: ID);
     }
 
     /// Rust version of the Move `iota::transfer_policy::TransferPolicy<T>` type.
@@ -5042,7 +5042,7 @@ pub mod transfer_policy {
             }
         }
 
-        impl_getters!(id: UID, balance: Balance<IOTA>);
+        def_id_amount_getters!(id: UID, balance: Balance<IOTA>);
     }
 
     impl_try_from_object_generic!(TransferPolicy<phantom T>);
@@ -5070,7 +5070,7 @@ pub mod transfer_policy {
             }
         }
 
-        impl_getters!(id: UID, policy_id: ID);
+        def_id_amount_getters!(id: UID, policy_id: ID);
     }
 
     impl_try_from_object_generic!(TransferPolicyCap<phantom T>);
@@ -5096,7 +5096,7 @@ pub mod transfer_policy {
             }
         }
 
-        impl_getters!(id: ID);
+        def_id_amount_getters!(id: ID);
     }
 
     /// Rust version of the Move `iota::transfer_policy::TransferPolicyDestroyed<T>` event.
@@ -5120,7 +5120,7 @@ pub mod transfer_policy {
             }
         }
 
-        impl_getters!(id: ID);
+        def_id_amount_getters!(id: ID);
     }
 
     /// Rust version of the Move `iota::transfer_policy::RuleKey<T>` type.

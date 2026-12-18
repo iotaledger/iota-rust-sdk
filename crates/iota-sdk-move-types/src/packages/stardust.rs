@@ -110,7 +110,7 @@ pub mod nft {
     }
 
     impl Nft {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]
@@ -176,7 +176,7 @@ pub mod nft_output {
             }
         }
 
-        impl_getters!(id: UID, balance: Balance<T>);
+        def_id_amount_getters!(id: UID, balance: Balance<T>);
     }
 
     #[cfg(feature = "serde")]
@@ -288,7 +288,7 @@ pub mod basic_output {
             }
         }
 
-        impl_getters!(id: UID, balance: Balance<T>);
+        def_id_amount_getters!(id: UID, balance: Balance<T>);
     }
 
     #[cfg(feature = "serde")]
@@ -349,7 +349,7 @@ pub mod alias {
     }
 
     impl Alias {
-        impl_getters!(id: UID);
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]
@@ -394,7 +394,7 @@ pub mod alias_output {
             }
         }
 
-        impl_getters!(id: UID, balance: Balance<T>);
+        def_id_amount_getters!(id: UID, balance: Balance<T>);
     }
 
     #[cfg(feature = "serde")]
