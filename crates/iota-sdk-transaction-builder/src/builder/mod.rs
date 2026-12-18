@@ -4270,4 +4270,586 @@ mod tests {
             );
         }
     }
+
+    /// The transactions the builder's helpers add up to.
+    mod commands {
+        use iota_types::Input as ResolvedInput;
+
+        use super::*;
+
+        const OBJECT: ObjectId = ObjectId::new([1; ObjectId::LENGTH]);
+
+        fn object_ref() -> ObjectReference {
+            ObjectReference::new(OBJECT, Version::from_u64(2), ObjectDigest::new([3; 32]))
+        }
+
+        fn package_data() -> MovePackageData {
+            MovePackageData::new(
+                vec![vec![1, 2, 3]],
+                vec![ObjectId::new([4; ObjectId::LENGTH])],
+            )
+        }
+
+        fn framework_call(
+            module: &str,
+            function: &str,
+            type_arguments: Vec<TypeTag>,
+            arguments: Vec<iota_types::Argument>,
+        ) -> iota_types::Command {
+            iota_types::Command::new_move_call(
+                Address::FRAMEWORK.into(),
+                Identifier::new(module).unwrap(),
+                Identifier::new(function).unwrap(),
+                type_arguments,
+                arguments,
+            )
+        }
+
+        /// The inputs and commands of the transaction `builder` finishes to.
+        fn finished(mut builder: TransactionBuilder) -> ProgrammableTransaction {
+            builder.gas_price(1000);
+            builder
+                .finish()
+                .unwrap()
+                .as_v1()
+                .kind
+                .as_programmable()
+                .clone()
+        }
+
+        #[test]
+        fn sender_replaces_the_sender() {
+            let sender = Address::new([1; Address::LENGTH]);
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            builder.sender(sender).gas_price(1000);
+
+            assert_eq!(builder.finish().unwrap().as_v1().sender, sender);
+        }
+
+        #[test]
+        fn pure_bytes_are_an_input_as_given() {
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            let argument = builder.pure_bytes(vec![1, 2, 3]);
+
+            assert!(matches!(argument, Argument::Input(0)));
+            assert_eq!(
+                finished(builder).inputs,
+                [ResolvedInput::Pure(vec![1, 2, 3])]
+            );
+        }
+
+        #[test]
+        fn get_gas_lists_only_the_gas_coins() {
+            let gas = ObjectReference::new(
+                ObjectId::new([7; ObjectId::LENGTH]),
+                Version::from_u64(1),
+                ObjectDigest::new([7; 32]),
+            );
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            builder.transfer_objects(Address::ZERO, [object_ref()]);
+            builder.gas([gas]);
+
+            assert_eq!(builder.get_gas(), [gas.object_id]);
+        }
+
+        /// The gas argument already stands for every gas coin, so a gas coin named next to it adds
+        /// nothing to the transfer.
+        #[test]
+        fn a_gas_coin_transferred_next_to_the_gas_argument_is_transferred_once() {
+            let recipient = Address::new([5; Address::LENGTH]);
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            builder.transfer_objects(recipient, (Argument::Gas, object_ref()));
+            builder.gas([object_ref()]);
+
+            assert_eq!(
+                finished(builder),
+                ProgrammableTransaction {
+                    inputs: vec![ResolvedInput::pure(&recipient)],
+                    commands: vec![iota_types::Command::new_transfer_objects(
+                        vec![iota_types::Argument::Gas],
+                        iota_types::Argument::Input(0),
+                    )],
+                }
+            );
+        }
+
+        #[test]
+        fn send_coins_without_coins_adds_nothing() {
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            builder.send_coins(Vec::<ObjectReference>::new(), Address::ZERO, 100u64);
+
+            assert!(builder.data.inputs.is_empty());
+            assert!(builder.data.commands.is_empty());
+        }
+
+        #[test]
+        fn send_coins_without_an_amount_transfers_the_whole_coin() {
+            let recipient = Address::new([5; Address::LENGTH]);
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            builder.send_coins::<_, u64>([object_ref()], recipient, None);
+
+            assert_eq!(
+                finished(builder),
+                ProgrammableTransaction {
+                    inputs: vec![
+                        ResolvedInput::ImmutableOrOwned(object_ref()),
+                        ResolvedInput::pure(&recipient),
+                    ],
+                    commands: vec![iota_types::Command::new_transfer_objects(
+                        vec![iota_types::Argument::Input(0)],
+                        iota_types::Argument::Input(1),
+                    )],
+                }
+            );
+        }
+
+        /// The ticket authorizing the upgrade is consumed by it, and its receipt by the commit.
+        #[test]
+        fn upgrade_package_authorizes_upgrades_and_commits() {
+            let package = ObjectId::new([6; ObjectId::LENGTH]);
+            let data = package_data();
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            builder.upgrade_package(package, data.clone(), object_ref(), 0u8);
+
+            assert_eq!(
+                finished(builder),
+                ProgrammableTransaction {
+                    inputs: vec![
+                        ResolvedInput::ImmutableOrOwned(object_ref()),
+                        ResolvedInput::pure(&0u8),
+                        ResolvedInput::pure(&data.digest),
+                    ],
+                    commands: vec![
+                        framework_call(
+                            "package",
+                            "authorize_upgrade",
+                            Vec::new(),
+                            vec![
+                                iota_types::Argument::Input(0),
+                                iota_types::Argument::Input(1),
+                                iota_types::Argument::Input(2),
+                            ],
+                        ),
+                        iota_types::Command::new_upgrade(
+                            data.modules,
+                            data.dependencies,
+                            package,
+                            iota_types::Argument::Result(0),
+                        ),
+                        framework_call(
+                            "package",
+                            "commit_upgrade",
+                            Vec::new(),
+                            vec![
+                                iota_types::Argument::Input(0),
+                                iota_types::Argument::Result(1),
+                            ],
+                        ),
+                    ],
+                }
+            );
+        }
+
+        #[test]
+        fn package_id_is_read_from_the_upgrade_cap_of_a_publish() {
+            let data = package_data();
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            builder.publish_package(data.clone()).package_id("package");
+
+            assert!(matches!(
+                builder.get_assigned_result("package"),
+                Some(Argument::Result(1))
+            ));
+            assert_eq!(
+                finished(builder).commands,
+                [
+                    iota_types::Command::new_publish(data.modules, data.dependencies),
+                    framework_call(
+                        "package",
+                        "upgrade_package",
+                        Vec::new(),
+                        vec![iota_types::Argument::Result(0)],
+                    ),
+                ]
+            );
+        }
+
+        #[test]
+        fn divide_coin_takes_its_coin_type_from_a_move_type() {
+            struct Cert;
+
+            impl MoveType for Cert {
+                fn type_tag() -> TypeTag {
+                    "0x2::cert::CERT".parse().unwrap()
+                }
+            }
+
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            builder.divide_coin(object_ref(), 3).coin_type::<Cert>();
+
+            assert_eq!(
+                finished(builder).commands,
+                [framework_call(
+                    "pay",
+                    "divide_and_keep",
+                    vec![Cert::type_tag()],
+                    vec![
+                        iota_types::Argument::Input(0),
+                        iota_types::Argument::Input(1),
+                    ],
+                )]
+            );
+        }
+
+        #[cfg(feature = "test-client")]
+        #[tokio::test]
+        async fn unstake_withdraws_through_the_system_state() {
+            let mut builder = TransactionBuilder::new(Address::ZERO).with_client(crate::TestClient);
+            builder.unstake(object_ref());
+
+            assert_eq!(
+                *builder.finish_kind().await.unwrap().as_programmable(),
+                ProgrammableTransaction {
+                    inputs: vec![
+                        ResolvedInput::Shared(SharedObjectReference {
+                            object_id: ObjectId::SYSTEM_STATE,
+                            initial_shared_version: Version::from_u64(1),
+                            mutable: true,
+                        }),
+                        ResolvedInput::ImmutableOrOwned(object_ref()),
+                    ],
+                    commands: vec![iota_types::Command::new_move_call(
+                        Address::SYSTEM.into(),
+                        Identifier::IOTA_SYSTEM_MODULE,
+                        Identifier::new("request_withdraw_stake").unwrap(),
+                        Vec::new(),
+                        vec![
+                            iota_types::Argument::Input(0),
+                            iota_types::Argument::Input(1),
+                        ],
+                    )],
+                }
+            );
+        }
+
+        fn error_without_a_client(argument: impl PTBArgument) -> TransactionBuilderError {
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            builder
+                .move_call(Address::FRAMEWORK, "object", "id")
+                .arguments([argument]);
+            builder.gas_price(1000);
+            builder.finish().unwrap_err()
+        }
+
+        #[test]
+        fn an_object_given_by_id_needs_a_client() {
+            for err in [
+                error_without_a_client(OBJECT),
+                error_without_a_client(crate::Shared(OBJECT)),
+                error_without_a_client(crate::Receiving(OBJECT)),
+            ] {
+                assert!(
+                    matches!(&err, TransactionBuilderError::Input(message)
+                        if *message == format!("object {OBJECT} cannot be resolved without a client")),
+                    "{err}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_gas_coin_given_again_as_a_shared_object_is_rejected() {
+            let mut builder = TransactionBuilder::new(Address::ZERO);
+            builder.gas([object_ref()]).gas_price(1000);
+            builder.input(ResolvedInput::Shared(SharedObjectReference {
+                object_id: OBJECT,
+                initial_shared_version: Version::from_u64(1),
+                mutable: false,
+            }));
+
+            assert!(matches!(
+                builder.finish(),
+                Err(TransactionBuilderError::WrongGasObject)
+            ));
+        }
+    }
+
+    /// How the owner the client reports for an object decides the input it becomes.
+    #[cfg(feature = "test-client")]
+    mod input_ownership {
+        use super::*;
+        use crate::TestClient;
+
+        const OWNED: ObjectId = ObjectId::new([1; ObjectId::LENGTH]);
+
+        fn clock(mutable: bool) -> SharedObjectReference {
+            SharedObjectReference {
+                object_id: ObjectId::CLOCK,
+                initial_shared_version: Version::from_u64(1),
+                mutable,
+            }
+        }
+
+        fn builder_with(argument: impl PTBArgument) -> TransactionBuilder<TestClient> {
+            let mut builder = TransactionBuilder::new(Address::ZERO).with_client(TestClient);
+            builder
+                .move_call(Address::FRAMEWORK, "clock", "timestamp_ms")
+                .arguments([argument]);
+            builder
+        }
+
+        #[tokio::test]
+        async fn an_id_naming_a_shared_object_is_a_read_only_shared_input() {
+            let kind = builder_with(ObjectId::CLOCK).finish_kind().await.unwrap();
+            assert_eq!(
+                kind.as_programmable().inputs,
+                [iota_types::Input::Shared(clock(false))]
+            );
+        }
+
+        #[tokio::test]
+        async fn a_shared_argument_naming_an_owned_object_is_rejected() {
+            let err = builder_with(crate::Shared(OWNED))
+                .finish_kind()
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&err, TransactionBuilderError::Input(message)
+                    if *message == format!("object {OWNED} was passed as shared, but is not")),
+                "{err}"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_shared_object_is_rejected_as_gas() {
+            let mut builder = builder_with(OWNED);
+            builder.gas([ObjectId::CLOCK]);
+
+            assert!(matches!(
+                builder.finish_kind().await,
+                Err(TransactionBuilderError::WrongGasObject)
+            ));
+        }
+
+        #[tokio::test]
+        async fn a_gas_reference_given_again_as_a_shared_object_is_rejected() {
+            let mut builder = builder_with(OWNED);
+            builder.gas_refs([ObjectReference::new(
+                ObjectId::CLOCK,
+                Version::from_u64(1),
+                ObjectDigest::ZERO,
+            )]);
+            builder.input(iota_types::Input::Shared(clock(false)));
+
+            assert!(matches!(
+                builder.finish_kind().await,
+                Err(TransactionBuilderError::WrongGasObject)
+            ));
+        }
+    }
+
+    #[cfg(feature = "test-client")]
+    mod gas_selection {
+        use iota_types::{MoveStruct, ObjectData};
+
+        use super::*;
+        use crate::{TestClient, test_utils::ScriptedClient};
+
+        const SENDER: Address = Address::new([0xaa; Address::LENGTH]);
+
+        /// The gas coin id [`TestClient`] hands out to gas selection.
+        const SELECTABLE_GAS_COIN: ObjectId = ObjectId::new([0xee; ObjectId::LENGTH]);
+
+        /// A gas coin owned by [`SENDER`].
+        async fn coin(seed: u8) -> Object {
+            let mut coin = TestClient
+                .object(ObjectId::new([seed; ObjectId::LENGTH]), None)
+                .await
+                .unwrap()
+                .unwrap();
+            coin.owner = Owner::Address(SENDER);
+            coin
+        }
+
+        /// The gas coins selected for a transaction of [`SENDER`] built with `client`.
+        async fn selected_gas(
+            client: ScriptedClient,
+        ) -> Result<Vec<ObjectReference>, TransactionBuilderError> {
+            let mut builder = TransactionBuilder::new(SENDER).with_client(client);
+            builder.split_coins(Argument::Gas, [1_000u64]);
+            let transaction = builder.finish_with_budget(5_000_000).await?;
+            Ok(transaction.as_v1().gas_payment.objects.clone())
+        }
+
+        /// A transferred coin cannot be replaced by the gas coin, which holds every gas coin
+        /// smashed together.
+        #[tokio::test]
+        async fn a_coin_a_command_transfers_is_not_selected() {
+            let mut builder = TransactionBuilder::new(SENDER).with_client(TestClient);
+            builder.transfer_objects(Address::ZERO, [SELECTABLE_GAS_COIN]);
+
+            let transaction = builder.finish_with_budget(5_000_000).await.unwrap();
+            assert!(transaction.as_v1().gas_payment.objects.is_empty());
+        }
+
+        #[tokio::test]
+        async fn an_object_that_is_not_a_coin_is_not_selected() {
+            let gas = coin(1).await;
+            let clock_type = StructTag::new(
+                Address::FRAMEWORK,
+                Identifier::new("clock").unwrap(),
+                Identifier::new("Clock").unwrap(),
+                Vec::new(),
+            );
+            let contents = [[2; ObjectId::LENGTH].as_slice(), &0u64.to_le_bytes()].concat();
+            let not_a_coin = Object::new(
+                ObjectData::Struct(
+                    MoveStruct::new(clock_type.into(), Version::from_u64(1), contents).unwrap(),
+                ),
+                Owner::Address(SENDER),
+                TransactionDigest::ZERO,
+                0,
+            );
+
+            let selected = selected_gas(ScriptedClient {
+                gas_coins: Some(vec![not_a_coin, gas.clone()]),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+            assert_eq!(selected, [gas.object_ref()]);
+        }
+
+        #[tokio::test]
+        async fn a_coin_served_twice_at_the_same_version_is_selected_once() {
+            let gas = coin(1).await;
+
+            let selected = selected_gas(ScriptedClient {
+                gas_coins: Some(vec![gas.clone(), gas.clone()]),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+            assert_eq!(selected, [gas.object_ref()]);
+        }
+
+        /// The limit is exclusive, so zero leaves no room for a gas coin.
+        #[tokio::test]
+        async fn a_gas_payment_limit_of_zero_is_rejected() {
+            let err = selected_gas(ScriptedClient {
+                protocol_config: vec![(MAX_GAS_PAYMENT_OBJECTS_KEY, "0")],
+                ..Default::default()
+            })
+            .await
+            .unwrap_err();
+            assert!(
+                matches!(&err, TransactionBuilderError::InvalidProtocolValue { name, value }
+                    if name == MAX_GAS_PAYMENT_OBJECTS_KEY && value == "0"),
+                "{err}"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_protocol_limit_that_is_not_a_number_is_rejected() {
+            for key in [MAX_GAS_PAYMENT_OBJECTS_KEY, MAX_GAS_PRICE_KEY] {
+                let err = selected_gas(ScriptedClient {
+                    protocol_config: vec![(key, "many")],
+                    ..Default::default()
+                })
+                .await
+                .unwrap_err();
+                assert!(
+                    matches!(&err, TransactionBuilderError::InvalidProtocolValue { name, value }
+                        if name == key && value == "many"),
+                    "{err}"
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "test-client")]
+    mod simulation_and_execution {
+        use iota_crypto::{IotaSigner, ed25519::Ed25519PrivateKey};
+
+        use super::*;
+        use crate::test_utils::{ScriptedClient, effects_of};
+
+        fn key(seed: u8) -> Ed25519PrivateKey {
+            Ed25519PrivateKey::new([seed; 32])
+        }
+
+        fn builder(
+            client: &ScriptedClient,
+            sender: Address,
+        ) -> TransactionBuilder<&ScriptedClient> {
+            let mut builder = TransactionBuilder::new(sender).with_client(client);
+            builder.split_coins(Argument::Gas, [1_000u64]);
+            builder
+        }
+
+        /// Without gas coins the node picks the gas of a dry run, so the builder selects none.
+        #[tokio::test]
+        async fn a_dry_run_selects_no_gas_coins() {
+            let client = ScriptedClient::default();
+            builder(&client, Address::ZERO).dry_run(true).await.unwrap();
+
+            let (transaction, skip_checks) = client.dry_run.lock().unwrap().take().unwrap();
+            assert!(skip_checks);
+            assert!(transaction.as_v1().gas_payment.objects.is_empty());
+            assert_eq!(transaction.as_v1().gas_payment.price, 1000);
+        }
+
+        #[tokio::test]
+        async fn a_dry_run_with_gas_coins_needs_a_gas_budget() {
+            let client = ScriptedClient::default();
+            let mut builder = builder(&client, Address::ZERO);
+            builder.gas([ObjectId::new([1; ObjectId::LENGTH])]);
+
+            let err = builder.dry_run(false).await.unwrap_err();
+            assert!(matches!(err, TransactionBuilderError::DryRun(_)), "{err}");
+            assert!(client.dry_run.lock().unwrap().is_none());
+        }
+
+        #[tokio::test]
+        async fn execute_signs_the_built_transaction_and_returns_its_effects() {
+            let client = ScriptedClient::default();
+            let signer = key(9);
+            let sender = signer.public_key().derive_address();
+
+            let effects = builder(&client, sender)
+                .execute(&signer, None)
+                .await
+                .unwrap();
+
+            let (signatures, transaction) = client.executed.lock().unwrap().take().unwrap();
+            assert_eq!(effects, effects_of(transaction.digest()));
+            assert_eq!(signatures, [signer.sign_transaction(&transaction).unwrap()]);
+        }
+
+        /// The sponsor's coins pay for the transaction, signed by the sender first and then by the
+        /// sponsor.
+        #[tokio::test]
+        async fn execute_with_sponsor_signer_signs_as_sender_and_sponsor() {
+            let client = ScriptedClient::default();
+            let (signer, sponsor_signer) = (key(9), key(8));
+            let sponsor = sponsor_signer.public_key().derive_address();
+            let mut builder = builder(&client, signer.public_key().derive_address());
+            builder.sponsor(sponsor);
+
+            let effects = builder
+                .execute_with_sponsor_signer(&signer, &sponsor_signer, None)
+                .await
+                .unwrap();
+
+            let (signatures, transaction) = client.executed.lock().unwrap().take().unwrap();
+            assert_eq!(effects, effects_of(transaction.digest()));
+            assert_eq!(transaction.as_v1().gas_payment.owner, sponsor);
+            assert_eq!(
+                signatures,
+                [
+                    signer.sign_transaction(&transaction).unwrap(),
+                    sponsor_signer.sign_transaction(&transaction).unwrap(),
+                ]
+            );
+        }
+    }
 }

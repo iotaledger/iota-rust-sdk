@@ -328,3 +328,167 @@ impl PTBArgument for &Assigned {
         panic!("Transaction inputs cannot be derived from command results")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use iota_types::{Address, Input, ObjectDigest, SharedObjectReference, Version};
+
+    use super::*;
+    use crate::{TransactionBuilder, types::PureBytes};
+
+    const ID: ObjectId = ObjectId::new([1; ObjectId::LENGTH]);
+    const OTHER_ID: ObjectId = ObjectId::new([2; ObjectId::LENGTH]);
+
+    fn reference() -> ObjectReference {
+        ObjectReference::new(ID, Version::from_u64(2), ObjectDigest::new([3; 32]))
+    }
+
+    fn pure(value: u64) -> InputKind {
+        InputKind::Input(Input::Pure(value.to_le_bytes().to_vec()))
+    }
+
+    fn shared_reference(mutable: bool) -> InputKind {
+        InputKind::Input(Input::Shared(SharedObjectReference {
+            object_id: ID,
+            initial_shared_version: Version::from_u64(2),
+            mutable,
+        }))
+    }
+
+    /// The kind of the input that passing `argument` to a command adds to the transaction.
+    fn added_input(argument: impl PTBArgument) -> InputKind {
+        let mut builder = TransactionBuilder::new(Address::ZERO);
+        builder.apply_argument(argument);
+        builder.data.inputs.into_values().next().unwrap().kind
+    }
+
+    /// Check that `argument` stands for `expected`, both on its own and as a command argument.
+    fn check<A: PTBArgument>(argument: impl Fn() -> A, expected: InputKind) {
+        assert_eq!(argument().input(), expected);
+        assert_eq!(added_input(argument()), expected);
+    }
+
+    #[test]
+    fn object_ids_stay_unresolved_and_references_are_used_as_given() {
+        check(|| ID, InputKind::ImmutableOrOwned(ID));
+        check(|| &ID, InputKind::ImmutableOrOwned(ID));
+        check(|| Arc::new(ID), InputKind::ImmutableOrOwned(ID));
+        check(
+            reference,
+            InputKind::Input(Input::ImmutableOrOwned(reference())),
+        );
+        check(
+            || Input::Receiving(reference()),
+            InputKind::Input(Input::Receiving(reference())),
+        );
+    }
+
+    #[test]
+    fn shared_objects_carry_their_mutability() {
+        let shared = |mutable| InputKind::Shared {
+            object_id: ID,
+            mutable,
+        };
+        check(|| Shared(ID), shared(false));
+        check(|| &Shared(ID), shared(false));
+        check(|| SharedMut(ID), shared(true));
+        check(|| &SharedMut(ID), shared(true));
+        // The version of a reference to a shared object is the one it was first shared at.
+        check(|| Shared(reference()), shared_reference(false));
+        check(|| Arc::new(Shared(reference())), shared_reference(false));
+        check(|| SharedMut(reference()), shared_reference(true));
+        check(|| Arc::new(SharedMut(reference())), shared_reference(true));
+    }
+
+    #[test]
+    fn receiving_objects() {
+        check(|| Receiving(ID), InputKind::Receiving(ID));
+        check(|| &Receiving(ID), InputKind::Receiving(ID));
+        let received = InputKind::Input(Input::Receiving(reference()));
+        check(|| Receiving(reference()), received.clone());
+        check(|| Arc::new(Receiving(reference())), received);
+    }
+
+    /// A pure value has no ownership, so the object wrappers leave it as it is.
+    #[test]
+    fn pure_values_are_bcs_bytes() {
+        check(|| 5u64, pure(5));
+        check(|| Shared(5u64), pure(5));
+        check(|| SharedMut(5u64), pure(5));
+        check(|| Receiving(5u64), pure(5));
+        check(
+            || PureBytes(vec![1, 2]),
+            InputKind::Input(Input::Pure(vec![1, 2])),
+        );
+    }
+
+    #[test]
+    fn lists_name_one_input_per_element() {
+        let ids = vec![ID, OTHER_ID];
+        let expected = [
+            InputKind::ImmutableOrOwned(ID),
+            InputKind::ImmutableOrOwned(OTHER_ID),
+        ];
+        assert_eq!(ids.clone().inputs(), expected);
+        assert_eq!(ids.as_slice().inputs(), expected);
+        assert_eq!([ID, OTHER_ID].inputs(), expected);
+        assert_eq!(
+            (ID, 5u64).inputs(),
+            [InputKind::ImmutableOrOwned(ID), pure(5)]
+        );
+    }
+
+    /// An object named again by a later list is the input it already is.
+    #[test]
+    fn lists_reuse_the_inputs_of_objects_already_named() {
+        let ids = vec![ID, OTHER_ID];
+        let mut builder = TransactionBuilder::new(Address::ZERO);
+
+        let arguments = builder.apply_arguments(ids.as_slice());
+        assert!(matches!(
+            arguments[..],
+            [Argument::Input(0), Argument::Input(1)]
+        ));
+        let arguments = builder.apply_arguments(vec![OTHER_ID, ID]);
+        assert!(matches!(
+            arguments[..],
+            [Argument::Input(1), Argument::Input(0)]
+        ));
+        let arguments = builder.apply_arguments((ID, 5u64, Argument::Gas));
+        assert!(matches!(
+            arguments[..],
+            [Argument::Input(0), Argument::Input(2), Argument::Gas]
+        ));
+        assert_eq!(builder.data.inputs.len(), 3);
+    }
+
+    #[test]
+    fn an_assigned_name_is_the_result_it_was_given_to() {
+        let mut builder = TransactionBuilder::new(Address::ZERO);
+        builder.split_coins(Argument::Gas, [1u64]).assign("coin");
+
+        let coin = assigned("coin");
+        assert!(matches!(builder.apply_argument(&coin), Argument::Result(0)));
+        assert!(matches!(builder.apply_argument(coin), Argument::Result(0)));
+    }
+
+    #[test]
+    #[should_panic(expected = "no command result assigned to `coin` exists")]
+    fn an_unknown_assigned_name_panics() {
+        TransactionBuilder::new(Address::ZERO).apply_argument(assigned("coin"));
+    }
+
+    #[test]
+    #[should_panic(expected = "Transaction inputs cannot be derived from command results")]
+    fn an_assigned_name_is_not_an_input() {
+        assigned("coin").input();
+    }
+
+    #[test]
+    #[should_panic(expected = "Transaction inputs cannot be derived from command arguments")]
+    fn a_command_argument_is_not_an_input() {
+        Argument::Gas.input();
+    }
+}
