@@ -751,11 +751,13 @@ pub(crate) mod serialization {
         {
             if deserializer.is_human_readable() {
                 let readable = ReadableMultisigAggregatedSignature::deserialize(deserializer)?;
-                Ok(Self {
+                Multisig {
                     signatures: readable.signatures,
                     bitmap: readable.bitmap,
                     committee: readable.committee,
-                })
+                }
+                .try_into()
+                .map_err(serde::de::Error::custom)
             } else {
                 let bytes: Cow<'de, [u8]> = Bytes::deserialize_as(deserializer)?;
                 Self::from_bytes(bytes).map_err(serde::de::Error::custom)
@@ -1230,6 +1232,86 @@ mod tests {
         assert!(
             result.is_err(),
             "validate() must reject bitmap bits outside committee.members.len(), got Ok"
+        );
+    }
+
+    #[test]
+    fn json_deserialization_validates_like_bcs() {
+        use crate::{Ed25519PublicKey, Ed25519Signature, Secp256k1PublicKey};
+
+        let pk0 = Ed25519PublicKey::new([1; 32]);
+        let pk1 = Ed25519PublicKey::new([2; 32]);
+        let committee = MultisigCommittee::new(
+            vec![MultisigMember::new(pk0, 1), MultisigMember::new(pk1, 1)],
+            2,
+        )
+        .unwrap();
+        let signature = MultisigMemberSignature::Ed25519(Ed25519Signature::new([0; 64]));
+        let valid = MultisigAggregatedSignature::new_unchecked(
+            vec![signature.clone(), signature.clone()],
+            0b11,
+            committee.clone(),
+        );
+        let json = serde_json::to_string(&valid).unwrap();
+        assert_eq!(
+            serde_json::from_str::<MultisigAggregatedSignature>(&json).unwrap(),
+            valid
+        );
+
+        let duplicate_members = MultisigCommittee::new_unchecked(
+            vec![MultisigMember::new(pk0, 1), MultisigMember::new(pk0, 1)],
+            2,
+        );
+        let invalid = [
+            MultisigAggregatedSignature::new_unchecked(
+                vec![signature.clone(), signature.clone()],
+                0b111,
+                committee.clone(),
+            ),
+            MultisigAggregatedSignature::new_unchecked(
+                vec![signature.clone()],
+                0b1,
+                MultisigCommittee::new_unchecked(committee.members().to_vec(), 0),
+            ),
+            MultisigAggregatedSignature::new_unchecked(
+                vec![signature.clone()],
+                0b1,
+                MultisigCommittee::new_unchecked(committee.members().to_vec(), 3),
+            ),
+            MultisigAggregatedSignature::new_unchecked(
+                vec![signature.clone()],
+                0b1,
+                duplicate_members,
+            ),
+        ];
+        for invalid in invalid {
+            assert!(
+                bcs::from_bytes::<MultisigAggregatedSignature>(&bcs::to_bytes(&invalid).unwrap())
+                    .is_err()
+            );
+            let json = serde_json::to_string(&invalid).unwrap();
+            assert!(
+                serde_json::from_str::<MultisigAggregatedSignature>(&json).is_err(),
+                "JSON accepted an aggregated signature BCS rejects: {json}"
+            );
+            let user_signature = serde_json::to_string(&UserSignature::Multisig(invalid)).unwrap();
+            assert!(serde_json::from_str::<UserSignature>(&user_signature).is_err());
+        }
+
+        // A partially signed mixed Ed25519 committee still decodes, as in BCS.
+        let k1 = Secp256k1PublicKey::new([3; 33]);
+        let partial = MultisigAggregatedSignature::new_unchecked(
+            vec![signature],
+            0b1,
+            MultisigCommittee::new_unchecked(
+                vec![MultisigMember::new(pk0, 1), MultisigMember::new(k1, 1)],
+                1,
+            ),
+        );
+        let json = serde_json::to_string(&partial).unwrap();
+        assert_eq!(
+            serde_json::from_str::<MultisigAggregatedSignature>(&json).unwrap(),
+            partial
         );
     }
 
