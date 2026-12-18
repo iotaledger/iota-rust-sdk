@@ -287,6 +287,8 @@ pub mod bag {
         pub size: u64,
     }
 
+    impl_getters!(Bag { id: UID });
+
     impl Bag {
         pub const fn new(id: UID, size: u64) -> Self {
             Self { id, size }
@@ -297,8 +299,6 @@ pub mod bag {
 /// Types from `0x2::coin`.
 pub mod coin {
     use core::marker::PhantomData;
-
-    use iota_types::ObjectId;
 
     use super::{
         balance::{Balance, Supply},
@@ -320,6 +320,8 @@ pub mod coin {
         pub id: UID,
         pub balance: Balance<T>,
     }
+
+    impl_getters!(Coin<T> { id: UID, balance: Balance });
 
     impl<T> Coin<T> {
         pub const fn new(id: UID, balance: Balance<T>) -> Self {
@@ -365,6 +367,8 @@ pub mod coin {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(CoinMetadata<T> { id: UID });
 
     impl<T> CoinMetadata<T> {
         pub const fn new(
@@ -420,6 +424,12 @@ pub mod coin {
         _marker: PhantomData<T>,
     }
 
+    impl_getters!(RegulatedCoinMetadata<T> {
+        id: UID,
+        coin_metadata_object: ID,
+        deny_cap_object: ID,
+    });
+
     impl<T> RegulatedCoinMetadata<T> {
         pub const fn new(id: UID, coin_metadata_object: ID, deny_cap_object: ID) -> Self {
             Self {
@@ -447,17 +457,11 @@ pub mod coin {
         pub total_supply: Supply<T>,
     }
 
+    impl_getters!(TreasuryCap<T> { id: UID, total_supply: Supply });
+
     impl<T> TreasuryCap<T> {
         pub const fn new(id: UID, total_supply: Supply<T>) -> Self {
             Self { id, total_supply }
-        }
-
-        pub fn id(&self) -> &ObjectId {
-            self.id.object_id()
-        }
-
-        pub fn total_supply(&self) -> u64 {
-            self.total_supply.value()
         }
     }
 
@@ -479,6 +483,8 @@ pub mod coin {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(DenyCapV1<T> { id: UID });
 
     impl<T> DenyCapV1<T> {
         pub const fn new(id: UID, allow_global_pause: bool) -> Self {
@@ -520,6 +526,8 @@ pub mod table {
         #[cfg_attr(feature = "serde", serde(skip))]
         _v: PhantomData<V>,
     }
+
+    impl_getters!(Table<K, V> { id: UID });
 
     impl<K, V> Table<K, V> {
         pub const fn new(id: UID, size: u64) -> Self {
@@ -862,6 +870,8 @@ pub mod versioned {
         pub version: u64,
     }
 
+    impl_getters!(Versioned { id: UID });
+
     impl Versioned {
         pub const fn new(id: UID, version: u64) -> Self {
             Self { id, version }
@@ -889,6 +899,8 @@ pub mod versioned {
         #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
         pub old_version: u64,
     }
+
+    impl_getters!(VersionChangeCap { versioned_id: ID });
 
     impl VersionChangeCap {
         pub const fn new(versioned_id: ID, old_version: u64) -> Self {
@@ -956,6 +968,8 @@ pub mod clock {
         #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
         pub timestamp_ms: u64,
     }
+
+    impl_getters!(Clock { id: UID });
 
     impl Clock {
         pub const fn new(id: UID, timestamp_ms: u64) -> Self {
@@ -1082,6 +1096,8 @@ pub mod zklogin_verified_id {
         /// The audience (wallet).
         pub audience: string::String,
     }
+
+    impl_getters!(VerifiedID { id: UID });
 }
 
 /// Types from `0x2::zklogin_verified_issuer`.
@@ -1109,6 +1125,8 @@ pub mod zklogin_verified_issuer {
         pub owner: Address,
         pub issuer: string::String,
     }
+
+    impl_getters!(VerifiedIssuer { id: UID });
 }
 
 /// Types from `0x2::transfer`.
@@ -1134,6 +1152,8 @@ pub mod transfer {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(Receiving<T> { id: ID });
 
     impl<T> Receiving<T> {
         pub const fn new(id: ID, version: u64) -> Self {
@@ -1170,6 +1190,8 @@ pub mod timelock {
         /// Optional timelock-related label.
         pub label: Option<string::String>,
     }
+
+    impl_getters!(TimeLock<T> { id: UID });
 
     impl<T> TimeLock<T> {
         pub const fn new(
@@ -1247,6 +1269,8 @@ pub mod borrow {
         pub r#ref: Address,
         pub obj: ID,
     }
+
+    impl_getters!(Borrow { obj: ID });
 }
 
 /// Types from `0x2::dynamic_field`.
@@ -1270,6 +1294,8 @@ pub mod dynamic_field {
         /// The value bound to this field.
         pub value: Value,
     }
+
+    impl_getters!(Field<Name, Value> { id: UID });
 
     impl<Name, Value> Field<Name, Value> {
         pub const fn new(id: UID, name: Name, value: Value) -> Self {
@@ -1329,6 +1355,8 @@ pub mod labeler {
         _marker: PhantomData<L>,
     }
 
+    impl_getters!(LabelerCap<L> { id: UID });
+
     impl<L> LabelerCap<L> {
         pub const fn new(id: UID) -> Self {
             Self {
@@ -1369,6 +1397,8 @@ pub mod linked_table {
         #[cfg_attr(feature = "serde", serde(skip))]
         _v: PhantomData<V>,
     }
+
+    impl_getters!(LinkedTable<K, V> { id: UID });
 
     impl<K, V> LinkedTable<K, V> {
         pub const fn new(id: UID, size: u64, head: Option<K>, tail: Option<K>) -> Self {
@@ -1427,6 +1457,8 @@ pub mod object_table {
         _v: PhantomData<V>,
     }
 
+    impl_getters!(ObjectTable<K, V> { id: UID });
+
     impl<K, V> ObjectTable<K, V> {
         pub const fn new(id: UID, size: u64) -> Self {
             Self {
@@ -1461,6 +1493,8 @@ pub mod object_bag {
         #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
         pub size: u64,
     }
+
+    impl_getters!(ObjectBag { id: UID });
 }
 
 /// Types from `0x2::priority_queue`.
@@ -1548,6 +1582,8 @@ pub mod authenticator_state {
         #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
         pub version: u64,
     }
+
+    impl_getters!(AuthenticatorState { id: UID });
 
     /// Rust version of the Move `iota::authenticator_state::AuthenticatorStateInner` type.
     ///
@@ -1663,6 +1699,8 @@ pub mod display {
         _marker: PhantomData<T>,
     }
 
+    impl_getters!(Display<T> { id: UID });
+
     impl<T> Display<T> {
         pub const fn new(
             id: UID,
@@ -1693,6 +1731,8 @@ pub mod display {
         _marker: PhantomData<T>,
     }
 
+    impl_getters!(DisplayCreated<T> { id: ID });
+
     impl<T> DisplayCreated<T> {
         pub const fn new(id: ID) -> Self {
             Self {
@@ -1716,6 +1756,8 @@ pub mod display {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(VersionUpdated<T> { id: ID });
 
     impl<T> VersionUpdated<T> {
         pub const fn new(
@@ -1760,6 +1802,8 @@ pub mod package {
         pub module_name: ascii::String,
     }
 
+    impl_getters!(Publisher { id: UID });
+
     #[cfg(feature = "serde")]
     impl Publisher {
         /// Decode a [`Publisher`] from BCS bytes without verifying the on-chain type tag.
@@ -1796,6 +1840,11 @@ pub mod package {
         /// What kind of upgrades are allowed.
         pub policy: u8,
     }
+
+    impl_getters!(UpgradeCap {
+        id: UID,
+        package: ID
+    });
 
     impl UpgradeCap {
         pub const fn new(id: UID, package: ID, version: u64, policy: u8) -> Self {
@@ -1843,6 +1892,11 @@ pub mod package {
         pub digest: Vec<u8>,
     }
 
+    impl_getters!(UpgradeTicket {
+        cap: ID,
+        package: ID
+    });
+
     /// Rust version of the Move `iota::package::UpgradeReceipt` type.
     ///
     /// Issued as a result of a successful upgrade, containing info to be used to update the
@@ -1864,6 +1918,11 @@ pub mod package {
         pub cap: ID,
         pub package: ID,
     }
+
+    impl_getters!(UpgradeReceipt {
+        cap: ID,
+        package: ID
+    });
 
     impl UpgradeReceipt {
         pub const fn new(cap: ID, package: ID) -> Self {
@@ -2092,6 +2151,8 @@ pub mod authenticator_function {
         _marker: PhantomData<Account>,
     }
 
+    impl_getters!(AuthenticatorFunctionRefV1<Account> { package: ID });
+
     impl<Account> AuthenticatorFunctionRefV1<Account> {
         pub const fn new(
             package: ID,
@@ -2124,6 +2185,8 @@ pub mod account {
         pub authenticator: AuthenticatorFunctionRefV1<Account>,
     }
 
+    impl_getters!(ImmutableAccountCreated<Account> { account_id: ID });
+
     /// Rust version of the Move `iota::account::MutableAccountCreated` event type.
     #[derive(Clone, Debug, Eq, PartialEq)]
     #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
@@ -2135,6 +2198,8 @@ pub mod account {
         pub account_id: ID,
         pub authenticator: AuthenticatorFunctionRefV1<Account>,
     }
+
+    impl_getters!(MutableAccountCreated<Account> { account_id: ID });
 
     /// Rust version of the Move `iota::account::AuthenticatorFunctionRefV1Rotated` event type.
     #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2148,6 +2213,8 @@ pub mod account {
         pub from: AuthenticatorFunctionRefV1<Account>,
         pub to: AuthenticatorFunctionRefV1<Account>,
     }
+
+    impl_getters!(AuthenticatorFunctionRefV1Rotated<Account> { account_id: ID });
 
     /// Rust version of the Move `iota::account::AuthenticatorFunctionRefV1Key` type.
     ///
@@ -3031,6 +3098,8 @@ pub mod builtin_authenticator_functions {
         pub public_key: PublicKey,
     }
 
+    impl_getters!(PublicKeyAttached { account_id: ID });
+
     /// Rust version of the Move `iota::builtin_authenticator_functions::PublicKeyDetached` event
     /// type.
     ///
@@ -3049,6 +3118,8 @@ pub mod builtin_authenticator_functions {
         pub account_id: ID,
         pub public_key: PublicKey,
     }
+
+    impl_getters!(PublicKeyDetached { account_id: ID });
 
     /// Rust version of the Move `iota::builtin_authenticator_functions::PublicKeyRotated` event
     /// type.
@@ -3069,6 +3140,8 @@ pub mod builtin_authenticator_functions {
         pub from: PublicKey,
         pub to: PublicKey,
     }
+
+    impl_getters!(PublicKeyRotated { account_id: ID });
 
     /// Rust version of the Move `iota::builtin_authenticator_functions::PublicKeyFieldName` type.
     ///
@@ -3179,6 +3252,8 @@ pub mod smart_account {
         pub id: UID,
     }
 
+    impl_getters!(SmartAccount { id: UID });
+
     #[cfg(feature = "serde")]
     impl SmartAccount {
         /// Decode a [`SmartAccount`] from BCS bytes without verifying the on-chain type tag.
@@ -3243,6 +3318,8 @@ pub mod coin_manager {
         pub metadata_immutable: bool,
     }
 
+    impl_getters!(CoinManager<T> { id: UID });
+
     impl_try_from_object_generic!(CoinManager<phantom T>);
 
     /// Rust version of the Move `iota::coin_manager::CoinManagerTreasuryCap<T>` type.
@@ -3257,6 +3334,8 @@ pub mod coin_manager {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(CoinManagerTreasuryCap<T> { id: UID });
 
     impl<T> CoinManagerTreasuryCap<T> {
         pub const fn new(id: UID) -> Self {
@@ -3281,6 +3360,8 @@ pub mod coin_manager {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(CoinManagerMetadataCap<T> { id: UID });
 
     impl<T> CoinManagerMetadataCap<T> {
         pub const fn new(id: UID) -> Self {
@@ -3410,6 +3491,8 @@ pub mod token {
         pub balance: Balance<T>,
     }
 
+    impl_getters!(Token<T> { id: UID, balance: Balance });
+
     impl<T> Token<T> {
         pub const fn new(id: UID, balance: Balance<T>) -> Self {
             Self { id, balance }
@@ -3431,6 +3514,8 @@ pub mod token {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(TokenPolicyCap<T> { id: UID, r#for: ID });
 
     impl<T> TokenPolicyCap<T> {
         pub const fn new(id: UID, r#for: ID) -> Self {
@@ -3459,6 +3544,8 @@ pub mod token {
         /// Rules that define what actions can be performed on the token, keyed by action name.
         pub rules: VecMap<string::String, VecSet<TypeName>>,
     }
+
+    impl_getters!(TokenPolicy<T> { id: UID, spent_balance: Balance });
 
     impl<T> TokenPolicy<T> {
         pub const fn new(
@@ -3536,6 +3623,8 @@ pub mod token {
         _marker: PhantomData<T>,
     }
 
+    impl_getters!(TokenPolicyCreated<T> { id: ID });
+
     impl<T> TokenPolicyCreated<T> {
         pub const fn new(id: ID, is_mutable: bool) -> Self {
             Self {
@@ -3576,6 +3665,8 @@ pub mod module_metadata {
         #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
         pub size: u64,
     }
+
+    impl_getters!(ModuleMetadata { id: UID });
 
     impl_try_from_object!(ModuleMetadata);
 
@@ -3746,6 +3837,12 @@ pub mod package_metadata {
         pub modules_metadata: VecMap<ascii::String, ModuleMetadataV1>,
     }
 
+    impl_getters!(PackageMetadataV1 {
+        id: UID,
+        storage_id: ID,
+        runtime_id: ID
+    });
+
     impl_try_from_object!(PackageMetadataV1);
 
     /// Rust version of the Move `iota::package_metadata::ModuleMetadataV1` type.
@@ -3816,6 +3913,8 @@ pub mod deny_list {
         /// The individual deny lists.
         pub lists: Bag,
     }
+
+    impl_getters!(DenyList { id: UID });
 
     impl_try_from_object!(DenyList);
 
@@ -3936,6 +4035,8 @@ pub mod deny_list {
         pub key: ConfigKey,
         pub config_id: ID,
     }
+
+    impl_getters!(PerTypeConfigCreated { config_id: ID });
 }
 
 /// Types from `0x2::transaction_deny_rules`.
@@ -3968,6 +4069,8 @@ pub mod transaction_deny_rules {
         pub id: UID,
         pub inner: Versioned,
     }
+
+    impl_getters!(TransactionDenyRules { id: UID });
 
     impl_try_from_object!(TransactionDenyRules);
 
@@ -4080,6 +4183,8 @@ pub mod random {
         pub inner: Versioned,
     }
 
+    impl_getters!(Random { id: UID });
+
     impl_try_from_object!(Random);
 
     /// Rust version of the Move `iota::random::RandomInner` type.
@@ -4145,6 +4250,8 @@ pub mod config {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<WriteCap>,
     }
+
+    impl_getters!(Config<WriteCap> { id: UID });
 
     impl<WriteCap> Config<WriteCap> {
         pub const fn new(id: UID) -> Self {
@@ -4280,6 +4387,8 @@ pub mod ptb_command {
         pub arguments: Vec<Argument>,
     }
 
+    impl_getters!(ProgrammableMoveCall { package: ID });
+
     /// Rust version of the Move `iota::ptb_command::TransferObjectsData` type.
     #[derive(Clone, Debug, Eq, PartialEq)]
     #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
@@ -4354,6 +4463,8 @@ pub mod ptb_command {
         pub upgrade_ticket: Argument,
     }
 
+    impl_getters!(UpgradeData { package: ID });
+
     /// Rust version of the Move `iota::ptb_command::Command` type.
     #[derive(Clone, Debug, Eq, PartialEq)]
     #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
@@ -4389,6 +4500,8 @@ pub mod ptb_call_arg {
         pub sequence_number: u64,
         pub object_digest: Vec<u8>,
     }
+
+    impl_getters!(ObjectRef { object_id: ID });
 
     /// Rust version of the Move `iota::ptb_call_arg::ObjectArg` type.
     #[derive(Clone, Debug, Eq, PartialEq)]
@@ -4480,6 +4593,8 @@ pub mod auth_context {
         pub module_name: ascii::String,
         pub function_name: ascii::String,
     }
+
+    impl_getters!(AuthenticatorFunctionInfoV1 { package: ID });
 }
 
 /// Types from `0x2::kiosk`.
@@ -4514,6 +4629,11 @@ pub mod kiosk {
         pub item_count: u32,
     }
 
+    impl_getters!(Kiosk {
+        id: UID,
+        profits: Balance
+    });
+
     #[cfg(feature = "serde")]
     impl Kiosk {
         /// Decode a [`Kiosk`] from BCS bytes without verifying the on-chain type tag.
@@ -4542,6 +4662,8 @@ pub mod kiosk {
         pub r#for: ID,
     }
 
+    impl_getters!(KioskOwnerCap { id: UID, r#for: ID });
+
     #[cfg(feature = "serde")]
     impl KioskOwnerCap {
         /// Decode a [`KioskOwnerCap`] from BCS bytes without verifying the on-chain type tag.
@@ -4568,6 +4690,8 @@ pub mod kiosk {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(PurchaseCap<T> { id: UID, kiosk_id: ID, item_id: ID });
 
     impl<T> PurchaseCap<T> {
         pub const fn new(id: UID, kiosk_id: ID, item_id: ID, min_price: u64) -> Self {
@@ -4608,6 +4732,11 @@ pub mod kiosk {
         pub item_id: ID,
     }
 
+    impl_getters!(Borrow {
+        kiosk_id: ID,
+        item_id: ID
+    });
+
     /// Rust version of the Move `iota::kiosk::Item` type.
     ///
     /// Dynamic-field key for an item placed into the kiosk.
@@ -4627,6 +4756,8 @@ pub mod kiosk {
         pub id: ID,
     }
 
+    impl_getters!(Item { id: ID });
+
     /// Rust version of the Move `iota::kiosk::Listing` type.
     ///
     /// # BCS
@@ -4645,6 +4776,8 @@ pub mod kiosk {
         pub is_exclusive: bool,
     }
 
+    impl_getters!(Listing { id: ID });
+
     /// Rust version of the Move `iota::kiosk::Lock` type.
     ///
     /// # BCS
@@ -4662,6 +4795,8 @@ pub mod kiosk {
         pub id: ID,
     }
 
+    impl_getters!(Lock { id: ID });
+
     /// Rust version of the Move `iota::kiosk::ItemListed<T>` event.
     #[derive(Clone, Debug, Eq, PartialEq)]
     #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
@@ -4677,6 +4812,8 @@ pub mod kiosk {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(ItemListed<T> { kiosk: ID, id: ID });
 
     impl<T> ItemListed<T> {
         pub const fn new(kiosk: ID, id: ID, price: u64) -> Self {
@@ -4705,6 +4842,8 @@ pub mod kiosk {
         _marker: PhantomData<T>,
     }
 
+    impl_getters!(ItemPurchased<T> { kiosk: ID, id: ID });
+
     impl<T> ItemPurchased<T> {
         pub const fn new(kiosk: ID, id: ID, price: u64) -> Self {
             Self {
@@ -4729,6 +4868,8 @@ pub mod kiosk {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(ItemDelisted<T> { kiosk: ID, id: ID });
 
     impl<T> ItemDelisted<T> {
         pub const fn new(kiosk: ID, id: ID) -> Self {
@@ -4821,6 +4962,8 @@ pub mod transfer_policy {
         _marker: PhantomData<T>,
     }
 
+    impl_getters!(TransferRequest<T> { item: ID, from: ID });
+
     impl<T> TransferRequest<T> {
         pub const fn new(item: ID, paid: u64, from: ID, receipts: VecSet<TypeName>) -> Self {
             Self {
@@ -4850,6 +4993,8 @@ pub mod transfer_policy {
         _marker: PhantomData<T>,
     }
 
+    impl_getters!(TransferPolicy<T> { id: UID, balance: Balance });
+
     impl<T> TransferPolicy<T> {
         pub const fn new(id: UID, balance: Balance<IOTA>, rules: VecSet<TypeName>) -> Self {
             Self {
@@ -4877,6 +5022,8 @@ pub mod transfer_policy {
         _marker: PhantomData<T>,
     }
 
+    impl_getters!(TransferPolicyCap<T> { id: UID, policy_id: ID });
+
     impl<T> TransferPolicyCap<T> {
         pub const fn new(id: UID, policy_id: ID) -> Self {
             Self {
@@ -4902,6 +5049,8 @@ pub mod transfer_policy {
         _marker: PhantomData<T>,
     }
 
+    impl_getters!(TransferPolicyCreated<T> { id: ID });
+
     impl<T> TransferPolicyCreated<T> {
         pub const fn new(id: ID) -> Self {
             Self {
@@ -4923,6 +5072,8 @@ pub mod transfer_policy {
         #[cfg_attr(feature = "serde", serde(skip))]
         _marker: PhantomData<T>,
     }
+
+    impl_getters!(TransferPolicyDestroyed<T> { id: ID });
 
     impl<T> TransferPolicyDestroyed<T> {
         pub const fn new(id: ID) -> Self {

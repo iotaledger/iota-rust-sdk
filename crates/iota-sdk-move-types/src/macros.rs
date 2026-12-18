@@ -1,12 +1,13 @@
 // Copyright (c) 2026 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-//! Internal macros generating the `Object` constructors that every `key` Move-object mirror shares.
+//! Internal macros generating the `Object` constructors that every `key` Move-object mirror shares,
+//! and the getters of the mirrors' `UID`, `ID`, `Balance` and `Supply` fields.
 //!
-//! The mirrors differ only in their type and (for generic mirrors) their single type parameter, so
-//! the [`MoveObject`](crate::MoveObject) impl and the `TryFrom<&Object>` /
-//! `try_from_object_with_type` bodies are otherwise identical boilerplate. `from_bcs` and the field
-//! accessors stay hand-written per type.
+//! For the `Object` constructors, the mirrors differ only in their type and (for generic mirrors)
+//! their single type parameter, so the [`MoveObject`](crate::MoveObject) impl and the
+//! `TryFrom<&Object>` / `try_from_object_with_type` bodies are otherwise identical boilerplate.
+//! `from_bcs` and the other accessors stay hand-written per type.
 //!
 //! The struct tag comes from the [`StructTag`] constructor derived from the mirror's name as
 //! `new_<name:snake>` — the same `paste` snake-casing that generated that constructor in the first
@@ -14,6 +15,36 @@
 //! returns.
 //!
 //! [`StructTag`]: iota_types::StructTag
+
+/// Generate a getter named after each listed field: the object ID by reference for a `UID` or `ID`
+/// field, the amount for a `Balance` or `Supply` field.
+macro_rules! impl_getters {
+    ($ty:ident $(<$($param:ident),+>)? { $($field:ident: $kind:ident),+ $(,)? }) => {
+        impl $(<$($param),+>)? $ty $(<$($param),+>)? {
+            $(impl_getters!(@getter $field $kind);)+
+        }
+    };
+    (@getter $field:ident UID) => {
+        pub fn $field(&self) -> &::iota_types::ObjectId {
+            self.$field.object_id()
+        }
+    };
+    (@getter $field:ident ID) => {
+        pub fn $field(&self) -> &::iota_types::ObjectId {
+            &self.$field.bytes
+        }
+    };
+    (@getter $field:ident Balance) => {
+        pub fn $field(&self) -> u64 {
+            self.$field.value()
+        }
+    };
+    (@getter $field:ident Supply) => {
+        pub fn $field(&self) -> u64 {
+            self.$field.value()
+        }
+    };
+}
 
 /// Generate the [`MoveObject`](crate::MoveObject) impl and the `TryFrom<&Object>` constructor for a
 /// non-generic mirror.

@@ -109,6 +109,8 @@ pub mod nft {
         pub immutable_metadata: Irc27Metadata,
     }
 
+    impl_getters!(Nft { id: UID });
+
     #[cfg(feature = "serde")]
     impl Nft {
         /// Decode an [`Nft`] from BCS bytes without verifying the on-chain type tag.
@@ -152,6 +154,8 @@ pub mod nft_output {
         /// The expiration unlock condition.
         pub expiration_uc: Option<ExpirationUnlockCondition>,
     }
+
+    impl_getters!(NftOutput<T> { id: UID, balance: Balance });
 
     impl<T> NftOutput<T> {
         pub const fn new(
@@ -256,6 +260,8 @@ pub mod basic_output {
         pub sender: Option<Address>,
     }
 
+    impl_getters!(BasicOutput<T> { id: UID, balance: Balance });
+
     impl<T> BasicOutput<T> {
         #[expect(clippy::too_many_arguments)]
         pub const fn new(
@@ -340,6 +346,8 @@ pub mod alias {
         pub immutable_metadata: Option<Vec<u8>>,
     }
 
+    impl_getters!(Alias { id: UID });
+
     #[cfg(feature = "serde")]
     impl Alias {
         /// Decode an [`Alias`] from BCS bytes without verifying the on-chain type tag.
@@ -372,6 +380,8 @@ pub mod alias_output {
         /// A `Bag` of native tokens keyed by stringified asset type.
         pub native_tokens: Bag,
     }
+
+    impl_getters!(AliasOutput<T> { id: UID, balance: Balance });
 
     impl<T> AliasOutput<T> {
         pub const fn new(id: UID, balance: Balance<T>, native_tokens: Bag) -> Self {
