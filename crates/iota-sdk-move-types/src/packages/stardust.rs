@@ -109,7 +109,9 @@ pub mod nft {
         pub immutable_metadata: Irc27Metadata,
     }
 
-    impl_getters!(Nft { id: UID });
+    impl Nft {
+        impl_getters!(id: UID);
+    }
 
     #[cfg(feature = "serde")]
     impl Nft {
@@ -155,8 +157,6 @@ pub mod nft_output {
         pub expiration_uc: Option<ExpirationUnlockCondition>,
     }
 
-    impl_getters!(NftOutput<T> { id: UID, balance: Balance });
-
     impl<T> NftOutput<T> {
         pub const fn new(
             id: UID,
@@ -175,6 +175,8 @@ pub mod nft_output {
                 expiration_uc,
             }
         }
+
+        impl_getters!(id: UID, balance: Balance<T>);
     }
 
     #[cfg(feature = "serde")]
@@ -260,8 +262,6 @@ pub mod basic_output {
         pub sender: Option<Address>,
     }
 
-    impl_getters!(BasicOutput<T> { id: UID, balance: Balance });
-
     impl<T> BasicOutput<T> {
         #[expect(clippy::too_many_arguments)]
         pub const fn new(
@@ -287,6 +287,8 @@ pub mod basic_output {
                 sender,
             }
         }
+
+        impl_getters!(id: UID, balance: Balance<T>);
     }
 
     #[cfg(feature = "serde")]
@@ -346,7 +348,9 @@ pub mod alias {
         pub immutable_metadata: Option<Vec<u8>>,
     }
 
-    impl_getters!(Alias { id: UID });
+    impl Alias {
+        impl_getters!(id: UID);
+    }
 
     #[cfg(feature = "serde")]
     impl Alias {
@@ -381,8 +385,6 @@ pub mod alias_output {
         pub native_tokens: Bag,
     }
 
-    impl_getters!(AliasOutput<T> { id: UID, balance: Balance });
-
     impl<T> AliasOutput<T> {
         pub const fn new(id: UID, balance: Balance<T>, native_tokens: Bag) -> Self {
             Self {
@@ -391,6 +393,8 @@ pub mod alias_output {
                 native_tokens,
             }
         }
+
+        impl_getters!(id: UID, balance: Balance<T>);
     }
 
     #[cfg(feature = "serde")]

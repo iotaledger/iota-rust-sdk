@@ -82,12 +82,6 @@ pub mod staking_pool {
         pub principal: Balance<IOTA>,
     }
 
-    impl_getters!(StakedIota {
-        id: UID,
-        pool_id: ID,
-        principal: Balance
-    });
-
     impl StakedIota {
         pub fn new(
             id: ObjectId,
@@ -106,6 +100,8 @@ pub mod staking_pool {
         pub fn stake_activation_epoch(&self) -> u64 {
             self.stake_activation_epoch
         }
+
+        impl_getters!(id: UID, pool_id: ID, principal: Balance<IOTA>);
     }
 
     #[cfg(feature = "serde")]
@@ -173,11 +169,6 @@ pub mod staking_pool {
         pub extra_fields: Bag,
     }
 
-    impl_getters!(StakingPoolV1 {
-        id: UID,
-        rewards_pool: Balance
-    });
-
     impl StakingPoolV1 {
         #[expect(clippy::too_many_arguments)]
         pub const fn new(
@@ -207,6 +198,8 @@ pub mod staking_pool {
                 extra_fields,
             }
         }
+
+        impl_getters!(id: UID, rewards_pool: Balance<IOTA>);
     }
 
     #[cfg(test)]
@@ -291,8 +284,6 @@ pub mod validator_cap {
         pub authorizer_validator_address: Address,
     }
 
-    impl_getters!(UnverifiedValidatorOperationCap { id: UID });
-
     impl UnverifiedValidatorOperationCap {
         pub const fn new(id: UID, authorizer_validator_address: Address) -> Self {
             Self {
@@ -300,6 +291,8 @@ pub mod validator_cap {
                 authorizer_validator_address,
             }
         }
+
+        impl_getters!(id: UID);
     }
 
     impl_try_from_object!(UnverifiedValidatorOperationCap);
@@ -457,9 +450,9 @@ pub mod validator {
         pub extra_fields: Bag,
     }
 
-    impl_getters!(ValidatorV1 {
-        operation_cap_id: ID
-    });
+    impl ValidatorV1 {
+        impl_getters!(operation_cap_id: ID);
+    }
 
     /// Rust version of the Move `iota_system::validator::StakingRequestEvent` type.
     ///
@@ -484,7 +477,9 @@ pub mod validator {
         pub amount: u64,
     }
 
-    impl_getters!(StakingRequestEvent { pool_id: ID });
+    impl StakingRequestEvent {
+        impl_getters!(pool_id: ID);
+    }
 
     /// Rust version of the Move `iota_system::validator::UnstakingRequestEvent` type.
     ///
@@ -513,7 +508,9 @@ pub mod validator {
         pub reward_amount: u64,
     }
 
-    impl_getters!(UnstakingRequestEvent { pool_id: ID });
+    impl UnstakingRequestEvent {
+        impl_getters!(pool_id: ID);
+    }
 }
 
 /// Types from `0x3::validator_set`.
@@ -658,9 +655,9 @@ pub mod validator_set {
         pub staking_pool_id: ID,
     }
 
-    impl_getters!(ValidatorJoinEvent {
-        staking_pool_id: ID
-    });
+    impl ValidatorJoinEvent {
+        impl_getters!(staking_pool_id: ID);
+    }
 
     /// Rust version of the Move `iota_system::validator_set::ValidatorLeaveEvent` type.
     ///
@@ -683,9 +680,9 @@ pub mod validator_set {
         pub is_voluntary: bool,
     }
 
-    impl_getters!(ValidatorLeaveEvent {
-        staking_pool_id: ID
-    });
+    impl ValidatorLeaveEvent {
+        impl_getters!(staking_pool_id: ID);
+    }
 
     /// Rust version of the Move `iota_system::validator_set::CommitteeValidatorJoinEvent` type.
     ///
@@ -707,9 +704,9 @@ pub mod validator_set {
         pub staking_pool_id: ID,
     }
 
-    impl_getters!(CommitteeValidatorJoinEvent {
-        staking_pool_id: ID
-    });
+    impl CommitteeValidatorJoinEvent {
+        impl_getters!(staking_pool_id: ID);
+    }
 
     /// Rust version of the Move `iota_system::validator_set::CommitteeValidatorLeaveEvent` type.
     ///
@@ -731,9 +728,9 @@ pub mod validator_set {
         pub staking_pool_id: ID,
     }
 
-    impl_getters!(CommitteeValidatorLeaveEvent {
-        staking_pool_id: ID
-    });
+    impl CommitteeValidatorLeaveEvent {
+        impl_getters!(staking_pool_id: ID);
+    }
 }
 
 /// Types from `0x3::iota_system_state_inner`.
@@ -846,10 +843,12 @@ pub mod iota_system_state_inner {
         pub extra_fields: Bag,
     }
 
-    impl_getters!(IotaSystemStateV1 {
-        safe_mode_storage_charges: Balance,
-        safe_mode_computation_rewards: Balance,
-    });
+    impl IotaSystemStateV1 {
+        impl_getters!(
+            safe_mode_storage_charges: Balance<IOTA>,
+            safe_mode_computation_rewards: Balance<IOTA>,
+        );
+    }
 
     /// Rust version of the Move `iota_system::iota_system_state_inner::IotaSystemStateV2` type.
     ///
@@ -892,10 +891,12 @@ pub mod iota_system_state_inner {
         pub extra_fields: Bag,
     }
 
-    impl_getters!(IotaSystemStateV2 {
-        safe_mode_storage_charges: Balance,
-        safe_mode_computation_charges: Balance,
-    });
+    impl IotaSystemStateV2 {
+        impl_getters!(
+            safe_mode_storage_charges: Balance<IOTA>,
+            safe_mode_computation_charges: Balance<IOTA>,
+        );
+    }
 
     #[cfg(feature = "serde")]
     impl IotaSystemStateV2 {
@@ -1019,12 +1020,12 @@ pub mod iota_system {
         pub version: u64,
     }
 
-    impl_getters!(IotaSystemState { id: UID });
-
     impl IotaSystemState {
         pub const fn new(id: UID, version: u64) -> Self {
             Self { id, version }
         }
+
+        impl_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]
@@ -1058,11 +1059,6 @@ pub mod storage_fund {
         pub non_refundable_balance: Balance<IOTA>,
     }
 
-    impl_getters!(StorageFundV1 {
-        total_object_storage_rebates: Balance,
-        non_refundable_balance: Balance,
-    });
-
     impl StorageFundV1 {
         pub const fn new(
             total_object_storage_rebates: Balance<IOTA>,
@@ -1073,6 +1069,11 @@ pub mod storage_fund {
                 non_refundable_balance,
             }
         }
+
+        impl_getters!(
+            total_object_storage_rebates: Balance<IOTA>,
+            non_refundable_balance: Balance<IOTA>,
+        );
     }
 }
 
@@ -1105,12 +1106,12 @@ pub mod timelocked_staking {
         pub label: Option<string::String>,
     }
 
-    impl_getters!(TimelockedStakedIota { id: UID });
-
     impl TimelockedStakedIota {
         pub fn expiration_timestamp_ms(&self) -> u64 {
             self.expiration_timestamp_ms
         }
+
+        impl_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]

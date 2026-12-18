@@ -16,14 +16,9 @@
 //!
 //! [`StructTag`]: iota_types::StructTag
 
-/// Generate a getter named after each listed field: the object ID by reference for a `UID` or `ID`
-/// field, the amount for a `Balance` or `Supply` field.
+/// Generate, inside an `impl` block, a getter named after each listed field: the object ID by
+/// reference for a `UID` or `ID` field, the amount for a `Balance` or `Supply` field.
 macro_rules! impl_getters {
-    ($ty:ident $(<$($param:ident),+>)? { $($field:ident: $kind:ident),+ $(,)? }) => {
-        impl $(<$($param),+>)? $ty $(<$($param),+>)? {
-            $(impl_getters!(@getter $field $kind);)+
-        }
-    };
     (@getter $field:ident UID) => {
         pub fn $field(&self) -> &::iota_types::ObjectId {
             self.$field.object_id()
@@ -43,6 +38,9 @@ macro_rules! impl_getters {
         pub fn $field(&self) -> u64 {
             self.$field.value()
         }
+    };
+    ($($field:ident: $kind:ident $(<$($arg:ty),+>)?),+ $(,)?) => {
+        $(impl_getters!(@getter $field $kind);)+
     };
 }
 
