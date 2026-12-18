@@ -112,6 +112,9 @@ pub enum GraphQLError {
     Query(Vec<QueryError>),
     /// The response body was larger than the client's maximum response size, set with
     /// [`GraphQLClient::with_max_response_size`](crate::GraphQLClient::with_max_response_size).
+    ///
+    /// The server has still processed the request, so a transaction sent for execution may have
+    /// been executed.
     #[error("response body larger than the maximum response size of {limit} bytes")]
     ResponseTooLarge {
         /// The maximum response size, in bytes.

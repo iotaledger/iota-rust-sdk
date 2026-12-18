@@ -242,9 +242,9 @@ impl GraphQLClient {
     }
 
     /// Fail a query with [`GraphQLError::ResponseTooLarge`] once its response body is larger than
-    /// `bytes`. Defaults to 64 MiB. Subscriptions are not affected.
-    pub fn with_max_response_size(mut self, bytes: usize) -> Self {
-        self.max_response_size = bytes;
+    /// `limit` bytes. Defaults to 64 MiB. Subscriptions are not affected.
+    pub fn with_max_response_size(mut self, limit: usize) -> Self {
+        self.max_response_size = limit;
         self
     }
 
@@ -427,16 +427,18 @@ impl GraphQLClient {
 
 async fn read_body(resp: reqwest::Response, limit: usize) -> GraphQLResult<Vec<u8>> {
     let too_large = || GraphQLError::ResponseTooLarge { limit };
-    if resp
-        .content_length()
-        .is_some_and(|len| usize::try_from(len).map_or(true, |len| len > limit))
-    {
+    let declared = resp.content_length();
+    if declared.is_some_and(|len| usize::try_from(len).map_or(true, |len| len > limit)) {
         return Err(too_large());
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let mut resp = resp;
-        let mut body = Vec::new();
+        let mut body = Vec::with_capacity(
+            declared
+                .and_then(|len| usize::try_from(len).ok())
+                .unwrap_or(0),
+        );
         while let Some(chunk) = resp.chunk().await? {
             if body.len() + chunk.len() > limit {
                 return Err(too_large());
@@ -453,7 +455,7 @@ async fn read_body(resp: reqwest::Response, limit: usize) -> GraphQLResult<Vec<u
         if body.len() > limit {
             return Err(too_large());
         }
-        Ok(body.to_vec())
+        Ok(Vec::from(body))
     }
 }
 
@@ -743,11 +745,14 @@ mod tests {
         )
     }
 
-    /// A response without a declared length, so only the bytes read can exceed the limit.
+    /// A response without a declared length, so only the bytes read can exceed the limit. The body
+    /// is sent in two chunks, each within the limit.
     fn chunked(body: &str) -> String {
+        let (first, second) = body.split_at(body.len() / 2);
         format!(
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ntransfer-encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
-            body.len()
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ntransfer-encoding: chunked\r\n\r\n{:x}\r\n{first}\r\n{:x}\r\n{second}\r\n0\r\n\r\n",
+            first.len(),
+            second.len()
         )
     }
 
