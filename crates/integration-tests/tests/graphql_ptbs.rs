@@ -771,16 +771,21 @@ fn gas_owner(effects: &TransactionEffects) -> Owner {
         .owner()
 }
 
-/// The amount goes to the recipient and the rest of both coins stays in the first one.
-#[tokio::test]
-async fn test_send_coins() {
+/// Sends the first `count` coins with an amount: the amount goes to the recipient and the rest
+/// of all coins stays in the first one.
+async fn send_coins_with_amount(count: usize) {
     const AMOUNT: u64 = 1_000_000_000;
 
     let (mut tx, sender, pk, coins) = helper_setup().await;
     let client = tx.get_client().clone();
     let recipient = Address::random();
+    let sent = &coins[..count];
 
-    tx.send_coins([coins[0].id, coins[1].id], recipient, AMOUNT);
+    tx.send_coins(
+        sent.iter().map(|coin| coin.id).collect::<Vec<_>>(),
+        recipient,
+        AMOUNT,
+    );
     successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
 
     assert_eq!(coin_balances(&client, recipient).await, [AMOUNT]);
@@ -788,25 +793,58 @@ async fn test_send_coins() {
     let merged = owned
         .data()
         .iter()
-        .find(|coin| *coin.id() == coins[0].id)
+        .find(|coin| *coin.id() == sent[0].id)
         .expect("the first coin is still owned by the sender");
-    assert_eq!(merged.balance(), coins[0].amount + coins[1].amount - AMOUNT);
-    assert!(owned.data().iter().all(|coin| *coin.id() != coins[1].id));
+    assert_eq!(
+        merged.balance(),
+        sent.iter().map(|coin| coin.amount).sum::<u64>() - AMOUNT
+    );
+    assert!(
+        owned
+            .data()
+            .iter()
+            .all(|coin| sent[1..].iter().all(|merged| *coin.id() != merged.id))
+    );
 }
 
-#[tokio::test]
-async fn test_send_coins_without_amount() {
+/// Sends the first `count` coins without an amount: the recipient gets all of them.
+async fn send_coins_without_amount(count: usize) {
     let (mut tx, _, pk, coins) = helper_setup().await;
     let client = tx.get_client().clone();
     let recipient = Address::random();
+    let sent = &coins[..count];
 
-    tx.send_coins::<_, u64>([coins[0].id, coins[1].id], recipient, None);
+    tx.send_coins::<_, u64>(
+        sent.iter().map(|coin| coin.id).collect::<Vec<_>>(),
+        recipient,
+        None,
+    );
     successful(tx.execute(&pk, WaitForTransaction::Finalized).await);
 
     assert_eq!(
         coin_balances(&client, recipient).await,
-        [coins[0].amount + coins[1].amount]
+        [sent.iter().map(|coin| coin.amount).sum::<u64>()]
     );
+}
+
+#[tokio::test]
+async fn test_send_coins() {
+    send_coins_with_amount(2).await;
+}
+
+#[tokio::test]
+async fn test_send_coins_without_amount() {
+    send_coins_without_amount(2).await;
+}
+
+#[tokio::test]
+async fn test_send_three_coins() {
+    send_coins_with_amount(3).await;
+}
+
+#[tokio::test]
+async fn test_send_three_coins_without_amount() {
+    send_coins_without_amount(3).await;
 }
 
 /// Each payment is a coin of its own, also when two of them go to the same recipient.
