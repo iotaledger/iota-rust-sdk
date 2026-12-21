@@ -50,6 +50,20 @@ impl MultisigVerifier {
         self
     }
 
+    /// Reject a signing secp256r1 or passkey member whose public key is in the SEC1 compact
+    /// encoding (first byte `0x05`), which the network rejects from protocol version 42. Members
+    /// that don't sign are not checked. Passkey members are checked even if the passkey verifier
+    /// doesn't enable this.
+    ///
+    /// Disabled by default.
+    pub fn with_secp256r1_strict_public_keys(self: Arc<Self>, strict: bool) -> Arc<Self> {
+        {
+            let mut lock = self.0.write().expect("error writing to verifier");
+            *lock = std::mem::take(&mut *lock).with_secp256r1_strict_public_keys(strict);
+        }
+        self
+    }
+
     /// Accept passkey members inside a multisig. Disabled by default.
     pub fn with_accept_passkey_in_multisig(self: Arc<Self>, accept: bool) -> Arc<Self> {
         {
@@ -100,9 +114,22 @@ impl UserSignatureVerifier {
         self
     }
 
-    /// Replaces the verifier used for multisig signatures, including the setting from
-    /// `with_reject_partially_signed_mixed_ed25519`. Copies the current settings of
-    /// `multisig_verifier`; later changes to it are not picked up.
+    /// Reject secp256r1 and passkey signatures whose public key is in the SEC1 compact encoding
+    /// (first byte `0x05`), which the network rejects from protocol version 42. Applies to simple,
+    /// passkey and multisig signatures.
+    ///
+    /// Disabled by default.
+    pub fn with_secp256r1_strict_public_keys(self: Arc<Self>, strict: bool) -> Arc<Self> {
+        {
+            let mut lock = self.0.write().expect("error writing to verifier");
+            *lock = std::mem::take(&mut *lock).with_secp256r1_strict_public_keys(strict);
+        }
+        self
+    }
+
+    /// Replaces the verifier used for multisig signatures, including the settings from
+    /// `with_reject_partially_signed_mixed_ed25519` and `with_secp256r1_strict_public_keys`. Copies
+    /// the current settings of `multisig_verifier`; later changes to it are not picked up.
     pub fn with_multisig_verifier(
         self: Arc<Self>,
         multisig_verifier: &MultisigVerifier,
@@ -207,5 +234,29 @@ impl MultisigAggregator {
             .expect("failed to read multisig aggregator")
             .finish()?
             .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::UserSignatureVerifier;
+    use crate::types::signature::UserSignature;
+
+    #[test]
+    fn with_secp256r1_strict_public_keys_mutates_in_place() {
+        // A secp256r1 signature of `[7; 32]` whose public key is in the SEC1 compact encoding.
+        const SIGNATURE: &str = "An9ZevPHVfrE8zk84FC8H86L6asfJexImxjfR0LHNxKXXtk25nAyPmmUubh3iJ55E+gIHbc7q3QSnFGWBSqSdA8Fb/A7lJJBzh2t1DUZ5pYOCoW0GmmgXDKBA6orzhWUyhY=";
+        let message = [7; 32];
+        let signature =
+            UserSignature(iota_sdk::types::UserSignature::from_base64(SIGNATURE).unwrap());
+
+        let verifier = Arc::new(UserSignatureVerifier::new());
+        verifier.verify(&message, &signature).unwrap();
+
+        verifier.clone().with_secp256r1_strict_public_keys(true);
+        let err = verifier.verify(&message, &signature).unwrap_err();
+        assert!(err.to_string().contains("SEC1 compact encoding"), "{err}");
     }
 }
