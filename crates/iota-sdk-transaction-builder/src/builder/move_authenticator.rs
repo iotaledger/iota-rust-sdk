@@ -164,3 +164,192 @@ impl MoveAuthenticatorBuilder {
         .await
     }
 }
+
+#[cfg(all(test, feature = "test-client"))]
+mod tests {
+    use std::collections::HashMap;
+
+    use iota_types::Version;
+
+    use super::*;
+    use crate::{
+        Receiving, RecordingClient, Shared, SharedMut, TestClient, test_utils::ScriptedClient,
+    };
+
+    /// An object [`TestClient`] reports as shared.
+    const ACCOUNT: ObjectId = ObjectId::SYSTEM_STATE;
+
+    fn object_id(seed: u8) -> ObjectId {
+        ObjectId::new([seed; ObjectId::LENGTH])
+    }
+
+    fn shared(object_id: ObjectId, mutable: bool) -> SharedObjectReference {
+        SharedObjectReference {
+            object_id,
+            initial_shared_version: Version::from_u64(1),
+            mutable,
+        }
+    }
+
+    /// The message of the error a call argument is rejected with.
+    async fn rejected_call_arg(
+        client: impl TransactionBuilderLedgerClient,
+        call_args: impl PTBArgumentList,
+    ) -> String {
+        let err = MoveAuthenticatorBuilder::new(ACCOUNT)
+            .call_args(call_args)
+            .finish(client)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, TransactionBuilderError::InvalidMoveAuthArg(_)),
+            "{err}"
+        );
+        err.to_string()
+    }
+
+    #[tokio::test]
+    async fn call_arguments_and_the_account_are_resolved_through_the_client() {
+        let immutable = object_id(1);
+        let client = ScriptedClient {
+            owners: HashMap::from([(immutable, Owner::Immutable)]),
+            ..Default::default()
+        };
+        let immutable_ref = client
+            .object(immutable, None)
+            .await
+            .unwrap()
+            .unwrap()
+            .object_ref();
+
+        let authenticator = MoveAuthenticatorBuilder::new(ACCOUNT)
+            .call_args((immutable, SharedMut(ObjectId::CLOCK), 5u64))
+            .generics::<u64>()
+            .finish(&client)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            authenticator,
+            MoveAuthenticator::V1(MoveAuthenticatorV1::new(
+                vec![
+                    Input::ImmutableOrOwned(immutable_ref),
+                    Input::Shared(shared(ObjectId::CLOCK, true)),
+                    Input::Pure(5u64.to_le_bytes().to_vec()),
+                ],
+                vec![TypeTag::U64],
+                shared(ACCOUNT, false),
+            ))
+        );
+    }
+
+    /// The client's answer replaces the version and digest a reference was given with.
+    #[tokio::test]
+    async fn references_are_refreshed_from_the_client() {
+        let immutable = object_id(1);
+        let client = ScriptedClient {
+            owners: HashMap::from([(immutable, Owner::Immutable)]),
+            ..Default::default()
+        };
+        let current = client
+            .object(immutable, None)
+            .await
+            .unwrap()
+            .unwrap()
+            .object_ref();
+        let stale = ObjectReference::new(
+            immutable,
+            Version::from_u64(99),
+            iota_types::ObjectDigest::ZERO,
+        );
+        let stale_clock = SharedObjectReference {
+            initial_shared_version: Version::from_u64(99),
+            ..shared(ObjectId::CLOCK, true)
+        };
+
+        let authenticator = MoveAuthenticatorBuilder::new(ACCOUNT)
+            .call_args((stale, Input::Shared(stale_clock)))
+            .type_args([TypeTag::Bool])
+            .finish(&client)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            authenticator,
+            MoveAuthenticator::V1(MoveAuthenticatorV1::new(
+                vec![
+                    Input::ImmutableOrOwned(current),
+                    Input::Shared(shared(ObjectId::CLOCK, true)),
+                ],
+                vec![TypeTag::Bool],
+                shared(ACCOUNT, false),
+            ))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_owned_call_argument_is_rejected() {
+        let message = rejected_call_arg(TestClient, [object_id(1)]).await;
+        assert!(message.contains("must not be owned"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn a_shared_call_argument_naming_an_owned_object_is_rejected() {
+        let message = rejected_call_arg(TestClient, [Shared(object_id(1))]).await;
+        assert!(
+            message.contains("was passed as shared, but is not"),
+            "{message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_receiving_call_argument_is_rejected() {
+        let message = rejected_call_arg(TestClient, [Receiving(object_id(1))]).await;
+        assert!(message.contains("must not be receiving"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn a_call_argument_the_client_does_not_know_is_rejected() {
+        let missing = object_id(1);
+        let client = RecordingClient {
+            missing: vec![missing],
+            ..Default::default()
+        };
+        let expected = format!("missing object {missing}");
+
+        let message = rejected_call_arg(&client, [missing]).await;
+        assert!(message.contains(&expected), "{message}");
+        let message = rejected_call_arg(&client, [Shared(missing)]).await;
+        assert!(message.contains(&expected), "{message}");
+    }
+
+    #[tokio::test]
+    async fn an_account_the_client_does_not_know_is_rejected() {
+        let client = RecordingClient {
+            missing: vec![ACCOUNT],
+            ..Default::default()
+        };
+
+        let err = MoveAuthenticatorBuilder::new(ACCOUNT)
+            .finish(client)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, TransactionBuilderError::Input(message)
+                if *message == format!("missing account {ACCOUNT}")),
+            "{err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_account_that_is_not_shared_is_rejected() {
+        let err = MoveAuthenticatorBuilder::new(object_id(1))
+            .finish(TestClient)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, TransactionBuilderError::InvalidMoveAuthAccount(_)),
+            "{err}"
+        );
+    }
+}

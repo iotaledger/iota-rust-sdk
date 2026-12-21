@@ -22,7 +22,7 @@ iota-graphql-client = { workspace = true, features = ["move-types"] }
 iota-grpc-client = { workspace = true, features = ["move-types", "tls-ring", "tls-native-roots"] }
 iota-grpc-types.workspace = true
 iota-move-types.workspace = true
-iota-transaction-builder.workspace = true
+iota-transaction-builder = { workspace = true, features = ["gas-station", "unstable"] }
 iota-types = { workspace = true, features = ["hash", "rand"] }
 
 [lints]

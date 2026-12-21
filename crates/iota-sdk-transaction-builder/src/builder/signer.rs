@@ -187,6 +187,11 @@ mod ledger {
         }
 
         #[tokio::test]
+        async fn asks_the_builder_for_the_objects_of_the_transaction() {
+            sign_parameters(async |signer, _, _| assert!(signer.uses_objects())).await;
+        }
+
+        #[tokio::test]
         async fn blind_signs_without_objects() {
             let parameters = sign_parameters(async |signer, transaction, _| {
                 signer.sign(&transaction).await.unwrap();
@@ -243,7 +248,10 @@ mod tests {
     use iota_types::{Address, Input, ObjectId, ObjectReference, SharedObjectReference, Version};
 
     use super::*;
-    use crate::{RecordingClient, TestClient, TransactionBuilder, TransactionBuilderLedgerClient};
+    use crate::{
+        RecordingClient, TestClient, TransactionBuilder, TransactionBuilderLedgerClient,
+        test_utils::TestSponsor,
+    };
 
     /// Records the objects it is given and returns an arbitrary signature.
     #[derive(Default)]
@@ -333,6 +341,62 @@ mod tests {
         assert!(
             err.to_string().contains(&coin.id().to_string()),
             "error should name the missing object, got: {err}"
+        );
+    }
+
+    /// The gas coins the sponsor puts up are read by the transaction like any other object.
+    #[tokio::test]
+    async fn sponsored_execution_passes_the_gas_coins_of_the_sponsor() {
+        let coin = ObjectId::from_bytes([1; ObjectId::LENGTH]).unwrap();
+        let mut builder = TransactionBuilder::new(Address::ZERO).with_client(TestClient);
+        builder.transfer_objects(Address::new([2; Address::LENGTH]), [coin]);
+
+        let signer = RecordingSigner::default();
+        builder
+            .execute_with_gas_sponsor(&TestSponsor, &signer)
+            .await
+            .unwrap_err();
+
+        let objects = signer.objects.lock().unwrap().take().unwrap();
+        let mut ids = objects.iter().map(Object::id).collect::<Vec<_>>();
+        ids.sort();
+        assert_eq!(ids, [coin, TestSponsor::coin().object_id]);
+    }
+
+    /// The objects are gathered when either signer uses them, and given to both.
+    #[tokio::test]
+    async fn execute_with_sponsor_signer_passes_the_objects_to_a_sponsor_signer_that_uses_them() {
+        let coin = ObjectId::from_bytes([1; ObjectId::LENGTH]).unwrap();
+        let mut builder = TransactionBuilder::new(Address::ZERO).with_client(TestClient);
+        builder.transfer_objects(Address::new([2; Address::LENGTH]), [coin]);
+        builder.sponsor(Address::new([3; Address::LENGTH]));
+
+        let sponsor_signer = RecordingSigner::default();
+        builder
+            .execute_with_sponsor_signer(&Ed25519PrivateKey::new([9; 32]), &sponsor_signer, None)
+            .await
+            .unwrap_err();
+
+        let objects = sponsor_signer.objects.lock().unwrap().take().unwrap();
+        let mut ids = objects.iter().map(Object::id).collect::<Vec<_>>();
+        ids.sort();
+        let gas_coin = ObjectId::from_bytes([0xee; ObjectId::LENGTH]).unwrap();
+        assert_eq!(ids, [coin, gas_coin]);
+    }
+
+    #[tokio::test]
+    async fn a_move_authenticator_signs_as_itself() {
+        let authenticator = crate::MoveAuthenticatorBuilder::new(ObjectId::SYSTEM_STATE)
+            .finish(TestClient)
+            .await
+            .unwrap();
+        let mut builder = TransactionBuilder::new(Address::ZERO);
+        builder.gas_price(1000);
+        let transaction = builder.finish().unwrap();
+
+        assert_eq!(
+            authenticator.sign(&transaction).await.unwrap(),
+            UserSignature::MoveAuthenticator(authenticator)
         );
     }
 

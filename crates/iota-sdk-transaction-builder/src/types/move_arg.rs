@@ -118,3 +118,56 @@ fn u32_as_uleb128(mut value: u32) -> Vec<u8> {
     res.push(value as u8);
     res
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pure_bytes_are_passed_as_they_are() {
+        assert_eq!(PureBytes(vec![1, 2, 3]).pure_bytes().0, [1, 2, 3]);
+    }
+
+    /// A Move `String` is a ULEB128 length followed by the UTF-8 bytes.
+    #[test]
+    fn strings_are_length_prefixed_utf8() {
+        let expected = [4, b'i', b'o', b't', b'a'];
+        let owned = "iota".to_owned();
+        assert_eq!("iota".pure_bytes().0, expected);
+        assert_eq!((&owned).pure_bytes().0, expected);
+        assert_eq!(owned.pure_bytes().0, expected);
+    }
+
+    /// A digest is a `vector<u8>`: its length followed by its 32 bytes.
+    #[test]
+    fn digests_are_length_prefixed_bytes() {
+        let digest = Digest::new([7; 32]);
+        let expected = [vec![32], vec![7; 32]].concat();
+        assert_eq!((&digest).pure_bytes().0, expected);
+        assert_eq!(digest.pure_bytes().0, expected);
+    }
+
+    /// A vector is a ULEB128 length followed by its elements, whatever collection they come from.
+    #[test]
+    fn collections_are_length_prefixed_elements() {
+        let expected = [2, 1, 0, 2, 0];
+        assert_eq!([1u16, 2].pure_bytes().0, expected);
+        assert_eq!([1u16, 2].as_slice().pure_bytes().0, expected);
+        assert_eq!(vec![1u16, 2].pure_bytes().0, expected);
+        assert_eq!(vec!["a", "bc"].pure_bytes().0, [2, 1, b'a', 2, b'b', b'c']);
+    }
+
+    #[test]
+    fn options_are_a_flag_followed_by_the_value() {
+        assert_eq!(Some(5u16).pure_bytes().0, [1, 5, 0]);
+        assert_eq!(None::<u16>.pure_bytes().0, [0]);
+    }
+
+    /// A length of 128 or more takes more than one ULEB128 byte.
+    #[test]
+    fn long_vector_lengths_take_several_bytes() {
+        let bytes = vec![7u8; 300].pure_bytes().0;
+        assert_eq!(bytes[..2], [0xac, 0x02]);
+        assert_eq!(bytes[2..], [7; 300]);
+    }
+}

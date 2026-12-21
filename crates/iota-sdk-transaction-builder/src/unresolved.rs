@@ -523,3 +523,144 @@ impl From<iota_types::Argument> for Argument {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use iota_types::{Address, ObjectDigest, ProgrammableTransaction, TransactionKind, Version};
+
+    use super::*;
+    use crate::TransactionBuilder;
+
+    fn object_id(seed: u8) -> ObjectId {
+        ObjectId::new([seed; ObjectId::LENGTH])
+    }
+
+    fn identifier(name: &str) -> Identifier {
+        Identifier::new(name).unwrap()
+    }
+
+    /// A transaction holding a command of every kind is unchanged by converting it to a builder
+    /// and back.
+    #[test]
+    fn every_command_kind_round_trips_through_the_builder() {
+        use iota_types::{Argument as Arg, Command as Cmd};
+
+        let ptb = ProgrammableTransaction {
+            inputs: vec![
+                iota_types::Input::pure(&1u64),
+                iota_types::Input::pure(&Address::new([7; Address::LENGTH])),
+            ],
+            commands: vec![
+                Cmd::new_split_coins(Arg::Gas, vec![Arg::Input(0)]),
+                Cmd::new_move_call(
+                    object_id(2),
+                    identifier("coin"),
+                    identifier("value"),
+                    vec![TypeTag::U64],
+                    vec![Arg::Result(0)],
+                ),
+                Cmd::new_make_move_vector(Some(TypeTag::U64), vec![Arg::Input(0), Arg::Result(1)]),
+                Cmd::new_publish(vec![vec![1, 2]], vec![object_id(3)]),
+                Cmd::new_upgrade(
+                    vec![vec![3]],
+                    vec![object_id(3)],
+                    object_id(4),
+                    Arg::Result(1),
+                ),
+                Cmd::new_merge_coins(Arg::Gas, vec![Arg::NestedResult(0, 0)]),
+                Cmd::new_transfer_objects(vec![Arg::Result(3)], Arg::Input(1)),
+            ],
+        };
+
+        let mut builder =
+            TransactionBuilder::try_from_programmable_transaction(ptb.clone()).unwrap();
+        builder.gas_price(1000);
+        let transaction = builder.finish().unwrap();
+
+        assert_eq!(transaction.as_v1().kind, TransactionKind::Programmable(ptb));
+    }
+
+    #[test]
+    fn commands_give_back_what_they_were_constructed_from() {
+        let move_call = MoveCall::new(
+            object_id(1),
+            identifier("coin"),
+            identifier("value"),
+            vec![TypeTag::U64],
+            vec![Argument::Gas],
+        );
+        assert_eq!(*move_call.package(), object_id(1));
+        assert_eq!(move_call.module().as_str(), "coin");
+        assert_eq!(move_call.function().as_str(), "value");
+        assert_eq!(move_call.type_arguments(), [TypeTag::U64]);
+        assert!(matches!(move_call.arguments(), [Argument::Gas]));
+
+        let upgrade = Upgrade::new(
+            vec![vec![1]],
+            vec![object_id(2)],
+            object_id(3),
+            Argument::Result(4),
+        );
+        assert_eq!(upgrade.modules(), [vec![1]]);
+        assert_eq!(upgrade.dependencies(), [object_id(2)]);
+        assert_eq!(*upgrade.package(), object_id(3));
+        assert!(matches!(upgrade.ticket(), Argument::Result(4)));
+
+        let vector = MakeMoveVector::new(Some(TypeTag::Bool), vec![Argument::Input(5)]);
+        assert_eq!(vector.type_tag(), Some(&TypeTag::Bool));
+        assert!(matches!(vector.elements(), [Argument::Input(5)]));
+
+        let transfer = TransferObjects::new(vec![Argument::NestedResult(6, 7)], Argument::Input(8));
+        assert!(matches!(transfer.objects(), [Argument::NestedResult(6, 7)]));
+        assert!(matches!(transfer.address(), Argument::Input(8)));
+
+        let split = SplitCoins::new(Argument::Gas, vec![Argument::Input(9)]);
+        assert!(matches!(split.coin(), Argument::Gas));
+        assert!(matches!(split.amounts(), [Argument::Input(9)]));
+
+        let merge = MergeCoins::new(Argument::Input(10), vec![Argument::Input(11)]);
+        assert!(matches!(merge.coin(), Argument::Input(10)));
+        assert!(matches!(merge.coins_to_merge(), [Argument::Input(11)]));
+
+        let publish = Publish::new(vec![vec![12]], vec![object_id(13)]);
+        assert_eq!(publish.modules(), [vec![12]]);
+        assert_eq!(publish.dependencies(), [object_id(13)]);
+    }
+
+    /// An input names its object whether it still holds an id or already a reference.
+    #[test]
+    fn inputs_report_their_kind_gas_flag_and_object() {
+        let reference = ObjectReference::new(
+            object_id(1),
+            Version::from_u64(2),
+            ObjectDigest::new([3; 32]),
+        );
+        let shared = SharedObjectReference {
+            object_id: object_id(1),
+            initial_shared_version: Version::from_u64(2),
+            mutable: true,
+        };
+        for kind in [
+            InputKind::ImmutableOrOwned(object_id(1)),
+            InputKind::Shared {
+                object_id: object_id(1),
+                mutable: false,
+            },
+            InputKind::Receiving(object_id(1)),
+            InputKind::Input(iota_types::Input::ImmutableOrOwned(reference)),
+            InputKind::Input(iota_types::Input::Receiving(reference)),
+            InputKind::Input(iota_types::Input::Shared(shared)),
+        ] {
+            let input = Input::new(kind.clone(), true);
+            assert_eq!(input.kind(), &kind);
+            assert!(input.is_gas());
+            assert_eq!(input.object_id(), Some(&object_id(1)), "{kind:?}");
+            assert_eq!(kind.object_id(), Some(object_id(1)), "{kind:?}");
+        }
+
+        let pure = Input::new(InputKind::Input(iota_types::Input::pure(&1u64)), false);
+        assert!(!pure.is_gas());
+        assert_eq!(pure.object_id(), None);
+        assert_eq!(pure.kind().object_id(), None);
+    }
+}
