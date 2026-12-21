@@ -129,16 +129,34 @@ jobs:
       - prepare-source-archive
       - prepare-libraries-archives
     steps:
+      - name: Generate a GitHub App token for iota-sdk-go
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.IOTA_GH_APP_ID }}
+          private-key: ${{ secrets.IOTA_GH_APP_PRIVATE_KEY }}
+          owner: iotaledger
+          repositories: iota-sdk-go
+          permission-contents: write
+
+      - name: Checkout iota-rust-sdk scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+          sparse-checkout: .github
+
       - name: Checkout iota-sdk-go
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: iotaledger/iota-sdk-go
-          ssh-key: ${{ secrets.SSH_PRIVATE_KEY_FOR_GO_SDK }}
+          token: ${{ steps.app-token.outputs.token }}
+          path: iota-sdk-go
           fetch-depth: 0
 
       - name: Download source and libraries archives
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
+          path: iota-sdk-go
           merge-multiple: true
 
       - name: Set version to input or release tag
@@ -152,12 +170,12 @@ jobs:
           version="${version#v}" # Remove leading 'v' if present
           echo "version=$version" >> $GITHUB_OUTPUT
 
+      # Committing through the API with the App token has GitHub sign the commit
       - name: Tag the Go SDK
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ steps.set-version.outputs.version }}
+        working-directory: iota-sdk-go
         run: |
-          git config --global user.email github-actions@github.com
-          git config --global user.name github-actions
           git add .
-          git commit -m "Update Go SDK to version v${{ steps.set-version.outputs.version }}"
-          git push
-          git tag v${{ steps.set-version.outputs.version }} -m "v${{ steps.set-version.outputs.version }}"
-          git push --tags
+          "$GITHUB_WORKSPACE/.github/push_signed_commit.sh" iotaledger/iota-sdk-go "Update Go SDK to version v$VERSION" "v$VERSION"
