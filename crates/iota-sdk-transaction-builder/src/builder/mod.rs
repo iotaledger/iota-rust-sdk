@@ -1641,8 +1641,11 @@ impl<C, L> TransactionBuilder<C, L> {
 }
 
 impl<C: TransactionBuilderLedgerClient, L> TransactionBuilder<C, L> {
-    /// Add gas coins that will be consumed. If no gas coins are provided, the client will set a
-    /// default list owned by the sender.
+    /// Add gas coins that will be consumed. If no gas coins are provided, the builder selects the
+    /// gas coins owned by the sponsor, or by the sender when there is no sponsor, up to the
+    /// protocol's limit on gas objects. Coins that a command takes by id are left out, and the
+    /// selected coins are merged into one during execution. Building the transaction fails if no
+    /// gas coin is left to select.
     ///
     /// A gas coin is paid as gas instead of being passed as an input, so it cannot also be passed
     /// to a command — building the transaction fails if one is. The exception is transferring every
@@ -1836,9 +1839,12 @@ impl<C: TransactionBuilderLedgerClient, L> TransactionBuilder<C, L> {
                 cursor = page.next_cursor;
             }
 
+            span.record("gas_objects", selected.len());
+            if selected.is_empty() {
+                return Err(TransactionBuilderError::NoGasCoin { owner });
+            }
             // Add all selected coins as gas inputs (without early break): the extra balance gets
             // consolidated by gas smashing during execution.
-            span.record("gas_objects", selected.len());
             for (_, obj) in selected {
                 self.set_input(
                     InputKind::Input(iota_types::Input::ImmutableOrOwned(obj.object_ref())),

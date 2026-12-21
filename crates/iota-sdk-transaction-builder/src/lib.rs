@@ -385,6 +385,25 @@ mod tests {
     }
 
     #[cfg(feature = "test-client")]
+    #[tokio::test]
+    async fn transferring_the_only_gas_coin_fails_gas_selection() {
+        // TestClient serves this coin as the sender's only gas coin.
+        let only_coin =
+            iota_types::ObjectId::from_bytes([0xee; iota_types::ObjectId::LENGTH]).unwrap();
+        let sender: Address = "0xc574ea804d9c1a27c886312e96c0e2c9cfd71923ebaeb3000d04b5e65fca2793"
+            .parse()
+            .unwrap();
+        let mut builder = TransactionBuilder::new(sender).with_client(crate::TestClient);
+        builder.transfer_objects(Address::ZERO, [only_coin]);
+
+        let err = builder.finish().await.unwrap_err();
+        assert!(
+            matches!(err, crate::error::TransactionBuilderError::NoGasCoin { owner } if owner == sender),
+            "{err}"
+        );
+    }
+
+    #[cfg(feature = "test-client")]
     mod ledger_client {
         use iota_types::{Object, ObjectId, StructTag, Version};
 
