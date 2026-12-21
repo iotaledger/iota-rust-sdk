@@ -30,6 +30,18 @@ impl PasskeyVerifier {
         self
     }
 
+    /// Reject a public key in the SEC1 compact encoding (first byte `0x05`), which the network
+    /// rejects from protocol version 42.
+    ///
+    /// Disabled by default.
+    pub fn with_secp256r1_strict_public_keys(self: Arc<Self>, strict: bool) -> Arc<Self> {
+        {
+            let mut lock = self.0.write().expect("error writing to verifier");
+            *lock = std::mem::take(&mut *lock).with_secp256r1_strict_public_keys(strict);
+        }
+        self
+    }
+
     pub fn verify(&self, message: &[u8], authenticator: &PasskeyAuthenticator) -> Result<()> {
         Ok(self
             .0

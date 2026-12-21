@@ -4,7 +4,7 @@
 
 use iota_types::{
     Address, MultisigAggregatedSignature, MultisigCommittee, MultisigMemberSignature, PublicKey,
-    SignatureScheme, UserSignature,
+    SignatureScheme, SimpleSignature, UserSignature,
     crypto::{MULTISIG_COMMITTEE_SIZE_MAX, MultisigError, ThresholdUnit},
 };
 
@@ -18,6 +18,8 @@ pub struct MultisigVerifier {
     accept_passkey_in_multisig: bool,
     additional_multisig_checks: bool,
     reject_partially_signed_mixed_ed25519: bool,
+    #[cfg(feature = "secp256r1")]
+    secp256r1_strict_public_keys: bool,
 }
 
 impl Default for MultisigVerifier {
@@ -29,6 +31,8 @@ impl Default for MultisigVerifier {
             accept_passkey_in_multisig: false,
             additional_multisig_checks: false,
             reject_partially_signed_mixed_ed25519: true,
+            #[cfg(feature = "secp256r1")]
+            secp256r1_strict_public_keys: false,
         }
     }
 }
@@ -107,8 +111,13 @@ impl MultisigVerifier {
             (
                 PublicKey::Secp256r1(r1_public_key),
                 MultisigMemberSignature::Secp256r1(r1_signature),
-            ) => crate::secp256r1::Secp256r1VerifyingKey::new(r1_public_key)?
-                .verify(message, r1_signature),
+            ) => {
+                if self.secp256r1_strict_public_keys {
+                    crate::secp256r1::reject_compact_encoding(r1_public_key)?;
+                }
+                crate::secp256r1::Secp256r1VerifyingKey::new(r1_public_key)?
+                    .verify(message, r1_signature)
+            }
             #[cfg(not(feature = "passkey"))]
             (PublicKey::Passkey(_), MultisigMemberSignature::Passkey(_)) => Err(
                 SignatureError::from_source("support for passkey is not enabled"),
@@ -118,7 +127,10 @@ impl MultisigVerifier {
                 PublicKey::Passkey(passkey_public_key),
                 MultisigMemberSignature::Passkey(passkey_authenticator),
             ) => {
-                let passkey_verifier = self.passkey_verifier().cloned().unwrap_or_default();
+                let mut passkey_verifier = self.passkey_verifier().cloned().unwrap_or_default();
+                if self.secp256r1_strict_public_keys {
+                    passkey_verifier = passkey_verifier.with_secp256r1_strict_public_keys(true);
+                }
 
                 // verify that the member public key and the authenticator's key match
                 if passkey_public_key != &passkey_authenticator.public_key() {
@@ -142,6 +154,20 @@ impl MultisigVerifier {
             signature.validate_allow_partially_signed_mixed_ed25519()
         }
         .map_err(|e| SignatureError::from_source(format!("invalid multisig: {e}")))
+    }
+}
+
+#[cfg(feature = "secp256r1")]
+impl MultisigVerifier {
+    /// Reject a signing secp256r1 or passkey member whose public key is in the SEC1 compact
+    /// encoding (first byte `0x05`), which the network rejects from protocol version 42. Members
+    /// that don't sign are not checked. Passkey members are checked even if the passkey verifier
+    /// set with `with_passkey_verifier` doesn't enable this.
+    ///
+    /// Disabled by default.
+    pub fn with_secp256r1_strict_public_keys(mut self, strict: bool) -> Self {
+        self.secp256r1_strict_public_keys = strict;
+        self
     }
 }
 
@@ -255,6 +281,8 @@ pub struct UserSignatureVerifier {
     multisig_verifier: MultisigVerifier,
     #[cfg(feature = "passkey")]
     passkey_verifier: Option<crate::passkey::PasskeyVerifier>,
+    #[cfg(feature = "secp256r1")]
+    secp256r1_strict_public_keys: bool,
 }
 
 impl UserSignatureVerifier {
@@ -286,6 +314,24 @@ impl UserSignatureVerifier {
     }
 }
 
+#[cfg(feature = "secp256r1")]
+impl UserSignatureVerifier {
+    /// Reject secp256r1 and passkey signatures whose public key is in the SEC1 compact encoding
+    /// (first byte `0x05`), which the network rejects from protocol version 42. Applies to simple
+    /// and passkey signatures, and through
+    /// [`MultisigVerifier::with_secp256r1_strict_public_keys`] to multisig signatures.
+    ///
+    /// Disabled by default. [`Self::with_multisig_verifier`] replaces the setting for multisig
+    /// signatures.
+    pub fn with_secp256r1_strict_public_keys(mut self, strict: bool) -> Self {
+        self.secp256r1_strict_public_keys = strict;
+        self.multisig_verifier = self
+            .multisig_verifier
+            .with_secp256r1_strict_public_keys(strict);
+        self
+    }
+}
+
 #[cfg(feature = "passkey")]
 impl UserSignatureVerifier {
     /// The verifier used for direct passkey signatures. Passkey members of a multisig are checked
@@ -307,12 +353,23 @@ impl UserSignatureVerifier {
     }
 }
 
+impl Verifier<SimpleSignature> for UserSignatureVerifier {
+    fn verify(&self, message: &[u8], signature: &SimpleSignature) -> Result<(), SignatureError> {
+        #[cfg(feature = "secp256r1")]
+        if self.secp256r1_strict_public_keys
+            && let SimpleSignature::Secp256r1 { public_key, .. } = signature
+        {
+            crate::secp256r1::reject_compact_encoding(public_key)?;
+        }
+
+        crate::simple::SimpleVerifier.verify(message, signature)
+    }
+}
+
 impl Verifier<UserSignature> for UserSignatureVerifier {
     fn verify(&self, message: &[u8], signature: &UserSignature) -> Result<(), SignatureError> {
         match signature {
-            UserSignature::Simple(signature) => {
-                crate::simple::SimpleVerifier.verify(message, signature)
-            }
+            UserSignature::Simple(signature) => self.verify(message, signature),
             UserSignature::Multisig(signature) => self.multisig_verifier.verify(message, signature),
             #[cfg(not(feature = "passkey"))]
             UserSignature::PasskeyAuthenticator(_) => Err(SignatureError::from_source(
@@ -321,11 +378,13 @@ impl Verifier<UserSignature> for UserSignatureVerifier {
             // A configured verifier may also check the signer's address; the default one only
             // checks the signature.
             #[cfg(feature = "passkey")]
-            UserSignature::PasskeyAuthenticator(authenticator) => self
-                .passkey_verifier()
-                .cloned()
-                .unwrap_or_default()
-                .verify(message, authenticator),
+            UserSignature::PasskeyAuthenticator(authenticator) => {
+                let mut passkey_verifier = self.passkey_verifier().cloned().unwrap_or_default();
+                if self.secp256r1_strict_public_keys {
+                    passkey_verifier = passkey_verifier.with_secp256r1_strict_public_keys(true);
+                }
+                passkey_verifier.verify(message, authenticator)
+            }
             UserSignature::MoveAuthenticator(_) => Err(SignatureError::from_source(
                 "move authenticators cannot be verified",
             )),
@@ -489,8 +548,8 @@ mod tests {
 
     use super::{MultisigAggregator, MultisigVerifier, UserSignatureVerifier};
     use crate::{
-        IotaSigner, IotaVerifier, ed25519::Ed25519PrivateKey, secp256k1::Secp256k1PrivateKey,
-        secp256r1::Secp256r1PrivateKey,
+        IotaSigner, IotaVerifier, Signer, Verifier, ed25519::Ed25519PrivateKey,
+        secp256k1::Secp256k1PrivateKey, secp256r1::Secp256r1PrivateKey,
     };
 
     /// Three deterministic private keys, one per supported signature scheme.
@@ -1105,5 +1164,128 @@ mod tests {
             MultisigAggregatedSignature::new(vec![sig0, sig1, sig2], committee).unwrap(),
         );
         strict.verify_personal_message(&msg, &full).unwrap();
+    }
+
+    fn assert_compact_encoding_error(error: crate::SignatureError) {
+        assert!(
+            error.to_string().contains("SEC1 compact encoding"),
+            "expected a compact encoding error, got {error}"
+        );
+    }
+
+    /// A simple secp256r1 signature with a public key in the compact encoding is rejected only by a
+    /// strict [`UserSignatureVerifier`].
+    #[test]
+    fn user_signature_verifier_rejects_compact_secp256r1_key_only_when_strict() {
+        let (private_key, compact_public_key) = crate::secp256r1::compact_encoding_test_key();
+        let digest = [7; 32];
+        let signature = UserSignature::Simple(iota_types::SimpleSignature::Secp256r1 {
+            signature: private_key.sign(&digest),
+            public_key: compact_public_key,
+        });
+
+        UserSignatureVerifier::new()
+            .verify(&digest, &signature)
+            .unwrap();
+        assert_compact_encoding_error(
+            UserSignatureVerifier::new()
+                .with_secp256r1_strict_public_keys(true)
+                .verify(&digest, &signature)
+                .unwrap_err(),
+        );
+
+        let signature = private_key.sign(&digest);
+        UserSignatureVerifier::new()
+            .with_secp256r1_strict_public_keys(true)
+            .verify(&digest, &UserSignature::Simple(signature))
+            .unwrap();
+    }
+
+    /// A strict [`MultisigVerifier`] rejects a secp256r1 member in the compact encoding only if it
+    /// signs.
+    #[test]
+    fn verify_rejects_signing_compact_secp256r1_member_only_when_strict() {
+        let (_k0, k1, _k2) = test_keys();
+        let (r1, compact_public_key) = crate::secp256r1::compact_encoding_test_key();
+        let committee = MultisigCommittee::new(
+            vec![
+                MultisigMember::new(PublicKey::Secp256r1(compact_public_key), 1),
+                MultisigMember::new(PublicKey::Secp256k1(k1.public_key()), 1),
+            ],
+            1,
+        )
+        .unwrap();
+        let digest = [7; 32];
+
+        let signed_by_compact_member = MultisigAggregatedSignature::new_unchecked(
+            vec![MultisigMemberSignature::Secp256r1(r1.sign(&digest))],
+            0b01,
+            committee.clone(),
+        );
+        MultisigVerifier::new()
+            .verify(&digest, &signed_by_compact_member)
+            .unwrap();
+        assert_compact_encoding_error(
+            MultisigVerifier::new()
+                .with_secp256r1_strict_public_keys(true)
+                .verify(&digest, &signed_by_compact_member)
+                .unwrap_err(),
+        );
+
+        let signed_by_other_member = MultisigAggregatedSignature::new_unchecked(
+            vec![MultisigMemberSignature::Secp256k1(k1.sign(&digest))],
+            0b10,
+            committee,
+        );
+        MultisigVerifier::new()
+            .with_secp256r1_strict_public_keys(true)
+            .verify(&digest, &signed_by_other_member)
+            .unwrap();
+    }
+
+    /// A strict [`MultisigVerifier`] rejects a signing passkey member in the compact encoding, even
+    /// with a passkey verifier that is not strict, and a strict [`UserSignatureVerifier`] passes
+    /// the option to both.
+    #[cfg(feature = "passkey")]
+    #[test]
+    fn verify_rejects_compact_passkey_key_when_strict() {
+        let (private_key, compact_public_key) = crate::secp256r1::compact_encoding_test_key();
+        let digest = [7; 32];
+        let authenticator =
+            crate::passkey::test_authenticator(&private_key, compact_public_key, &digest);
+        let committee = MultisigCommittee::new(
+            vec![MultisigMember::new(
+                PublicKey::Passkey(authenticator.public_key()),
+                1,
+            )],
+            1,
+        )
+        .unwrap();
+        let multisig = UserSignature::Multisig(MultisigAggregatedSignature::new_unchecked(
+            vec![MultisigMemberSignature::Passkey(authenticator.clone())],
+            0b1,
+            committee,
+        ));
+        let passkey = UserSignature::PasskeyAuthenticator(authenticator);
+
+        let multisig_verifier = MultisigVerifier::new()
+            .with_accept_passkey_in_multisig(true)
+            .with_passkey_verifier(crate::passkey::PasskeyVerifier::new());
+        multisig_verifier.verify(&digest, &multisig).unwrap();
+        assert_compact_encoding_error(
+            multisig_verifier
+                .clone()
+                .with_secp256r1_strict_public_keys(true)
+                .verify(&digest, &multisig)
+                .unwrap_err(),
+        );
+
+        let verifier = UserSignatureVerifier::new().with_multisig_verifier(multisig_verifier);
+        verifier.verify(&digest, &multisig).unwrap();
+        verifier.verify(&digest, &passkey).unwrap();
+
+        let verifier = verifier.with_secp256r1_strict_public_keys(true);
+        assert_compact_encoding_error(verifier.verify(&digest, &multisig).unwrap_err());
+        assert_compact_encoding_error(verifier.verify(&digest, &passkey).unwrap_err());
     }
 }

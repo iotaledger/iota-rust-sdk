@@ -434,6 +434,43 @@ impl Verifier<UserSignature> for Secp256r1Verifier {
 
 crate::impl_iota_verifier!(Secp256r1Verifier);
 
+/// Errors if `public_key` is in the SEC1 compact encoding (first byte `0x05`).
+// TODO: use `Secp256r1PublicKey::from_bytes_strict` once the fastcrypto dependency has it.
+pub(crate) fn reject_compact_encoding(
+    public_key: &Secp256r1PublicKey,
+) -> Result<(), SignatureError> {
+    const SEC1_COMPACT_TAG: u8 = 0x05;
+
+    if public_key.bytes().first() == Some(&SEC1_COMPACT_TAG) {
+        return Err(SignatureError::from_source(
+            "secp256r1 public key in the SEC1 compact encoding",
+        ));
+    }
+
+    Ok(())
+}
+
+/// A private key and its public key in the SEC1 compact encoding, which fastcrypto decodes to the
+/// same point, so signatures of the key verify against it.
+#[cfg(test)]
+pub(crate) fn compact_encoding_test_key() -> (Secp256r1PrivateKey, Secp256r1PublicKey) {
+    (1..=u8::MAX)
+        .find_map(|seed| {
+            let private_key = Secp256r1PrivateKey::new([seed; 32]).ok()?;
+            let mut bytes = private_key.public_key().into_bytes();
+            bytes[0] = 0x05;
+            let public_key = Secp256r1PublicKey::new(bytes);
+
+            let signature: Secp256r1Signature = private_key.sign(b"compact");
+            Secp256r1VerifyingKey::new(&public_key)
+                .ok()?
+                .verify(b"compact", &signature)
+                .ok()?;
+            Some((private_key, public_key))
+        })
+        .expect("half of all keys have a valid compact encoding")
+}
+
 #[cfg(test)]
 mod tests {
     use iota_types::{PersonalMessage, PublicKey};

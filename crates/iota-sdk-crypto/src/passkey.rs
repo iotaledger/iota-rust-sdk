@@ -12,6 +12,7 @@ use crate::{IotaVerifier, SignatureError, Verifier, secp256r1::Secp256r1Verifyin
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PasskeyVerifier {
     address: Option<Address>,
+    secp256r1_strict_public_keys: bool,
 }
 
 impl PasskeyVerifier {
@@ -21,6 +22,15 @@ impl PasskeyVerifier {
 
     pub fn with_address(mut self, address: Address) -> Self {
         self.address = Some(address);
+        self
+    }
+
+    /// Reject a public key in the SEC1 compact encoding (first byte `0x05`), which the network
+    /// rejects from protocol version 42.
+    ///
+    /// Disabled by default.
+    pub fn with_secp256r1_strict_public_keys(mut self, strict: bool) -> Self {
+        self.secp256r1_strict_public_keys = strict;
         self
     }
 }
@@ -44,6 +54,10 @@ impl Verifier<PasskeyAuthenticator> for PasskeyVerifier {
         else {
             return Err(SignatureError::from_source("not a secp256r1 signature"));
         };
+
+        if self.secp256r1_strict_public_keys {
+            crate::secp256r1::reject_compact_encoding(&public_key)?;
+        }
 
         if message != authenticator.challenge() {
             return Err(SignatureError::from_source(
@@ -116,6 +130,38 @@ fn check_public_key(
     Ok(())
 }
 
+/// A passkey authenticator for `challenge`, signed by `private_key` and carrying `public_key`.
+#[cfg(test)]
+pub(crate) fn test_authenticator(
+    private_key: &crate::secp256r1::Secp256r1PrivateKey,
+    public_key: iota_types::Secp256r1PublicKey,
+    challenge: &[u8],
+) -> PasskeyAuthenticator {
+    use base64ct::Encoding;
+    use sha2::Digest;
+
+    use crate::Signer;
+
+    let authenticator_data = vec![0; 37];
+    let client_data_json = format!(
+        r#"{{"type":"webauthn.get","challenge":"{}","origin":"http://localhost"}}"#,
+        base64ct::Base64UrlUnpadded::encode_string(challenge)
+    );
+    let mut signed_message = authenticator_data.clone();
+    signed_message.extend_from_slice(&sha2::Sha256::digest(client_data_json.as_bytes()));
+    let signature: iota_types::Secp256r1Signature = private_key.sign(&signed_message);
+
+    PasskeyAuthenticator::new(
+        authenticator_data,
+        client_data_json,
+        SimpleSignature::Secp256r1 {
+            signature,
+            public_key,
+        },
+    )
+    .unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use iota_types::{PublicKey, Secp256r1PublicKey, Transaction};
@@ -158,5 +204,31 @@ mod tests {
         other_public_key
             .verify_transaction(&transaction, &signature)
             .unwrap_err();
+    }
+
+    #[test]
+    fn rejects_compact_public_key_only_when_strict() {
+        let (private_key, compact_public_key) = crate::secp256r1::compact_encoding_test_key();
+        let challenge = [7; 32];
+        let authenticator = test_authenticator(&private_key, compact_public_key, &challenge);
+
+        PasskeyVerifier::new()
+            .verify(&challenge, &authenticator)
+            .unwrap();
+
+        let error = PasskeyVerifier::new()
+            .with_secp256r1_strict_public_keys(true)
+            .verify(&challenge, &authenticator)
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("SEC1 compact encoding"),
+            "expected a compact encoding error, got {error}"
+        );
+
+        let authenticator = test_authenticator(&private_key, private_key.public_key(), &challenge);
+        PasskeyVerifier::new()
+            .with_secp256r1_strict_public_keys(true)
+            .verify(&challenge, &authenticator)
+            .unwrap();
     }
 }
