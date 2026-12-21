@@ -25,6 +25,10 @@ pub enum TransactionBuilderError {
         transferred: ObjectId,
         missing: ObjectId,
     },
+    #[error(
+        "{owner} owns no gas coin that can pay for the transaction; coins that a command takes by id are not used as gas"
+    )]
+    NoGasCoin { owner: Address },
     #[error("only one command can transfer the gas coin")]
     GasCoinTransferredMoreThanOnce,
     #[error("Missing transaction for digest {0}")]
