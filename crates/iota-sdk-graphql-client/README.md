@@ -53,9 +53,10 @@ let http = reqwest::Client::builder()
 let client = Client::new_with_reqwest_client("https://graphql.testnet.iota.cafe", http)?;
 ```
 
-Such a client has none of this crate's own defaults: no user agent (`USER_AGENT`
-is exported if you want it) and no bundled roots, so it trusts whatever your
-`reqwest` features chose. An HTTP-only build has nothing to install, since
+Such a client has none of this crate's own HTTP defaults: no user agent
+(`USER_AGENT` is exported if you want it) and no bundled roots, so it trusts
+whatever your `reqwest` features chose. The maximum response size still applies
+(see `GraphQLClient::with_max_response_size`). An HTTP-only build has nothing to install, since
 `reqwest` is built without TLS and its builder needs no provider; reaching
 `https://` from one means enabling a provider feature here, or turning on
 `reqwest`'s TLS in your own manifest.

@@ -110,6 +110,16 @@ pub enum GraphQLError {
     /// subscription errors.
     #[error("query error: [{}]", display_graphql_errors(.0))]
     Query(Vec<QueryError>),
+    /// The response body was larger than the client's maximum response size, set with
+    /// [`GraphQLClient::with_max_response_size`](crate::GraphQLClient::with_max_response_size).
+    ///
+    /// The server has still processed the request, so a transaction sent for execution may have
+    /// been executed.
+    #[error("response body larger than the maximum response size of {limit} bytes")]
+    ResponseTooLarge {
+        /// The maximum response size, in bytes.
+        limit: usize,
+    },
     /// The response carried neither data nor errors.
     #[error("empty response: the server returned neither data nor errors")]
     EmptyResponse,
