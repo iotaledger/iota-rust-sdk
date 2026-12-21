@@ -250,12 +250,62 @@ impl GraphQLClient {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use iota_types::CheckpointDigest;
+    use iota_types::{CheckpointDigest, CheckpointSummary};
+    use serde_json::json;
 
-    use crate::test_utils::{
-        assert_backward_page, assert_default_page, assert_forward_page, backward_page,
-        forward_page, scripted, sent_variables, service_config_body,
+    use crate::{
+        GraphQLError,
+        test_utils::{
+            arbitrary, assert_backward_page, assert_connection_page_info, assert_default_page,
+            assert_forward_page, backward_page, base64_bcs, connection, forward_page, scripted,
+            sent_variables, service_config_body, two_arbitrary,
+        },
     };
+
+    #[tokio::test]
+    async fn checkpoints_decodes_the_page() {
+        let summaries: [CheckpointSummary; 2] = two_arbitrary();
+        let body = json!({ "data": { "checkpoints": connection(vec![
+            json!({ "bcs": base64_bcs(&summaries[0]) }),
+            json!({ "bcs": base64_bcs(&summaries[1]) }),
+        ]) } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.checkpoints().await
+        })
+        .await;
+        let page = page.unwrap();
+        assert_eq!(page.data(), summaries);
+        assert_connection_page_info(page.page_info());
+    }
+
+    #[tokio::test]
+    async fn checkpoints_rejects_a_checkpoint_without_bcs() {
+        let summary: CheckpointSummary = arbitrary();
+        let body = json!({ "data": { "checkpoints": connection(vec![
+            json!({ "bcs": base64_bcs(&summary) }),
+            json!({ "bcs": null }),
+        ]) } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.checkpoints().await
+        })
+        .await;
+        assert!(matches!(
+            page,
+            Err(GraphQLError::EmptyResponseField("checkpoint bcs"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn checkpoints_decodes_an_empty_page() {
+        let body = json!({ "data": { "checkpoints": connection(vec![]) } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.checkpoints().await
+        })
+        .await;
+        let page = page.unwrap();
+        assert!(page.is_empty());
+        assert_connection_page_info(page.page_info());
+    }
 
     #[tokio::test]
     async fn checkpoints_without_setters_send_the_max_page_size_forward() {

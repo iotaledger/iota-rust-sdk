@@ -151,11 +151,50 @@ pub(crate) fn arbitrary<T: proptest::arbitrary::Arbitrary>() -> T {
         .current()
 }
 
+pub(crate) fn two_arbitrary<T>() -> [T; 2]
+where
+    T: proptest::arbitrary::Arbitrary + PartialEq + std::fmt::Debug,
+{
+    use proptest::strategy::{Strategy, ValueTree};
+
+    let mut runner = proptest::test_runner::TestRunner::deterministic();
+    let mut draw = || {
+        proptest::arbitrary::any::<T>()
+            .new_tree(&mut runner)
+            .unwrap()
+            .current()
+    };
+    let values = [draw(), draw()];
+    assert_ne!(values[0], values[1]);
+    values
+}
+
 /// The BCS bytes of `value`, Base64-encoded as the server sends them.
 pub(crate) fn base64_bcs<T: serde::Serialize>(value: &T) -> String {
     use base64ct::Encoding;
 
     base64ct::Base64::encode_string(&bcs::to_bytes(value).unwrap())
+}
+
+/// A connection holding `nodes`, whose page info differs from the default in every field, so a
+/// query that drops it decodes a different page.
+pub(crate) fn connection(nodes: Vec<serde_json::Value>) -> serde_json::Value {
+    serde_json::json!({
+        "pageInfo": {
+            "hasPreviousPage": true,
+            "hasNextPage": true,
+            "startCursor": "start",
+            "endCursor": "end",
+        },
+        "nodes": nodes,
+    })
+}
+
+pub(crate) fn assert_connection_page_info(page_info: &crate::query_types::PageInfo) {
+    assert!(page_info.has_previous_page);
+    assert!(page_info.has_next_page);
+    assert_eq!(page_info.start_cursor.as_deref(), Some("start"));
+    assert_eq!(page_info.end_cursor.as_deref(), Some("end"));
 }
 
 pub(crate) fn forward_page() -> crate::PaginationFilter {

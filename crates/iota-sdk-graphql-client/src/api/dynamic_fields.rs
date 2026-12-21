@@ -211,11 +211,70 @@ impl GraphQLClient {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use iota_types::{ObjectId, TypeTag};
+    use iota_types::{Address, ObjectId, TypeTag};
+    use serde_json::json;
 
-    use crate::test_utils::{
-        assert_backward_page, assert_forward_page, backward_page, forward_page, sent_variables,
+    use crate::{
+        DynamicFieldName, DynamicFieldOutput, DynamicFieldValue,
+        test_utils::{
+            assert_backward_page, assert_connection_page_info, assert_forward_page, backward_page,
+            base64_bcs, connection, forward_page, scripted, sent_variables, service_config_body,
+        },
     };
+
+    fn u64_field(name: u64, value: u64) -> (serde_json::Value, DynamicFieldOutput) {
+        let node = json!({
+            "name": { "type": { "repr": "u64" }, "bcs": base64_bcs(&name), "json": name.to_string() },
+            "value": {
+                "__typename": "MoveValue",
+                "type": { "repr": "u64" },
+                "bcs": base64_bcs(&value),
+                "json": value.to_string(),
+            },
+        });
+        let output = DynamicFieldOutput {
+            name: DynamicFieldName {
+                type_tag: TypeTag::U64,
+                bcs: bcs::to_bytes(&name).unwrap(),
+                json: Some(json!(name.to_string())),
+            },
+            value: Some(DynamicFieldValue {
+                type_tag: TypeTag::U64,
+                bcs: bcs::to_bytes(&value).unwrap(),
+            }),
+            value_as_json: Some(json!(value.to_string())),
+        };
+        (node, output)
+    }
+
+    #[tokio::test]
+    async fn dynamic_fields_decodes_the_page() {
+        let (first_node, first) = u64_field(1, 10);
+        let (second_node, second) = u64_field(2, 20);
+        let body = json!({ "data": { "owner": {
+            "dynamicFields": connection(vec![first_node, second_node]),
+        } } });
+        let (_, page) = scripted(vec![service_config_body(50), body], |client| async move {
+            client.dynamic_fields(Address::STD).await
+        })
+        .await;
+        let page = page.unwrap();
+        assert_eq!(page.data(), [first, second]);
+        assert_connection_page_info(page.page_info());
+    }
+
+    #[tokio::test]
+    async fn dynamic_fields_of_an_unknown_owner_is_an_empty_page() {
+        let (_, page) = scripted(
+            vec![
+                service_config_body(50),
+                json!({ "data": { "owner": null } }),
+            ],
+            |client| async move { client.dynamic_fields(Address::STD).await },
+        )
+        .await;
+        assert!(page.unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn dynamic_field_getters_send_the_address_and_name() {
