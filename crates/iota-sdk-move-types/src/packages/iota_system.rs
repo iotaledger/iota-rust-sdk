@@ -97,21 +97,11 @@ pub mod staking_pool {
             }
         }
 
-        pub fn id(&self) -> &ObjectId {
-            self.id.object_id()
-        }
-
-        pub fn pool_id(&self) -> &ObjectId {
-            &self.pool_id.bytes
-        }
-
         pub fn stake_activation_epoch(&self) -> u64 {
             self.stake_activation_epoch
         }
 
-        pub fn principal(&self) -> u64 {
-            self.principal.value()
-        }
+        def_id_amount_getters!(id: UID, pool_id: ID, principal: Balance<IOTA>);
     }
 
     #[cfg(feature = "serde")]
@@ -208,6 +198,8 @@ pub mod staking_pool {
                 extra_fields,
             }
         }
+
+        def_id_amount_getters!(id: UID, rewards_pool: Balance<IOTA>);
     }
 
     #[cfg(test)]
@@ -299,6 +291,8 @@ pub mod validator_cap {
                 authorizer_validator_address,
             }
         }
+
+        def_id_amount_getters!(id: UID);
     }
 
     impl_try_from_object!(UnverifiedValidatorOperationCap);
@@ -456,6 +450,10 @@ pub mod validator {
         pub extra_fields: Bag,
     }
 
+    impl ValidatorV1 {
+        def_id_amount_getters!(operation_cap_id: ID);
+    }
+
     /// Rust version of the Move `iota_system::validator::StakingRequestEvent` type.
     ///
     /// # BCS
@@ -477,6 +475,10 @@ pub mod validator {
         pub epoch: u64,
         #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
         pub amount: u64,
+    }
+
+    impl StakingRequestEvent {
+        def_id_amount_getters!(pool_id: ID);
     }
 
     /// Rust version of the Move `iota_system::validator::UnstakingRequestEvent` type.
@@ -504,6 +506,10 @@ pub mod validator {
         pub principal_amount: u64,
         #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
         pub reward_amount: u64,
+    }
+
+    impl UnstakingRequestEvent {
+        def_id_amount_getters!(pool_id: ID);
     }
 }
 
@@ -649,6 +655,10 @@ pub mod validator_set {
         pub staking_pool_id: ID,
     }
 
+    impl ValidatorJoinEvent {
+        def_id_amount_getters!(staking_pool_id: ID);
+    }
+
     /// Rust version of the Move `iota_system::validator_set::ValidatorLeaveEvent` type.
     ///
     /// # BCS
@@ -668,6 +678,10 @@ pub mod validator_set {
         pub validator_address: Address,
         pub staking_pool_id: ID,
         pub is_voluntary: bool,
+    }
+
+    impl ValidatorLeaveEvent {
+        def_id_amount_getters!(staking_pool_id: ID);
     }
 
     /// Rust version of the Move `iota_system::validator_set::CommitteeValidatorJoinEvent` type.
@@ -690,6 +704,10 @@ pub mod validator_set {
         pub staking_pool_id: ID,
     }
 
+    impl CommitteeValidatorJoinEvent {
+        def_id_amount_getters!(staking_pool_id: ID);
+    }
+
     /// Rust version of the Move `iota_system::validator_set::CommitteeValidatorLeaveEvent` type.
     ///
     /// # BCS
@@ -708,6 +726,10 @@ pub mod validator_set {
         pub epoch: u64,
         pub validator_address: Address,
         pub staking_pool_id: ID,
+    }
+
+    impl CommitteeValidatorLeaveEvent {
+        def_id_amount_getters!(staking_pool_id: ID);
     }
 }
 
@@ -821,6 +843,13 @@ pub mod iota_system_state_inner {
         pub extra_fields: Bag,
     }
 
+    impl IotaSystemStateV1 {
+        def_id_amount_getters!(
+            safe_mode_storage_charges: Balance<IOTA>,
+            safe_mode_computation_rewards: Balance<IOTA>,
+        );
+    }
+
     /// Rust version of the Move `iota_system::iota_system_state_inner::IotaSystemStateV2` type.
     ///
     /// Evolves [`IotaSystemStateV1`]: adds `safe_mode_computation_charges_burned` (to support
@@ -860,6 +889,13 @@ pub mod iota_system_state_inner {
         #[cfg_attr(feature = "serde", serde(with = "iota_types::ReadableDisplay"))]
         pub epoch_start_timestamp_ms: u64,
         pub extra_fields: Bag,
+    }
+
+    impl IotaSystemStateV2 {
+        def_id_amount_getters!(
+            safe_mode_storage_charges: Balance<IOTA>,
+            safe_mode_computation_charges: Balance<IOTA>,
+        );
     }
 
     #[cfg(feature = "serde")]
@@ -988,6 +1024,8 @@ pub mod iota_system {
         pub const fn new(id: UID, version: u64) -> Self {
             Self { id, version }
         }
+
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]
@@ -1031,13 +1069,16 @@ pub mod storage_fund {
                 non_refundable_balance,
             }
         }
+
+        def_id_amount_getters!(
+            total_object_storage_rebates: Balance<IOTA>,
+            non_refundable_balance: Balance<IOTA>,
+        );
     }
 }
 
 /// Types from `0x3::timelocked_staking`.
 pub mod timelocked_staking {
-    use iota_types::ObjectId;
-
     use super::staking_pool::StakedIota;
     use crate::{iota_framework::object::UID, move_stdlib::string};
 
@@ -1066,13 +1107,11 @@ pub mod timelocked_staking {
     }
 
     impl TimelockedStakedIota {
-        pub fn id(&self) -> &ObjectId {
-            self.id.object_id()
-        }
-
         pub fn expiration_timestamp_ms(&self) -> u64 {
             self.expiration_timestamp_ms
         }
+
+        def_id_amount_getters!(id: UID);
     }
 
     #[cfg(feature = "serde")]

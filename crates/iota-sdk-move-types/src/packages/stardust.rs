@@ -109,6 +109,10 @@ pub mod nft {
         pub immutable_metadata: Irc27Metadata,
     }
 
+    impl Nft {
+        def_id_amount_getters!(id: UID);
+    }
+
     #[cfg(feature = "serde")]
     impl Nft {
         /// Decode an [`Nft`] from BCS bytes without verifying the on-chain type tag.
@@ -171,6 +175,8 @@ pub mod nft_output {
                 expiration_uc,
             }
         }
+
+        def_id_amount_getters!(id: UID, balance: Balance<T>);
     }
 
     #[cfg(feature = "serde")]
@@ -281,6 +287,8 @@ pub mod basic_output {
                 sender,
             }
         }
+
+        def_id_amount_getters!(id: UID, balance: Balance<T>);
     }
 
     #[cfg(feature = "serde")]
@@ -340,6 +348,10 @@ pub mod alias {
         pub immutable_metadata: Option<Vec<u8>>,
     }
 
+    impl Alias {
+        def_id_amount_getters!(id: UID);
+    }
+
     #[cfg(feature = "serde")]
     impl Alias {
         /// Decode an [`Alias`] from BCS bytes without verifying the on-chain type tag.
@@ -381,6 +393,8 @@ pub mod alias_output {
                 native_tokens,
             }
         }
+
+        def_id_amount_getters!(id: UID, balance: Balance<T>);
     }
 
     #[cfg(feature = "serde")]
