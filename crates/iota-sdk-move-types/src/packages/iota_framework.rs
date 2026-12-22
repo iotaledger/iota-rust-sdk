@@ -3005,7 +3005,7 @@ pub mod public_key {
 
 /// Types from `0x2::builtin_authenticator_functions`.
 pub mod builtin_authenticator_functions {
-    use iota_types::ObjectId;
+    use iota_types::{Identifier, ObjectId};
 
     use super::{
         authenticator_function::AuthenticatorFunctionRefV1, object::ID, public_key::PublicKey,
@@ -3090,16 +3090,20 @@ pub mod builtin_authenticator_functions {
         dummy_field: bool,
     }
 
-    const MODULE_NAME: &[u8] = b"builtin_authenticator_functions";
-    const FUNCTION_V1_NAME: &[u8] = b"builtin_authenticator_v1";
+    /// Name of the Move module that holds the built-in authenticator.
+    pub const BUILTIN_AUTHENTICATOR_FUNCTIONS_MODULE_NAME: Identifier =
+        Identifier::from_static("builtin_authenticator_functions");
+
+    /// Name of the Move function of the built-in authenticator.
+    pub const BUILTIN_AUTHENTICATOR_FUNCTION_V1_NAME: &str = "builtin_authenticator_v1";
 
     /// Returns the reference to the built-in authenticator, the value the Move
     /// `builtin_authenticator_functions::builtin_authenticator_function_ref_v1` function returns.
     pub fn builtin_authenticator_function_ref_v1<Account>() -> AuthenticatorFunctionRefV1<Account> {
         AuthenticatorFunctionRefV1::new(
             ID::new(ObjectId::FRAMEWORK),
-            ascii::String::new(MODULE_NAME.to_vec()),
-            ascii::String::new(FUNCTION_V1_NAME.to_vec()),
+            ascii::String::new(BUILTIN_AUTHENTICATOR_FUNCTIONS_MODULE_NAME.as_str().into()),
+            ascii::String::new(BUILTIN_AUTHENTICATOR_FUNCTION_V1_NAME.into()),
         )
     }
 
@@ -3109,8 +3113,12 @@ pub mod builtin_authenticator_functions {
         authenticator_function_ref: &AuthenticatorFunctionRefV1<Account>,
     ) -> bool {
         authenticator_function_ref.package == ID::new(ObjectId::FRAMEWORK)
-            && authenticator_function_ref.module_name.bytes == MODULE_NAME
-            && authenticator_function_ref.function_name.bytes == FUNCTION_V1_NAME
+            && authenticator_function_ref.module_name.bytes
+                == BUILTIN_AUTHENTICATOR_FUNCTIONS_MODULE_NAME
+                    .as_str()
+                    .as_bytes()
+            && authenticator_function_ref.function_name.bytes
+                == BUILTIN_AUTHENTICATOR_FUNCTION_V1_NAME.as_bytes()
     }
 
     #[cfg(test)]
