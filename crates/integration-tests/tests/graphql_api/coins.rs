@@ -2,105 +2,157 @@
 // Modifications Copyright (c) 2026 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-use futures::StreamExt;
-use iota_graphql_client::faucet::FaucetClient;
-use iota_types::{Address, Ed25519PublicKey, StructTag};
-use tokio::time;
+use std::collections::HashSet;
 
-use crate::{network, test_client};
+use iota_types::{ObjectId, ObjectType, StructTag, TypeTag, framework::Coin};
 
-/// Number of coins expected from a faucet request.
-const NUM_COINS_FROM_FAUCET: usize = 5;
+use crate::{
+    Account, backward, collect, faucet_coins, forward, forward_pages, graphql_client, is_localnet,
+    unknown_coin_type,
+};
 
-#[tokio::test]
-async fn test_coins_query() {
-    let client = test_client();
-    client
-        .coins(Address::STD)
-        .await
-        .map_err(|e| format!("Coins query failed for {} network: Error {e}", network()))
-        .unwrap();
+fn id_and_balance(coins: &[Coin]) -> HashSet<(ObjectId, u64)> {
+    coins
+        .iter()
+        .map(|coin| (*coin.id(), coin.balance()))
+        .collect()
 }
 
 #[tokio::test]
-async fn test_coins_stream() {
-    let client = test_client();
-    // The testnet and devnet faucets are web-only and expose no programmatic gas endpoint, so this
-    // test can only fund an address on localnet.
-    if network() != "local" {
+async fn coins_match_the_faucet() {
+    // The faucet is only reachable on localnet.
+    if !is_localnet() {
         return;
     }
-    let faucet = FaucetClient::new_localnet();
-    let key = Ed25519PublicKey::random();
-    let address = key.derive_address();
-    faucet
-        .request_and_wait_for_finalized(address, &client)
-        .await
-        .unwrap();
+    let account = Account::funded().await;
+    let client = graphql_client();
+    let expected = faucet_coins(&account.coins);
 
-    const MAX_RETRIES: u32 = 10;
-    const RETRY_DELAY: time::Duration = time::Duration::from_secs(1);
-
-    // Retry until the expected number of coins is streamed. Indexer lag can return a successful
-    // but incomplete page, so retry on a low count as well as on a stream error, re-counting
-    // from scratch each attempt.
-    let mut num_coins = 0;
-    for attempt in 0..MAX_RETRIES {
-        num_coins = 0;
-        let mut stream = client.coins(address).stream();
-        let mut errored = false;
-        while let Some(result) = stream.next().await {
-            match result {
-                Ok(_) => num_coins += 1,
-                Err(_) => {
-                    errored = true;
-                    break;
-                }
-            }
-        }
-
-        if !errored && num_coins >= NUM_COINS_FROM_FAUCET {
-            break;
-        }
-        if attempt < MAX_RETRIES - 1 {
-            time::sleep(RETRY_DELAY).await;
-        }
+    let coins = client.coins(account.address).await.unwrap();
+    assert_eq!(coins.data().len(), expected.len());
+    assert_eq!(id_and_balance(coins.data()), expected);
+    for coin in coins.data() {
+        assert_eq!(coin.coin_type(), &TypeTag::from(StructTag::new_gas()));
     }
 
-    assert!(
-        num_coins >= NUM_COINS_FROM_FAUCET,
-        "expected at least {NUM_COINS_FROM_FAUCET} coins for {address}, got {num_coins}"
+    let iota_coins = client
+        .coins(account.address)
+        .coin_type(StructTag::new_gas())
+        .await
+        .unwrap();
+    assert_eq!(id_and_balance(iota_coins.data()), expected);
+
+    let gas_coins = client.gas_coins(account.address).await.unwrap();
+    assert_eq!(id_and_balance(gas_coins.data()), expected);
+
+    let other_coins = client
+        .coins(account.address)
+        .coin_type(unknown_coin_type())
+        .await
+        .unwrap();
+    assert!(other_coins.is_empty(), "found coins of another type");
+}
+
+#[tokio::test]
+async fn coins_paginate_and_stream() {
+    // The faucet is only reachable on localnet.
+    if !is_localnet() {
+        return;
+    }
+    let account = Account::funded().await;
+    let client = graphql_client();
+    let expected = faucet_coins(&account.coins);
+
+    let pages = forward_pages(2, |pagination| {
+        client.coins(account.address).pagination(pagination)
+    })
+    .await;
+    assert_eq!(pages.len(), account.coins.len().div_ceil(2));
+    let paged: Vec<_> = pages.into_iter().flatten().collect();
+    assert_eq!(paged.len(), expected.len());
+    assert_eq!(id_and_balance(&paged), expected);
+
+    // The streams cross the same pages, in each direction.
+    let ids: Vec<_> = paged.iter().map(|coin| *coin.id()).collect();
+    let streamed = collect(
+        client
+            .coins(account.address)
+            .pagination(forward(2, None))
+            .stream(),
+    )
+    .await;
+    assert_eq!(
+        streamed.iter().map(|coin| *coin.id()).collect::<Vec<_>>(),
+        ids
+    );
+    let streamed = collect(
+        client
+            .gas_coins(account.address)
+            .pagination(backward(2, None))
+            .stream(),
+    )
+    .await;
+    assert_eq!(
+        streamed.iter().map(|coin| *coin.id()).collect::<Vec<_>>(),
+        ids.into_iter().rev().collect::<Vec<_>>()
     );
 }
 
 #[tokio::test]
-async fn test_coin_metadata_query() {
-    let client = test_client();
-    client
+async fn coin_metadata_describes_iota() {
+    let client = graphql_client();
+    let metadata = client
         .coin_metadata(StructTag::new_gas())
         .await
-        .map_err(|e| {
-            format!(
-                "Coin metadata query failed for {} network: Error: {e}",
-                network()
-            )
-        })
         .unwrap()
         .unwrap();
+    assert_eq!(metadata.name.as_deref(), Some("IOTA"));
+    assert_eq!(metadata.symbol.as_deref(), Some("IOTA"));
+    assert_eq!(metadata.decimals, Some(9));
+
+    // The address is the one of the metadata object.
+    let object = client.object(metadata.address).await.unwrap().unwrap();
+    let ObjectType::Struct(object_type) = object.object_type() else {
+        panic!("the coin metadata is a package");
+    };
+    assert_eq!(
+        object_type,
+        format!("0x2::coin::CoinMetadata<{}>", StructTag::new_gas())
+            .parse()
+            .unwrap()
+    );
+
+    let unknown = client.coin_metadata(unknown_coin_type()).await.unwrap();
+    assert!(unknown.is_none());
 }
 
 #[tokio::test]
-async fn test_total_supply() {
-    let client = test_client();
-    client
+async fn total_supply_is_the_supply_of_the_coin_metadata() {
+    let client = graphql_client();
+    // The supply changes at epoch boundaries, so read it on both sides of the query.
+    let supply = || async {
+        let metadata = client
+            .coin_metadata(StructTag::new_gas())
+            .await
+            .unwrap()
+            .unwrap();
+        u64::try_from(metadata.supply.unwrap()).unwrap()
+    };
+    let before = supply().await;
+    let total_supply = client
         .total_supply(StructTag::new_gas())
         .await
-        .map_err(|e| {
-            format!(
-                "Total supply query failed for {} network. Error: {e}",
-                network()
-            )
-        })
         .unwrap()
         .unwrap();
+    let after = supply().await;
+
+    assert!(total_supply > 0);
+    assert!(
+        total_supply == before || total_supply == after,
+        "{total_supply} is neither {before} nor {after}"
+    );
+    assert_eq!(
+        client.total_supply(unknown_coin_type()).await.unwrap(),
+        None
+    );
 }
