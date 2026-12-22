@@ -44,12 +44,13 @@ macro_rules! field_mask {
 /// sub-fields, and every ordinary path is subsumed by the `"*"` wildcard. Exact duplicates are also
 /// removed.
 ///
-/// A path that names a server-rendered field ([`field::SERVER_RENDERED_FIELD_NAMES`]) in any
-/// component is **not** subsumed by its parent: the server renders these only when named
-/// explicitly, so `"output_objects,output_objects.json"` keeps both paths. Matching any component
-/// (not just the leaf) also keeps a sub-path into one, such as `"output_objects.display.fields"`,
-/// in step with [`field::FieldMaskTree`]. Within the response messages a read mask selects, these
-/// names belong only to the server-rendered fields, so no ordinary path is caught.
+/// A path that names a server-rendered or map field ([`field::EXPLICIT_ONLY_FIELD_NAMES`]) in any
+/// component is **not** subsumed by its parent: the server returns these only when named
+/// explicitly, so `"output_objects,output_objects.json"` and
+/// `"protocol_config,protocol_config.feature_flags"` keep both paths. Matching any component (not
+/// just the leaf) also keeps a sub-path into one, such as `"output_objects.display.fields"`, in
+/// step with [`field::FieldMaskTree`]. Within the response messages a read mask selects, these
+/// names belong only to those fields, so no ordinary path is caught.
 ///
 /// # Examples
 /// ```
@@ -65,6 +66,10 @@ macro_rules! field_mask {
 /// assert_eq!(
 ///     field_mask_normalize("output_objects,output_objects.display.fields"),
 ///     "output_objects,output_objects.display.fields"
+/// );
+/// assert_eq!(
+///     field_mask_normalize("protocol_config,protocol_config.feature_flags"),
+///     "protocol_config,protocol_config.feature_flags"
 /// );
 /// // The `*` wildcard subsumes ordinary siblings, in either order...
 /// assert_eq!(field_mask_normalize("*,reference"), "*");
@@ -85,7 +90,7 @@ pub fn field_mask_normalize(mask: &str) -> String {
     for path in paths {
         let explicit_only = path
             .split(field::FIELD_SEPARATOR)
-            .any(|component| field::SERVER_RENDERED_FIELD_NAMES.contains(&component));
+            .any(|component| field::EXPLICIT_ONLY_FIELD_NAMES.contains(&component));
         let subsumed = result.iter().any(|&kept| {
             path == kept
                 || (!explicit_only
