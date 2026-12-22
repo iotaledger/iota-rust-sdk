@@ -248,10 +248,19 @@ impl GraphQLClient {
     ///
     /// # Example
     ///
-    /// ```rust,ignore
-    /// let filter = ObjectFilter::default().with_owner(Address::from_str("test").unwrap());
+    /// ```no_run
+    /// # use std::str::FromStr;
+    /// # use iota_sdk_graphql_client::{GraphQLClient, query_types::ObjectFilter};
+    /// # use iota_types::Address;
+    /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    /// let client = GraphQLClient::new_testnet()?;
+    /// let owner =
+    ///     Address::from_str("0xda1820edf693ee32b5729907b9b2ec8e64980ee8c008c17e89cfb4e5ecd72151")?;
+    /// let filter = ObjectFilter::default().with_owner(owner);
     ///
-    /// let owned_objects = client.objects().filter(filter).await;
+    /// let owned_objects = client.objects().filter(filter).await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn objects(&self) -> ListObjectsQuery {
         ListObjectsQuery::new(self.clone())

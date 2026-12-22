@@ -15,7 +15,10 @@ use crate::ResponseExt;
 ///
 /// # Example
 ///
-/// ```ignore
+/// ```no_run
+/// # use iota_sdk_grpc_client::{GrpcClient, ResponseExt};
+/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+/// let client = GrpcClient::new_testnet()?;
 /// let response = client.health().await?;
 ///
 /// // Access body fields
@@ -27,6 +30,8 @@ use crate::ResponseExt;
 ///
 /// // Extract just the body if you don't need metadata
 /// let body = response.into_inner();
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Clone, Debug)]
 pub struct MetadataEnvelope<T> {

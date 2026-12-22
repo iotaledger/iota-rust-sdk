@@ -21,5 +21,13 @@ proc-macro2.workspace = true
 quote.workspace = true
 syn.workspace = true
 
+[dev-dependencies]
+# external dependencies
+serde = { workspace = true, features = ["derive"] }
+
+# internal dependencies
+# No version, as `iota-sdk-types` depends on this crate and is published after it.
+iota-sdk-types = { path = "../iota-sdk-types", features = ["serde"] }
+
 [lints]
 workspace = true

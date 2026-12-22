@@ -144,11 +144,18 @@ impl GraphQLClient {
     ///
     /// # Example
     ///
-    /// ```rust,ignore
+    /// ```no_run
+    /// # use iota_move_types::iota_system::staking_pool::StakedIota;
+    /// # use iota_sdk_graphql_client::{GraphQLClient, MoveObjectFilter, OwnedMoveObject, Page};
+    /// # use iota_types::Address;
+    /// # async fn example(address: Address) -> Result<(), Box<dyn std::error::Error>> {
+    /// let client = GraphQLClient::new_testnet()?;
     /// let staked: Page<OwnedMoveObject<StakedIota>> = client
     ///     .move_objects()
     ///     .filter(MoveObjectFilter::default().with_owner(address))
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn move_objects<T: MoveObject>(&self) -> ListMoveObjectsQuery<T> {
         ListMoveObjectsQuery {

@@ -159,15 +159,19 @@ impl GraphQLClient {
     /// [`type_arguments`](MoveViewCallQuery::type_arguments).
     ///
     /// # Example
-    /// ```rust,ignore
+    /// ```no_run
+    /// # use std::str::FromStr;
+    /// # use iota_sdk_graphql_client::GraphQLClient;
+    /// # use iota_types::ObjectId;
+    /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    /// let client = GraphQLClient::new_testnet()?;
+    ///
     /// // The `view_demo` package published on testnet, and the shared
     /// // `view_demo::shop::Shop` created when it was published.
-    /// let package = ObjectId::from_str(
-    ///     "0x533074f8e22e8ce1330d7e9d67c18966abb5a3d58dc2e2deea50e50bea4e87f4",
-    /// )?;
-    /// let shop = ObjectId::from_str(
-    ///     "0x9d5ce0da7531d56ffecced5efb7e19ccad0e191071041267cc8134a3e5a6cd20",
-    /// )?;
+    /// let package =
+    ///     ObjectId::from_str("0x533074f8e22e8ce1330d7e9d67c18966abb5a3d58dc2e2deea50e50bea4e87f4")?;
+    /// let shop =
+    ///     ObjectId::from_str("0x9d5ce0da7531d56ffecced5efb7e19ccad0e191071041267cc8134a3e5a6cd20")?;
     ///
     /// // Single argument: wrap in a list or tuple
     /// let result = client
@@ -180,6 +184,8 @@ impl GraphQLClient {
     ///     .move_view_call(package, "shop", "total_revenue")
     ///     .argument(shop)
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// Resolves to a `MoveViewResult` containing either execution results (return values) or an

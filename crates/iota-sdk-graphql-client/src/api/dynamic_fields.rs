@@ -154,15 +154,23 @@ impl GraphQLClient {
     /// This returns [`DynamicFieldOutput`] which contains the name, the value as json, and object.
     ///
     /// # Example
-    /// ```rust,ignore
-    /// 
-    /// let client = iota_graphql_client::GraphQLClient::new_testnet().unwrap();
+    ///
+    /// ```no_run
+    /// # use base64ct::Encoding;
+    /// # use iota_sdk_graphql_client::{BcsName, GraphQLClient};
+    /// # use iota_types::{Address, TypeTag};
+    /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    /// let client = GraphQLClient::new_testnet()?;
     /// let address = Address::SYSTEM_STATE;
-    /// let df = client.dynamic_field(address, TypeTag::U64, 2u64).await.unwrap();
+    /// let df = client.dynamic_field(address, TypeTag::U64, 2u64).await?;
     ///
     /// // alternatively, pass in the bcs bytes
-    /// let bcs = base64ct::Base64::decode_vec("AgAAAAAAAAA=").unwrap();
-    /// let df = client.dynamic_field(address, TypeTag::U64, BcsName(bcs)).await.unwrap();
+    /// let bcs = base64ct::Base64::decode_vec("AgAAAAAAAAA=")?;
+    /// let df = client
+    ///     .dynamic_field(address, TypeTag::U64, BcsName(bcs))
+    ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn dynamic_field(
         &self,
