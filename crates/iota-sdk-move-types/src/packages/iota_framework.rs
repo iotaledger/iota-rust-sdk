@@ -3095,7 +3095,8 @@ pub mod builtin_authenticator_functions {
         Identifier::from_static("builtin_authenticator_functions");
 
     /// Name of the Move function of the built-in authenticator.
-    pub const BUILTIN_AUTHENTICATOR_FUNCTION_V1_NAME: &str = "builtin_authenticator_v1";
+    pub const BUILTIN_AUTHENTICATOR_FUNCTION_V1_NAME: Identifier =
+        Identifier::from_static("builtin_authenticator_v1");
 
     /// Returns the reference to the built-in authenticator, the value the Move
     /// `builtin_authenticator_functions::builtin_authenticator_function_ref_v1` function returns.
@@ -3103,7 +3104,7 @@ pub mod builtin_authenticator_functions {
         AuthenticatorFunctionRefV1::new(
             ID::new(ObjectId::FRAMEWORK),
             ascii::String::new(BUILTIN_AUTHENTICATOR_FUNCTIONS_MODULE_NAME.as_str().into()),
-            ascii::String::new(BUILTIN_AUTHENTICATOR_FUNCTION_V1_NAME.into()),
+            ascii::String::new(BUILTIN_AUTHENTICATOR_FUNCTION_V1_NAME.as_str().into()),
         )
     }
 
@@ -3118,7 +3119,7 @@ pub mod builtin_authenticator_functions {
                     .as_str()
                     .as_bytes()
             && authenticator_function_ref.function_name.bytes
-                == BUILTIN_AUTHENTICATOR_FUNCTION_V1_NAME.as_bytes()
+                == BUILTIN_AUTHENTICATOR_FUNCTION_V1_NAME.as_str().as_bytes()
     }
 
     #[cfg(test)]
