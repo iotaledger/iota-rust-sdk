@@ -132,13 +132,14 @@ impl GrpcClient {
     /// [`call_args`](ViewFunctionCallQuery::call_args) for a function that takes them.
     ///
     /// Returns [`ViewFunctionCallOutputs`] which contains:
+    /// - `result()` - Either of the two below, to handle both in one `match`
     /// - `return_values()` - View function return values in case of success
     /// - `execution_error()` - View function execution error in case of failure
     ///
     /// # Example
     ///
     /// ```no_run
-    /// # use iota_sdk_grpc_client::GrpcClient;
+    /// # use iota_sdk_grpc_client::{GrpcClient, read_mask_fields::ViewFunctionCallField};
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
     /// let client = GrpcClient::new_localnet()?;
     ///
@@ -146,12 +147,16 @@ impl GrpcClient {
     /// let outputs = client
     ///     .view_function_call("0x1234::shop::discounted_price")
     ///     .call_args([serde_json::json!(100), serde_json::json!(25)])
+    ///     // The default mask leaves out the JSON values.
+    ///     .read_mask([
+    ///         ViewFunctionCallField::EXECUTION_RESULT,
+    ///         ViewFunctionCallField::EXECUTION_RESULT_RETURN_VALUES_JSON,
+    ///     ])
     ///     .await?;
     ///
-    /// // The call ran either way; `execution_error` says whether it aborted.
-    /// match outputs.body().return_values() {
-    ///     Some(values) => println!("returned {} value(s)", values.outputs.len()),
-    ///     None => println!("aborted: {:?}", outputs.body().execution_error()),
+    /// match outputs.body().result()? {
+    ///     Ok(values) => println!("returned {:?}", values.json()?),
+    ///     Err(error) => println!("aborted: {error}"),
     /// }
     /// # Ok(())
     /// # }

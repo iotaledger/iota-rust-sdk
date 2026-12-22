@@ -14,12 +14,12 @@
 //! There are two distinct ways a call can not produce a value, and they land in different places:
 //! - the node refuses to run it (not a `#[view]` function, unknown function, wrong argument count)
 //!   — that call's slot holds an `Err`;
-//! - it runs and aborts — that call's slot holds `Ok`, and the abort is read off
-//!   `execution_error()`.
+//! - it runs and aborts — that call's slot holds `Ok`, and the abort is the inner `Err` of
+//!   `result()`.
 
 use eyre::Result;
 use iota_sdk::{
-    grpc_client::GrpcClient,
+    grpc_client::{GrpcClient, read_mask_fields::ViewFunctionCallField},
     grpc_types::{
         proto::json_to_prost_stringify_numbers,
         v1::{command::InputArgument, transaction_execution_service::ViewFunctionCallItem},
@@ -32,6 +32,13 @@ const PACKAGE: &str = "0x533074f8e22e8ce1330d7e9d67c18966abb5a3d58dc2e2deea50e50
 /// A shared `view_demo::shop::Shop` created when the package was published.
 const SHOP: &str = "0x9d5ce0da7531d56ffecced5efb7e19ccad0e191071041267cc8134a3e5a6cd20";
 
+/// The node renders the JSON values only if the read mask names them, so the default mask is not
+/// enough.
+const READ_MASK: [ViewFunctionCallField; 2] = [
+    ViewFunctionCallField::EXECUTION_RESULT,
+    ViewFunctionCallField::EXECUTION_RESULT_RETURN_VALUES_JSON,
+];
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let client = GrpcClient::new_testnet()?;
@@ -40,17 +47,12 @@ async fn main() -> Result<()> {
     let outputs = client
         .view_function_call(format!("{PACKAGE}::shop::discounted_price"))
         .call_args([json!(100), json!(25)])
+        .read_mask(READ_MASK)
         .await?;
 
-    match outputs.body().return_values() {
-        Some(values) => println!(
-            "discounted_price returned {} value(s)",
-            values.outputs.len()
-        ),
-        None => println!(
-            "discounted_price aborted: {:?}",
-            outputs.body().execution_error()
-        ),
+    match outputs.body().result()? {
+        Ok(values) => println!("discounted_price: returned {}", json!(values.json()?)),
+        Err(error) => println!("discounted_price: aborted ({error})"),
     }
 
     // Three calls in one request: the call from above, the same function with a discount over 100%
@@ -70,6 +72,7 @@ async fn main() -> Result<()> {
                 vec![json!(SHOP), json!(5)],
             ),
         ])
+        .read_mask(READ_MASK)
         .await?;
 
     for (call, result) in ["priced", "over-discounted", "record_sale"]
@@ -77,9 +80,9 @@ async fn main() -> Result<()> {
         .zip(results.body())
     {
         match result {
-            Ok(outputs) => match outputs.return_values() {
-                Some(values) => println!("{call}: returned {} value(s)", values.outputs.len()),
-                None => println!("{call}: aborted ({:?})", outputs.execution_error()),
+            Ok(outputs) => match outputs.result()? {
+                Ok(values) => println!("{call}: returned {}", json!(values.json()?)),
+                Err(error) => println!("{call}: aborted ({error})"),
             },
             Err(e) => println!("{call}: rejected by the node ({e})"),
         }
