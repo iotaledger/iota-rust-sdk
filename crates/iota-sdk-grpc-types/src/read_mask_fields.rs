@@ -9,20 +9,19 @@
 //! endpoint's default mask is used; otherwise build a mask from a single field, a slice, an array,
 //! or an owned vec of the matching kind, and conversion happens automatically:
 //!
-//! ```ignore
-//! use iota_sdk_grpc_types::read_mask_fields::ObjectField;
+//! ```
+//! use iota_sdk_grpc_types::read_mask_fields::{ObjectField, ObjectReadMask};
 //!
 //! // Default mask.
-//! client.objects([id]).await?;
+//! let mask = ObjectReadMask::default();
 //!
 //! // A single field.
-//! client.objects([id]).read_mask(ObjectField::BCS).await?;
+//! let mask = ObjectReadMask::from(ObjectField::BCS);
+//! assert_eq!(mask, "bcs");
 //!
 //! // Multiple fields.
-//! client
-//!     .objects([id])
-//!     .read_mask([ObjectField::REFERENCE, ObjectField::BCS])
-//!     .await?;
+//! let mask = ObjectReadMask::from([ObjectField::REFERENCE, ObjectField::BCS]);
+//! assert_eq!(mask, "bcs,reference");
 //! ```
 //!
 //! Mixing the wrong field type with the wrong endpoint is a compile error.

@@ -276,13 +276,17 @@
 //!
 //! The following function is defined in move in `vec_map`:
 //!
-//! ```ignore
+//! ```move
 //! public fun from_keys_values<K: copy, V>(mut keys: vector<K>, mut values: vector<V>): VecMap<K, V>
 //! ```
 //!
-//! ```ignore
+//! ```
+//! # use iota_sdk_transaction_builder::TransactionBuilder;
+//! # use iota_types::Address;
+//! # let [address1, address2] = [Address::STD, Address::SYSTEM];
+//! # let mut builder = TransactionBuilder::new(Address::ZERO);
 //! builder
-//!     .move_call(Address::TWO, "vec_map", "from_keys_values")
+//!     .move_call(Address::FRAMEWORK, "vec_map", "from_keys_values")
 //!     .generics::<(Address, u64)>()
 //!     .arguments(([address1, address2], [10000000u64, 20000000u64]));
 //! ```

@@ -34,7 +34,7 @@ the browser owns certificate verification.
 
 ### Bringing your own client
 
-`Client::new_with_reqwest_client` takes a `reqwest::Client` you built yourself, for
+`GraphQLClient::new_with_reqwest_client` takes a `reqwest::Client` you built yourself, for
 pinning a certificate set, choosing a different TLS backend, or setting proxies
 and timeouts. Because this crate selects the rustls crypto provider itself
 rather than letting `reqwest` hard-wire aws-lc-rs, a build with a provider
@@ -42,15 +42,19 @@ feature panics unless a provider has been installed for the process. Install one
 first — the first caller wins, so this is a no-op if the application has already
 chosen:
 
-```rust, ignore
-use iota_graphql_client::GraphQLClient;
+```rust,no_run
+use iota_sdk_graphql_client::GraphQLClient;
 
-rustls::crypto::ring::default_provider().install_default().ok();
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    rustls::crypto::ring::default_provider().install_default().ok();
 
-let http = reqwest::Client::builder()
-    .timeout(std::time::Duration::from_secs(5))
-    .build()?;
-let client = Client::new_with_reqwest_client("https://graphql.testnet.iota.cafe", http)?;
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()?;
+    let client = GraphQLClient::new_with_reqwest_client("https://graphql.testnet.iota.cafe", http)?;
+
+    Ok(())
+}
 ```
 
 Such a client has none of this crate's own defaults: no user agent (`USER_AGENT`
@@ -73,8 +77,8 @@ the Mozilla roots bundled with `tokio-tungstenite`.
 
 Instantiate a client with [`GraphQLClient::new(server: &str)`] or use one of the predefined functions for different networks [`GraphQLClient`].
 
-```rust, ignore
-use iota_graphql_client::GraphQLClient;
+```rust,no_run
+use iota_sdk_graphql_client::GraphQLClient;
 use eyre::Result;
 
 #[tokio::main]
@@ -101,8 +105,8 @@ The client provides an API to request gas from the faucet. The `request_and_wait
 
 The testnet and devnet faucets are only available through the web interface, so `FaucetClient` can only be used with a local or custom faucet service.
 
-```rust, ignore
-use iota_graphql_client::faucet::FaucetClient;
+```rust,no_run
+use iota_sdk_graphql_client::faucet::FaucetClient;
 use iota_types::Address;
 
 use eyre::Result;
@@ -128,8 +132,8 @@ async fn main() -> Result<()> {
 
 Note that this `FaucetClient` is explicitly designed to work with two endpoints: `v1/gas`, and `v1/status`. When passing in the custom faucet URL, skip the final endpoint and only pass in the top-level url (e.g., `http://localhost:9123`).
 
-```rust, ignore
-use iota_graphql_client::faucet::FaucetClient;
+```rust,no_run
+use iota_sdk_graphql_client::faucet::FaucetClient;
 use iota_types::Address;
 
 use eyre::Result;
@@ -139,7 +143,7 @@ use std::str::FromStr;
 async fn main() -> Result<()> {
     let address = Address::from_str("IOTA_ADDRESS_HERE")?;
     // Request gas from the faucet and wait until a coin is received
-    let faucet = FaucetClient::new("http://localhost:9123").request_and_wait(address).await?;
+    let faucet = FaucetClient::new("http://localhost:9123")?.request_and_wait(address).await?;
     if let Some(resp) = faucet {
         let coins = resp.sent;
         for coin in coins {
@@ -179,17 +183,19 @@ query CustomQuery($id: UInt53) {
 
 When using `cynic` and `iota-sdk-graphql-client`, you will need to register the schema by calling `iota-sdk-graphql-client-build::register_schema` in a `build.rs` file. See [iota-sdk-graphql-client-build](https://github.com/iotaledger/iota-rust-sdk/tree/develop/crates/iota-sdk-graphql-client-build) for more information.
 
-The generated query types are defined below. Note that the `id` variable is optional (to make it mandatory change the schema to $id: Uint53! -- note the ! character which indicates a mandatory field). That means that if the `id` variable is not provided, the query will return the data for the last known epoch.
+The generated query types are defined below. Replace `rpc` with the name you registered the schema under. Note that the `id` variable is optional (to make it mandatory change the schema to $id: Uint53! -- note the ! character which indicates a mandatory field). That means that if the `id` variable is not provided, the query will return the data for the last known epoch.
 Note that instead of using `Uint53`, the scalar is mapped to `u64` in the library using `impl_scalar(u64, schema::Uint53)`, thus all references to `Uint53` in the schema are replaced with `u64` in the code below.
 
-```rust, ignore
+```rust,no_run
+use iota_sdk_graphql_client::query_types::schema;
+
 #[derive(cynic::QueryVariables, Debug)]
 pub struct CustomQueryVariables {
     pub id: Option<u64>,
 }
 
 #[derive(cynic::QueryFragment, Debug)]
-#[cynic(schema = "SCHEMA_NAME_HERE", graphql_type = "Query", variables = "CustomQueryVariables")]
+#[cynic(schema = "rpc", graphql_type = "Query", variables = "CustomQueryVariables")]
 pub struct CustomQuery {
     #[arguments(id: $id)]
     pub epoch: Option<Epoch>,
@@ -210,11 +216,11 @@ pub struct BigInt(pub String);
 
 The complete example is shown below:
 
-```rust, ignore
+```rust,no_run
 use eyre::Result;
 use cynic::QueryBuilder;
 
-use iota_graphql_client::{
+use iota_sdk_graphql_client::{
     query_types::{schema, BigInt},
     GraphQLClient,
 };
@@ -222,7 +228,7 @@ use iota_types::Address;
 
 // The data returned by the custom query.
 #[derive(cynic::QueryFragment, Debug)]
-#[cynic(schema = "SCHEMA_NAME_HERE", graphql_type = "Epoch")]
+#[cynic(schema = "rpc", graphql_type = "Epoch")]
 pub struct EpochData {
     pub epoch_id: u64,
     pub reference_gas_price: Option<BigInt>,
@@ -241,7 +247,7 @@ pub struct CustomVariables {
 
 // The custom query. Note that the variables need to be explicitly declared.
 #[derive(cynic::QueryFragment, Debug)]
-#[cynic(schema = "SCHEMA_NAME_HERE", graphql_type = "Query", variables = "CustomVariables")]
+#[cynic(schema = "rpc", graphql_type = "Query", variables = "CustomVariables")]
 pub struct CustomQuery {
     #[arguments(id: $id)]
     pub epoch: Option<EpochData>,
@@ -249,7 +255,7 @@ pub struct CustomQuery {
 
 // Custom query with no variables.
 #[derive(cynic::QueryFragment, Debug)]
-#[cynic(schema = "SCHEMA_NAME_HERE", graphql_type = "Query")]
+#[cynic(schema = "rpc", graphql_type = "Query")]
 pub struct ChainIdQuery {
     chain_identifier: String,
 }
@@ -277,9 +283,7 @@ async fn main() -> Result<()> {
     // When the query has no variables, just pass () as the type argument
     let operation = ChainIdQuery::build(());
     let response = client.run_query::<ChainIdQuery, ()>(&operation).await?;
-    if let Some(chain_id) = response.data {
-        println!("Chain ID: {}", chain_id.chain_identifier);
-    }
+    println!("Chain ID: {}", response.chain_identifier);
 
     Ok(())
 }

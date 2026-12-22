@@ -31,8 +31,9 @@ Two types whose names kebab-case to the same rule (e.g. `ObjectID` and `ObjectId
 
 ## Usage
 
-```rust,ignore
+```rust,no_run
 use iota_sdk_bcs_schema::BcsSchema;
+use iota_sdk_types::{Address, ObjectReference};
 
 #[derive(serde::Serialize, serde::Deserialize, BcsSchema)]
 struct GasPayment {

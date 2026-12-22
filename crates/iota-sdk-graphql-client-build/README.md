@@ -17,14 +17,11 @@ Definitions the node only serves on devnet are only registered with the `unstabl
 iota-sdk-graphql-client-build = { git = "https://github.com/iotaledger/iota-rust-sdk", package = "iota-sdk-graphql-client-build", branch = "develop" }
 ```
 
-2. Add a `build.rs` file in your crate root directory and call the `register_schema` function in it.
+2. Add a `build.rs` file in your crate root directory and call the `register_schema` function in its `main` function.
 
-```rust,ignore
-// build.rs file
-fn main() {
-    let schema_name = "MYSCHEMA";
-    iota_graphql_client_build::register_schema(schema_name);
-}
+```rust,no_run
+let schema_name = "MYSCHEMA";
+iota_sdk_graphql_client_build::register_schema(schema_name);
 ```
 
 3. Add the `cynic` and `iota-sdk-graphql-client` dependencies in your `Cargo.toml` file. You should have something like this.
@@ -50,7 +47,7 @@ iota-sdk-graphql-client-build = { git = "https://github.com/iotaledger/iota-rust
 // lib.rs
 // Custom query
 use cynic::QueryBuilder;
-use iota_graphql_client::{query_types::schema, GraphQLClient};
+use iota_sdk_graphql_client::{GraphQLClient, query_types::schema};
 
 #[derive(cynic::QueryFragment, Debug)]
 #[cynic(schema = "MYSCHEMA", graphql_type = "Query")]

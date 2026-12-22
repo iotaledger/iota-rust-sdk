@@ -274,7 +274,7 @@ public fun from_keys_values<K: copy, V>(mut keys: vector<K>, mut values: vector<
 
 ```rust,ignore
 builder
-    .move_call(Address::TWO, "vec_map", "from_keys_values")
+    .move_call(Address::FRAMEWORK, "vec_map", "from_keys_values")
     .generics::<(Address, u64)>()
     .arguments(([address1, address2], [10000000u64, 20000000u64]));
 ```
