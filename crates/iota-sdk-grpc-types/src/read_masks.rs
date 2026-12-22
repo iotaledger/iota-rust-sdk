@@ -381,6 +381,7 @@ pub const SIMULATED_TRANSACTION_EXECUTION_RESULT: &str = "execution_result";
 
 /// Read mask for
 /// [`ViewFunctionCallOutputs::execution_result()`](crate::v1::transaction_execution_service::ViewFunctionCallOutputs::execution_result),
+/// [`ViewFunctionCallOutputs::result()`](crate::v1::transaction_execution_service::ViewFunctionCallOutputs::result),
 /// [`ViewFunctionCallOutputs::return_values()`](crate::v1::transaction_execution_service::ViewFunctionCallOutputs::return_values),
 /// and
 /// [`ViewFunctionCallOutputs::execution_error()`](crate::v1::transaction_execution_service::ViewFunctionCallOutputs::execution_error).

@@ -74,6 +74,24 @@ impl ExecutionError {
     }
 }
 
+/// Shows the source, or the error kind if there is no source, followed by the index of the command
+/// that failed. Fields left out by the read mask are skipped.
+impl std::fmt::Display for ExecutionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(source) = &self.source {
+            f.write_str(source)?;
+        } else if let Ok(kind) = self.error_kind() {
+            write!(f, "{kind:?}")?;
+        } else {
+            f.write_str("unknown execution error")?;
+        }
+        if let Some(index) = self.command_index {
+            write!(f, " (command {index})")?;
+        }
+        Ok(())
+    }
+}
+
 // SimulatedTransaction
 
 impl SimulatedTransaction {
@@ -171,6 +189,26 @@ impl SimulateTransactionResult {
 // ViewFunctionCallOutputs
 
 impl ViewFunctionCallOutputs {
+    /// Get the return values, or the execution error if the call aborted.
+    ///
+    /// The outer error means that the response has neither, because the read mask left out the one
+    /// that applies to this call.
+    ///
+    /// **Read mask:** `"execution_result"` (see [`VIEW_FUNCTION_CALL_OUTPUTS_EXECUTION_RESULT`]).
+    ///
+    /// [`VIEW_FUNCTION_CALL_OUTPUTS_EXECUTION_RESULT`]: crate::read_masks::VIEW_FUNCTION_CALL_OUTPUTS_EXECUTION_RESULT
+    pub fn result(
+        &self,
+    ) -> Result<Result<&crate::v1::command::CommandOutputs, &ExecutionError>, TryFromProtoError>
+    {
+        use view_function_call_outputs::ExecutionResult;
+
+        Ok(match self.execution_result()? {
+            ExecutionResult::ReturnValues(values) => Ok(values),
+            ExecutionResult::ExecutionError(error) => Err(error),
+        })
+    }
+
     /// Get the execution result (return values on success, execution error on failure).
     ///
     /// **Read mask:** `"execution_result"` (see [`VIEW_FUNCTION_CALL_OUTPUTS_EXECUTION_RESULT`]).
@@ -235,5 +273,40 @@ impl ViewFunctionCallResult {
             Some(view_function_call_result::Result::Error(e)) => Some(e),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExecutionError, ViewFunctionCallOutputs};
+    use crate::v1::{bcs::BcsData, command::CommandOutputs};
+
+    #[test]
+    fn result_tells_a_return_from_an_abort_and_a_masked_out_result() {
+        let values = CommandOutputs::default();
+        let returned = ViewFunctionCallOutputs::default().with_return_values(values.clone());
+        assert_eq!(returned.result().unwrap(), Ok(&values));
+
+        let error = ExecutionError::default().with_source("aborted");
+        let aborted = ViewFunctionCallOutputs::default().with_execution_error(error.clone());
+        assert_eq!(aborted.result().unwrap(), Err(&error));
+
+        let masked_out = ViewFunctionCallOutputs::default().result().unwrap_err();
+        assert_eq!(masked_out.field_violation().field, "execution_result");
+    }
+
+    #[test]
+    fn execution_error_display_uses_what_the_response_has() {
+        let kind = BcsData::serialize(&iota_types::ExecutionError::InsufficientGas).unwrap();
+        let error = ExecutionError::default().with_bcs_kind(kind);
+        assert_eq!(error.to_string(), "InsufficientGas");
+
+        let error = error.with_source("out of gas").with_command_index(2u64);
+        assert_eq!(error.to_string(), "out of gas (command 2)");
+
+        assert_eq!(
+            ExecutionError::default().to_string(),
+            "unknown execution error"
+        );
     }
 }

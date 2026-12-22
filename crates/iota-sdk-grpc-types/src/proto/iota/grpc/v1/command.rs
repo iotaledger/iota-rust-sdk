@@ -121,6 +121,26 @@ impl CommandOutput {
     }
 }
 
+// CommandOutputs
+
+impl CommandOutputs {
+    /// Get the JSON value of every output, in order.
+    ///
+    /// Requires `json` in the read_mask, named by its full path: a parent path or the default mask
+    /// does not include it.
+    pub fn json(&self) -> Result<Vec<serde_json::Value>, TryFromProtoError> {
+        self.outputs
+            .iter()
+            .enumerate()
+            .map(|(index, output)| {
+                output
+                    .output_json()
+                    .map_err(|e| e.nested_at(Self::OUTPUTS_FIELD.name, index))
+            })
+            .collect()
+    }
+}
+
 // CommandResult
 
 impl CommandResult {
@@ -140,5 +160,40 @@ impl CommandResult {
         self.return_values
             .as_ref()
             .ok_or_else(|| TryFromProtoError::missing(Self::RETURN_VALUES_FIELD.name))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{CommandOutput, CommandOutputs};
+    use crate::proto::json_to_prost_stringify_numbers;
+
+    fn output(value: serde_json::Value) -> CommandOutput {
+        CommandOutput {
+            json: Some(json_to_prost_stringify_numbers(&value)),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn json_keeps_the_order_of_the_outputs() {
+        let outputs = CommandOutputs {
+            outputs: vec![output(json!(75)), output(json!(true))],
+        };
+
+        assert_eq!(outputs.json().unwrap(), [json!("75"), json!(true)]);
+        assert!(CommandOutputs::default().json().unwrap().is_empty());
+    }
+
+    #[test]
+    fn json_names_the_output_without_a_value() {
+        let outputs = CommandOutputs {
+            outputs: vec![output(json!(true)), CommandOutput::default()],
+        };
+
+        let error = outputs.json().unwrap_err();
+        assert_eq!(error.field_violation().field, "outputs[1].json");
     }
 }
