@@ -413,6 +413,7 @@ impl StructTag {
         transfer_policy::TransferPolicyCap,
         labeler::LabelerCap,
         kiosk::PurchaseCap,
+        authenticator_function::AuthenticatorFunctionRefV1,
     );
     add_struct_tag_ctor_from_type_tag!(@with_module FRAMEWORK, config::Setting, display::VersionUpdated, dynamic_object_field::Wrapper, transfer::Receiving);
     add_struct_tag_ctor_from_type_tag!(STD, option::Option);
@@ -560,6 +561,22 @@ mod tests {
         assert!(StructTag::new_public_key_rotated().is_public_key_rotated());
         assert!(StructTag::new_public_key_field_name().is_public_key_field_name());
         assert!(StructTag::new_smart_account().is_smart_account());
+    }
+
+    #[test]
+    fn authenticator_function_ref_v1_tag() {
+        let tag = StructTag::new_authenticator_function_ref_v1(StructTag::new_smart_account());
+        assert_eq!(
+            tag,
+            "0x2::authenticator_function::AuthenticatorFunctionRefV1<0x2::smart_account::SmartAccount>"
+                .parse()
+                .unwrap()
+        );
+        assert!(tag.is_authenticator_function_ref_v1());
+        assert!(!tag.is_authenticator_function_ref_v1_key());
+        assert!(
+            !StructTag::new_authenticator_function_ref_v1_key().is_authenticator_function_ref_v1()
+        );
     }
 
     /// The generic constructors fill in `type_params` with the supplied inner type — they don't
