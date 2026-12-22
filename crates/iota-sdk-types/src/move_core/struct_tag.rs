@@ -10,6 +10,9 @@ use crate::{Address, Identifier, TypeParseError, TypeTag};
 ///
 /// The BCS serialized form of this type is specified in
 /// [`bcs-schema.abnf`](https://github.com/iotaledger/iota-rust-sdk/blob/develop/crates/iota-sdk-types/bcs-schema.abnf).
+///
+/// Deserializing from a non-human-readable format applies the [`TypeTag`] nesting limit to the type
+/// parameters, counting this struct as one BCS container.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[cfg_attr(feature = "proptest", derive(test_strategy::Arbitrary))]
 #[cfg_attr(feature = "bcs-schema", derive(iota_bcs_schema::BcsSchema))]
@@ -36,8 +39,7 @@ impl StructTag {
         }
     }
 
-    /// Returns whether the type (excluding the type params) is the same as
-    /// another struct tag.
+    /// Returns whether the type (excluding the type params) is the same as another struct tag.
     pub fn is_same_type_as(&self, other: &StructTag) -> bool {
         self.address == other.address && self.module == other.module && self.name == other.name
     }
@@ -60,14 +62,12 @@ impl StructTag {
             && self.type_params.is_empty()
     }
 
-    /// Creates a new framework gas coin struct tag
-    /// (`0x2::coin::Coin<0x2::iota::IOTA>`)
+    /// Creates a new framework gas coin struct tag (`0x2::coin::Coin<0x2::iota::IOTA>`)
     pub fn new_gas_coin() -> Self {
         Self::new_coin(Self::new_gas())
     }
 
-    /// Checks if this is a framework gas coin type
-    /// (`0x2::coin::Coin<0x2::iota::IOTA>`)
+    /// Checks if this is a framework gas coin type (`0x2::coin::Coin<0x2::iota::IOTA>`)
     pub fn is_gas_coin(&self) -> bool {
         self.address == Address::FRAMEWORK
             && self.module == Identifier::COIN_MODULE
@@ -115,8 +115,8 @@ impl StructTag {
             && self.type_params.is_empty()
     }
 
-    /// Creates a new IOTA-Names [`Name`](crate::iota_names::Name) struct tag
-    /// with the given package address.
+    /// Creates a new IOTA-Names [`Name`](crate::iota_names::Name) struct tag with the given package
+    /// address.
     ///
     /// ```
     /// # use iota_sdk_types::{StructTag, iota_names::config::IotaNamesConfig};
@@ -136,18 +136,16 @@ impl StructTag {
         }
     }
 
-    /// Checks if this is an IOTA-Names [`Name`](crate::iota_names::Name) type.
-    /// Note that this does not check the package address, so it will return
-    /// true for any struct with the correct module and type name with no
-    /// type params.
+    /// Checks if this is an IOTA-Names [`Name`](crate::iota_names::Name) type. Note that this does
+    /// not check the package address, so it will return true for any struct with the correct module
+    /// and type name with no type params.
     pub fn is_name(&self) -> bool {
         self.module == Identifier::NAME_MODULE
             && self.name == Identifier::NAME
             && self.type_params.is_empty()
     }
 
-    /// Creates a new dynamic field struct tag
-    /// (`0x2::dynamic_field::Field<KeyType, ValueType>`)
+    /// Creates a new dynamic field struct tag (`0x2::dynamic_field::Field<KeyType, ValueType>`)
     pub fn new_dynamic_field(key: impl Into<TypeTag>, value: impl Into<TypeTag>) -> Self {
         Self {
             address: Address::FRAMEWORK,
@@ -157,8 +155,7 @@ impl StructTag {
         }
     }
 
-    /// Checks if this is a Dynamic Field type
-    /// (`0x2::dynamic_field::Field<KeyType, ValueType>`)
+    /// Checks if this is a Dynamic Field type (`0x2::dynamic_field::Field<KeyType, ValueType>`)
     pub fn is_dynamic_field(&self) -> bool {
         self.address == Address::FRAMEWORK
             && self.module == Identifier::DYNAMIC_FIELD_MODULE
@@ -219,8 +216,7 @@ impl StructTag {
             )
     }
 
-    /// Checks if this is an IOTA balance type
-    /// (`0x2::balance::Balance<0x2::iota::IOTA>`)
+    /// Checks if this is an IOTA balance type (`0x2::balance::Balance<0x2::iota::IOTA>`)
     pub fn is_gas_balance(&self) -> bool {
         self.is_balance()
             && matches!(
@@ -245,8 +241,8 @@ impl StructTag {
             )
     }
 
-    /// Returns the string representation of this struct tag using the
-    /// canonical display, with or without a `0x` prefix.
+    /// Returns the string representation of this struct tag using the canonical display, with or
+    /// without a `0x` prefix.
     pub fn to_canonical_string(&self, with_prefix: bool) -> String {
         let mut tag = format!(
             "{}::{}::{}",
@@ -377,7 +373,12 @@ impl StructTag {
         package_metadata::PackageMetadataV1,
         package_metadata::PackageMetadataKey,
         module_metadata::ModuleMetadata,
-        account::AuthenticatorFunctionRefV1Key
+        account::AuthenticatorFunctionRefV1Key,
+        smart_account::SmartAccount,
+        builtin_authenticator_functions::PublicKeyFieldName,
+        builtin_authenticator_functions::PublicKeyAttached,
+        builtin_authenticator_functions::PublicKeyDetached,
+        builtin_authenticator_functions::PublicKeyRotated
     );
     add_struct_tag_ctor!(@with_module FRAMEWORK, deny_list::ConfigKey, deny_list::AddressKey, deny_list::GlobalPauseKey);
     add_struct_tag_ctor!(
@@ -460,10 +461,7 @@ impl std::str::FromStr for StructTag {
     type Err = TypeParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        use winnow::Parser;
-        crate::move_core::parse::parse_struct_tag
-            .parse(s)
-            .map_err(|e| e.into_inner())
+        crate::move_core::parse::parse_complete(crate::move_core::parse::parse_struct_tag, s)
     }
 }
 
@@ -482,9 +480,9 @@ mod tests {
         assert!(coin_struct.is_gas());
     }
 
-    /// `is_*` predicates for non-generic types (generated by
-    /// `add_struct_tag_ctor!`) require `type_params` to be empty. A tag
-    /// with bogus type params for a non-generic type must not match.
+    /// `is_*` predicates for non-generic types (generated by `add_struct_tag_ctor!`) require
+    /// `type_params` to be empty. A tag with bogus type params for a non-generic type must not
+    /// match.
     #[test]
     fn is_predicate_rejects_type_params_on_non_generic_type() {
         let ok: StructTag = "0x2::package::UpgradeCap".parse().unwrap();
@@ -499,8 +497,8 @@ mod tests {
     }
 
     /// `is_*` predicates for single-generic types (generated by
-    /// `add_struct_tag_ctor_from_type_tag!`) require exactly one type
-    /// parameter — they must reject empty and over-parameterized tags.
+    /// `add_struct_tag_ctor_from_type_tag!`) require exactly one type parameter — they must reject
+    /// empty and over-parameterized tags.
     #[test]
     fn is_predicate_requires_arity_one_on_generic_type() {
         let coin_t = TypeTag::Struct(Box::new(StructTag::new_gas()));
@@ -530,8 +528,42 @@ mod tests {
         assert!(!recv_no_params.is_transfer_receiving());
     }
 
-    /// The generic constructors fill in `type_params` with the supplied
-    /// inner type — they don't produce no-generic placeholder tags.
+    #[test]
+    fn builtin_authenticator_event_tags() {
+        for (tag, expected) in [
+            (
+                StructTag::new_public_key_attached(),
+                "0x2::builtin_authenticator_functions::PublicKeyAttached",
+            ),
+            (
+                StructTag::new_public_key_detached(),
+                "0x2::builtin_authenticator_functions::PublicKeyDetached",
+            ),
+            (
+                StructTag::new_public_key_rotated(),
+                "0x2::builtin_authenticator_functions::PublicKeyRotated",
+            ),
+            (
+                StructTag::new_public_key_field_name(),
+                "0x2::builtin_authenticator_functions::PublicKeyFieldName",
+            ),
+            (
+                StructTag::new_smart_account(),
+                "0x2::smart_account::SmartAccount",
+            ),
+        ] {
+            assert_eq!(tag, expected.parse().unwrap());
+        }
+        assert!(StructTag::new_public_key_attached().is_public_key_attached());
+        assert!(!StructTag::new_public_key_detached().is_public_key_attached());
+        assert!(StructTag::new_public_key_detached().is_public_key_detached());
+        assert!(StructTag::new_public_key_rotated().is_public_key_rotated());
+        assert!(StructTag::new_public_key_field_name().is_public_key_field_name());
+        assert!(StructTag::new_smart_account().is_smart_account());
+    }
+
+    /// The generic constructors fill in `type_params` with the supplied inner type — they don't
+    /// produce no-generic placeholder tags.
     #[test]
     fn generic_ctor_fills_in_type_param() {
         let inner = TypeTag::Struct(Box::new(StructTag::new_gas()));

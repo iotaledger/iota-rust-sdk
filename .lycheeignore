@@ -1,2 +1,4 @@
 https://.*cynic-rs\.dev.*
 https://coveralls\.io/.*
+http://127\.0\.0\.1.*
+https://www\.npmjs\.com/.*

@@ -1,10 +1,10 @@
 [package]
 name = "iota-sdk"
-version = "3.0.0-beta.1"
+version = "3.2.0"
 authors = ["IOTA Foundation <info@iota.org>"]
 edition = "2024"
 license = "Apache-2.0"
-readme = "../../README.md"
+readme = "README.md"
 repository = "https://github.com/iotaledger/iota-rust-sdk/"
 description = "The official SDK for IOTA"
 
@@ -14,15 +14,24 @@ crate-type = ["cdylib", "rlib"]
 [lints]
 workspace = true
 
+[package.metadata.docs.rs]
+# To build locally:
+# RUSTDOCFLAGS="--cfg=doc_cfg -Zunstable-options --generate-link-to-definition" RUSTC_BOOTSTRAP=1 cargo doc --all-features --no-deps --open
+all-features = true
+rustdoc-args = [
+  # Enable doc_cfg showing the required features.
+  "--cfg=doc_cfg",
+  # Generate links to definition in rustdoc source code pages
+  # https://github.com/rust-lang/rust/pull/84176
+  "-Zunstable-options",
+  "--generate-link-to-definition",
+]
+
 [features]
 default = [
   "bech32",
   "crypto",
   "ed25519",
-  "graphql",
-  "graphql-tls-native-roots",
-  "graphql-tls-ring",
-  "graphql-tls-webpki-roots",
   "hash",
   "mnemonic",
   "passkey",
@@ -35,7 +44,7 @@ default = [
   "types",
 ]
 # Crypto
-crypto = ["dep:iota-crypto"]
+crypto = ["dep:iota-crypto", "iota-move-types?/crypto"]
 ed25519 = ["crypto", "iota-crypto/ed25519"]
 secp256r1 = ["crypto", "iota-crypto/secp256r1"]
 passkey = ["crypto", "iota-crypto/passkey"]
@@ -65,25 +74,51 @@ grpc-tls-aws-lc = ["grpc", "iota-grpc-client/tls-aws-lc"]
 grpc-tls-ring = ["grpc", "iota-grpc-client/tls-ring"]
 grpc-tls-native-roots = ["grpc", "iota-grpc-client/tls-native-roots"]
 grpc-tls-webpki-roots = ["grpc", "iota-grpc-client/tls-webpki-roots"]
+# Ledger hardware wallets
+ledger = ["dep:iota-ledger", "iota-transaction-builder?/ledger"]
+ledger-hid = ["ledger", "iota-ledger/hid"]
+ledger-speculos = ["ledger", "iota-ledger/speculos"]
 # Transaction Builder
 transaction-builder = ["dep:iota-transaction-builder"]
 # Sponsorship through the IOTA gas station.
 gas-station = ["transaction-builder", "iota-transaction-builder/gas-station"]
+# TLS for the gas station's default HTTP client; `graphql-tls-*` enable these too.
+gas-station-tls-aws-lc = ["gas-station", "iota-transaction-builder/tls-aws-lc"]
+gas-station-tls-native-roots = [
+  "gas-station",
+  "iota-transaction-builder/tls-native-roots",
+]
+gas-station-tls-ring = ["gas-station", "iota-transaction-builder/tls-ring"]
+gas-station-tls-webpki-roots = [
+  "gas-station",
+  "iota-transaction-builder/tls-webpki-roots",
+]
 # Types
 types = ["dep:iota-types"]
-serde = ["types", "iota-types/serde"]
+serde = ["types", "iota-types/serde", "iota-move-types?/serde"]
 rand = ["types", "iota-types/rand", "iota-crypto?/rand"]
-hash = ["types", "iota-types/hash"]
+hash = ["types", "iota-types/hash", "iota-move-types?/hash"]
 proptest = ["types", "iota-types/proptest"]
+# Unstable APIs that may change or be removed in any release.
+unstable = [
+  "iota-crypto?/unstable",
+  "iota-graphql-client?/unstable",
+  "iota-grpc-client?/unstable",
+  "iota-grpc-types?/unstable",
+  "iota-move-types?/unstable",
+  "iota-transaction-builder?/unstable",
+  "iota-types?/unstable",
+]
 
 [dependencies]
-iota-crypto = { workspace = true, features = ["ed25519"], optional = true }
+iota-crypto = { workspace = true, optional = true }
 iota-graphql-client = { workspace = true, optional = true }
 iota-grpc-client = { workspace = true, optional = true }
 iota-grpc-types = { workspace = true, optional = true }
-iota-move-types = { workspace = true, features = ["serde"], optional = true }
+iota-ledger = { workspace = true, optional = true }
+iota-move-types = { workspace = true, optional = true }
 iota-transaction-builder = { workspace = true, optional = true }
-iota-types = { workspace = true, features = ["rand"], optional = true }
+iota-types = { workspace = true, optional = true }
 
 [dev-dependencies]
 base64ct = { workspace = true, features = ["alloc", "std"] }
@@ -95,6 +130,7 @@ hex.workspace = true
 reqwest = { workspace = true, features = ["rustls-no-provider", "json"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 
 [build-dependencies]
 iota-graphql-client-build.workspace = true
@@ -135,5 +171,13 @@ name = "move_objects"
 required-features = ["graphql", "move-types"]
 
 [[example]]
+name = "tracing"
+required-features = ["graphql"]
+
+[[example]]
 name = "gas_station"
 required-features = ["gas-station"]
+
+[[example]]
+name = "ledger_sign_send_iota"
+required-features = ["graphql", "ledger-hid", "ledger-speculos"]

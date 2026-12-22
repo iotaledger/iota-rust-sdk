@@ -3,14 +3,52 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use winnow::{
-    ModalResult, Parser,
+    Parser,
     ascii::multispace0,
     combinator::{alt, delimited, opt, separated},
+    error::{ErrMode, ParserError},
     stream::AsChar,
     token::{one_of, take_while},
 };
 
 use crate::{Address, Identifier, StructTag, TypeParseError, TypeTag};
+
+type ModalResult<'a, O> = winnow::ModalResult<O, InnerError<'a>>;
+
+/// Error returned by the parsers, converted into the public [`TypeParseError`] by
+/// [`parse_complete`].
+#[derive(Debug)]
+pub(crate) enum InnerError<'a> {
+    /// The input where parsing stopped.
+    Parse(&'a str),
+    Other(TypeParseError),
+}
+
+impl<'a> ParserError<&'a str> for InnerError<'a> {
+    type Inner = Self;
+
+    fn from_input(input: &&'a str) -> Self {
+        Self::Parse(input)
+    }
+
+    fn into_inner(self) -> winnow::Result<Self::Inner, Self> {
+        Ok(self)
+    }
+}
+
+/// Runs `parser` over the whole of `input`.
+pub(crate) fn parse_complete<'a, O>(
+    mut parser: impl Parser<&'a str, O, ErrMode<InnerError<'a>>>,
+    input: &'a str,
+) -> Result<O, TypeParseError> {
+    parser.parse(input).map_err(|e| match e.into_inner() {
+        InnerError::Parse(rest) => TypeParseError::Parse {
+            input: rest.to_owned(),
+            source: None,
+        },
+        InnerError::Other(error) => error,
+    })
+}
 
 /// Maximum length in bytes of a Move [`Identifier`].
 pub const MAX_IDENTIFIER_LENGTH: usize = 128;
@@ -18,56 +56,49 @@ pub const MAX_IDENTIFIER_LENGTH: usize = 128;
 pub const MAX_TYPE_TAG_NESTING: usize = 16;
 
 /// ALLOWED_IDENTIFIERS = r"(?:[a-zA-Z][a-zA-Z0-9_]*)|(?:_[a-zA-Z0-9_]+)";
-pub(crate) fn parse_identifier(input: &mut &str) -> ModalResult<Identifier, TypeParseError> {
+pub(crate) fn parse_identifier<'a>(input: &mut &'a str) -> ModalResult<'a, Identifier> {
     alt((
-        "<SELF>",
         (one_of(|c: char| c.is_alpha()), valid_remainder(0)).take(),
         ('_', valid_remainder(1)).take(),
     ))
     .parse_next(input)
     .and_then(|s| {
         if s.len() > MAX_IDENTIFIER_LENGTH {
-            return Err(winnow::error::ErrMode::Cut(
+            return Err(ErrMode::Cut(InnerError::Other(
                 TypeParseError::IdentifierMaxLengthExceeded { actual: s.len() },
-            ));
+            )));
         }
         Ok(s)
     })
     .map(Identifier::new_unchecked)
 }
 
-fn valid_remainder<'a>(
-    minimum: usize,
-) -> impl FnMut(&mut &'a str) -> ModalResult<&'a str, TypeParseError> {
+fn valid_remainder<'a>(minimum: usize) -> impl FnMut(&mut &'a str) -> ModalResult<'a, &'a str> {
     move |input: &mut &'a str| {
-        take_while(
-            // Use .. instead of ..= since we've already processed a single character
-            minimum..MAX_IDENTIFIER_LENGTH,
-            (b'_', b'a'..=b'z', b'A'..=b'Z', b'0'..=b'9'),
-        )
-        .parse_next(input)
+        take_while(minimum.., (b'_', b'a'..=b'z', b'A'..=b'Z', b'0'..=b'9')).parse_next(input)
     }
 }
 
-pub(crate) fn parse_address(input: &mut &str) -> ModalResult<Address, TypeParseError> {
-    ("0x", take_while(1..=64, AsChar::is_hex_digit))
+pub(crate) fn parse_address<'a>(input: &mut &'a str) -> ModalResult<'a, Address> {
+    ("0x", take_while(1.., AsChar::is_hex_digit))
         .take()
-        .try_map(Address::from_prefixed_short_hex)
         .parse_next(input)
+        .and_then(|s| {
+            Address::from_prefixed_short_hex(s)
+                .map_err(|e| ErrMode::Cut(InnerError::Other(TypeParseError::Address(e))))
+        })
 }
 
-pub(crate) fn parse_type_tag(input: &mut &str) -> ModalResult<TypeTag, TypeParseError> {
+pub(crate) fn parse_type_tag<'a>(input: &mut &'a str) -> ModalResult<'a, TypeTag> {
     parse_type_tag_impl(0).parse_next(input)
 }
 
-fn parse_type_tag_impl(
-    depth: usize,
-) -> impl FnMut(&mut &str) -> ModalResult<TypeTag, TypeParseError> {
-    move |input: &mut &str| {
+fn parse_type_tag_impl<'a>(depth: usize) -> impl FnMut(&mut &'a str) -> ModalResult<'a, TypeTag> {
+    move |input: &mut &'a str| {
         if depth > MAX_TYPE_TAG_NESTING {
-            return Err(winnow::error::ErrMode::Cut(
+            return Err(ErrMode::Cut(InnerError::Other(
                 TypeParseError::NestingLimitExceeded,
-            ));
+            )));
         }
         // `alt` takes at most 10 branches, so the primitives are grouped
         alt((
@@ -94,14 +125,14 @@ fn parse_type_tag_impl(
     }
 }
 
-pub(crate) fn parse_struct_tag(input: &mut &str) -> ModalResult<StructTag, TypeParseError> {
+pub(crate) fn parse_struct_tag<'a>(input: &mut &'a str) -> ModalResult<'a, StructTag> {
     parse_struct_tag_impl(0).parse_next(input)
 }
 
-fn parse_struct_tag_impl(
+fn parse_struct_tag_impl<'a>(
     depth: usize,
-) -> impl FnMut(&mut &str) -> ModalResult<StructTag, TypeParseError> {
-    move |input: &mut &str| {
+) -> impl FnMut(&mut &'a str) -> ModalResult<'a, StructTag> {
+    move |input: &mut &'a str| {
         let (address, _, module, _, name) = (
             parse_address,
             "::",
@@ -124,10 +155,8 @@ fn parse_struct_tag_impl(
     }
 }
 
-fn parse_generics(
-    depth: usize,
-) -> impl FnMut(&mut &str) -> ModalResult<Vec<TypeTag>, TypeParseError> {
-    move |input: &mut &str| {
+fn parse_generics<'a>(depth: usize) -> impl FnMut(&mut &'a str) -> ModalResult<'a, Vec<TypeTag>> {
+    move |input: &mut &'a str| {
         separated(
             1..,
             delimited(multispace0, parse_type_tag_impl(depth + 1), multispace0),
@@ -145,6 +174,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     use super::*;
+    use crate::move_core::MAX_ERROR_INPUT_LENGTH;
 
     #[test]
     fn test_type_tag() {
@@ -292,25 +322,106 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_self_identifier() {
-        let parsed = "<SELF>".parse::<Identifier>();
-        assert!(parsed.is_ok(), "Failed to parse <SELF> as identifier");
-        assert_eq!(parsed.unwrap().as_str(), "<SELF>");
+    fn test_reject_self_identifier() {
+        assert!(!Identifier::is_valid("<SELF>"));
+        assert!(Identifier::new("<SELF>").is_err());
+        assert!("<SELF>".parse::<Identifier>().is_err());
+        assert!("0x1::<SELF>::Foo".parse::<StructTag>().is_err());
+        assert!("0x1::Foo::<SELF>".parse::<StructTag>().is_err());
+        assert!("0x1::Foo::<SELF>".parse::<TypeTag>().is_err());
+    }
 
-        // <SELF> should work in struct tags
-        let parsed = "0x1::<SELF>::Foo".parse::<StructTag>();
+    #[test]
+    fn test_parse_errors() {
+        let err = "u64 extra".parse::<TypeTag>().unwrap_err();
         assert!(
-            parsed.is_ok(),
-            "Failed to parse struct tag with <SELF> module: {}",
-            parsed.unwrap_err()
+            matches!(&err, TypeParseError::Parse { input, source: None } if input == " extra"),
+            "{err:?}"
         );
 
-        let parsed = "0x1::Foo::<SELF>".parse::<StructTag>();
+        let err = "a"
+            .repeat(MAX_IDENTIFIER_LENGTH + 1)
+            .parse::<Identifier>()
+            .unwrap_err();
         assert!(
-            parsed.is_ok(),
-            "Failed to parse struct tag with <SELF> name: {}",
-            parsed.unwrap_err()
+            matches!(err, TypeParseError::IdentifierMaxLengthExceeded { actual } if actual == MAX_IDENTIFIER_LENGTH + 1),
+            "{err:?}"
         );
+
+        let err = format!("0x{}::Foo::Bar", "1".repeat(65))
+            .parse::<StructTag>()
+            .unwrap_err();
+        assert!(matches!(err, TypeParseError::Address(_)), "{err:?}");
+
+        let err = "0x1::Foo::".parse::<StructTag>().unwrap_err();
+        assert!(
+            matches!(&err, TypeParseError::Parse { source: None, .. }),
+            "{err:?}"
+        );
+
+        let mut nested = "u8".to_string();
+        for _ in 0..=MAX_TYPE_TAG_NESTING {
+            nested = format!("vector<{nested}>");
+        }
+        let err = nested.parse::<TypeTag>().unwrap_err();
+        assert!(
+            matches!(err, TypeParseError::NestingLimitExceeded),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn test_parse_error_message_shortens_the_input() {
+        let rest = format!("<{}", "!".repeat(1_000_000));
+        let err = format!("0x1::Foo::Bar{rest}")
+            .parse::<StructTag>()
+            .unwrap_err();
+        assert!(
+            matches!(&err, TypeParseError::Parse { input, .. } if *input == rest),
+            "{err}"
+        );
+        let message = err.to_string();
+        assert_eq!(
+            message,
+            format!(
+                "failed to parse <{}... (1000001 bytes): unknown error",
+                "!".repeat(MAX_ERROR_INPUT_LENGTH - 1)
+            )
+        );
+        let debug = format!("{err:?}");
+        assert!(
+            debug.starts_with(&format!(
+                "Parse {{ input: \"<{}\"... (1000001 bytes),",
+                "!".repeat(MAX_ERROR_INPUT_LENGTH - 1)
+            )),
+            "{debug}"
+        );
+
+        // The cut falls inside the two-byte `é`, which is left out.
+        let rest = format!(
+            "{}é{}",
+            "!".repeat(MAX_ERROR_INPUT_LENGTH - 1),
+            "!".repeat(10)
+        );
+        let err = format!("u64{rest}").parse::<TypeTag>().unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "failed to parse {}... ({} bytes): unknown error",
+                "!".repeat(MAX_ERROR_INPUT_LENGTH - 1),
+                rest.len()
+            )
+        );
+
+        let err = "0x1::m::S<\"x\\>".parse::<StructTag>().unwrap_err();
+        assert_eq!(err.to_string(), "failed to parse <\"x\\>: unknown error");
+        assert_eq!(
+            format!("{err:?}"),
+            r#"Parse { input: "<\"x\\>", source: None }"#
+        );
+
+        let err = "u64\nextra".parse::<TypeTag>().unwrap_err();
+        assert_eq!(err.to_string(), "failed to parse \\nextra: unknown error");
     }
 
     #[test]
@@ -362,13 +473,12 @@ mod tests {
         );
     }
 
-    // Custom strategies that exercise the full TypeTag grammar, including vectors
-    // and nested generics. The existing `Arbitrary` derives intentionally skip
-    // these (Vector has weight 0, type_params is always empty) to keep BCS
-    // serialization fuzz tests fast.
+    // Custom strategies that exercise the full TypeTag grammar, including vectors and nested
+    // generics. The existing `Arbitrary` derives intentionally skip these (Vector has weight 0,
+    // type_params is always empty) to keep BCS serialization fuzz tests fast.
 
-    /// Strategy producing valid Move identifiers, including both
-    /// letter-prefixed (`Foo`, `a1`) and underscore-prefixed (`_bar`, `__x1`).
+    /// Strategy producing valid Move identifiers, including both letter-prefixed (`Foo`, `a1`) and
+    /// underscore-prefixed (`_bar`, `__x1`).
     fn arb_identifier() -> impl Strategy<Value = Identifier> {
         prop_oneof!["[a-zA-Z][a-zA-Z0-9_]{0,127}", "_[a-zA-Z0-9_]{1,127}",]
             .prop_map(|s| Identifier::new(&s).unwrap())
@@ -380,8 +490,8 @@ mod tests {
             .prop_map(|(addr, module, name)| StructTag::new(addr, module, name, Vec::new()))
     }
 
-    /// Strategy producing valid TypeTags including vectors, structs with
-    /// generics, and nested combinations. Recursion is bounded to depth 4.
+    /// Strategy producing valid TypeTags including vectors, structs with generics, and nested
+    /// combinations. Recursion is bounded to depth 4.
     fn arb_type_tag() -> impl Strategy<Value = TypeTag> {
         let leaf = prop_oneof![
             Just(TypeTag::U8),

@@ -3,10 +3,9 @@
 
 //! 2-of-3 Ed25519 multisig example.
 //!
-//! Derives 3 keypairs from a mnemonic at indices 0, 1, 2, creates a multisig
-//! committee with threshold 2, funds the multisig address via faucet, builds
-//! a `send_iota` transaction, signs with only 2 of the 3 keys, aggregates,
-//! and executes.
+//! Derives 3 keypairs from a mnemonic at indices 0, 1, 2, creates a multisig committee with
+//! threshold 2, funds the multisig address via faucet, builds a `send_iota` transaction, signs with
+//! only 2 of the 3 keys, aggregates, and executes.
 //!
 //! Requires a running localnet (`iota-localnet start --force-regenesis`).
 
@@ -42,7 +41,7 @@ async fn main() -> Result<()> {
     let multisig_address = committee.derive_address();
     println!("Multisig address: {multisig_address}");
 
-    let client = GraphQLClient::new_localnet();
+    let client = GraphQLClient::new_localnet()?;
 
     // 4. Fund the multisig address
     FaucetClient::new_localnet()
@@ -54,7 +53,7 @@ async fn main() -> Result<()> {
     builder.send_iota(recipient, amount);
     let tx = builder.finish().await?;
 
-    let dry_run = client.dry_run_transaction(&tx, false).await?;
+    let dry_run = client.dry_run_transaction(&tx).await?;
     if let Some(err) = dry_run.error {
         eyre::bail!("Dry run failed: {err}");
     }
@@ -71,7 +70,7 @@ async fn main() -> Result<()> {
 
     // 8. Execute
     let user_sig = UserSignature::Multisig(multisig_sig);
-    let effects = client.execute_transaction(&[user_sig], &tx, None).await?;
+    let effects = client.execute_transaction(&[user_sig], &tx).await?;
     println!("Digest: {}", effects.digest());
     println!("Transaction status: {:?}", effects.as_v1().status);
     println!("Effects: {effects:#?}");

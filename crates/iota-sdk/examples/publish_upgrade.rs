@@ -1,9 +1,9 @@
 // Copyright (c) 2025 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-//! This example allows you to publish any Move package by compiling it
-//! first using the `iota` binary. For demonstration purposes this example
-//! immediately upgrades the package after publishing it.
+//! This example allows you to publish any Move package by compiling it first using the `iota`
+//! binary. For demonstration purposes this example immediately upgrades the package after
+//! publishing it.
 //!
 //! ```bash
 //! cd /path/to/your/move/package
@@ -50,7 +50,7 @@ async fn main() -> Result<()> {
     let private_key = Ed25519PrivateKey::random();
     let sender = private_key.public_key().derive_address();
     println!("Sender: {sender}");
-    let client = GraphQLClient::new_localnet();
+    let client = GraphQLClient::new_localnet()?;
 
     // Fund the sender address for gas payment
     let faucet = FaucetClient::new_localnet();
@@ -75,7 +75,7 @@ async fn main() -> Result<()> {
 
     // Perform a dry-run first to check if everything is correct
     println!("> Publishing package (dry run):");
-    let result = client.dry_run_transaction(&tx, false).await?;
+    let result = client.dry_run_transaction(&tx).await?;
     if let Some(err) = result.error {
         bail!("Dry run failed: {err}");
     }
@@ -88,7 +88,8 @@ async fn main() -> Result<()> {
     println!("> Publishing package:");
     let sig = private_key.sign_transaction(&tx)?;
     let effects = client
-        .execute_transaction(&[sig], &tx, WaitForTransaction::Finalized)
+        .execute_transaction(&[sig], &tx)
+        .wait_for(WaitForTransaction::Finalized)
         .await?;
     println!("{:?}", effects.as_v1().status);
 
@@ -99,7 +100,7 @@ async fn main() -> Result<()> {
         match changed_obj.output_state {
             ObjectOut::ObjectWrite { owner, .. } => {
                 let object_id = changed_obj.object_id;
-                let Some(obj) = client.object(object_id, None).await? else {
+                let Some(obj) = client.object(object_id).await? else {
                     bail!("Missing object {object_id}");
                 };
                 if obj.as_struct().object_type().is_upgrade_cap() {
@@ -128,8 +129,7 @@ async fn main() -> Result<()> {
     // Build the `upgrade` PTB
     let mut builder = TransactionBuilder::new(sender).with_client(client.clone());
     builder
-        // Authorize the upgrade by providing the upgrade cap object id to receive an upgrade
-        // ticket
+        // Authorize the upgrade by providing the upgrade cap object id to receive an upgrade ticket
         .move_call(Address::FRAMEWORK, "package", "authorize_upgrade")
         .arguments((
             upgrade_cap_id,
@@ -148,7 +148,7 @@ async fn main() -> Result<()> {
 
     // Perform a dry-run first to check if everything is correct
     println!("> Upgrading package (dry run):");
-    let result = client.dry_run_transaction(&tx, false).await?;
+    let result = client.dry_run_transaction(&tx).await?;
     if let Some(err) = result.error {
         bail!("Dry run failed: {err}");
     }
@@ -160,7 +160,7 @@ async fn main() -> Result<()> {
     // Sign and execute the transaction (upgrade the package)
     println!("> Upgrading package:");
     let sig = private_key.sign_transaction(&tx)?;
-    let effects = client.execute_transaction(&[sig], &tx, None).await?;
+    let effects = client.execute_transaction(&[sig], &tx).await?;
     println!("{:?}", effects.as_v1().status);
 
     // Print the new package version (should now be 2)

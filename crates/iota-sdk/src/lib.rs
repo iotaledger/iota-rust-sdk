@@ -1,7 +1,8 @@
 // Copyright (c) 2025 IOTA Stiftung
 // SPDX-License-Identifier: Apache-2.0
 
-//! The IOTA Rust SDK
+#![doc = include_str!("../README.md")]
+#![cfg_attr(doc_cfg, feature(doc_cfg))]
 
 #[cfg(feature = "crypto")]
 pub use iota_crypto as crypto;
@@ -11,6 +12,8 @@ pub use iota_graphql_client as graphql_client;
 pub use iota_grpc_client as grpc_client;
 #[cfg(feature = "grpc")]
 pub use iota_grpc_types as grpc_types;
+#[cfg(feature = "ledger")]
+pub use iota_ledger as ledger;
 #[cfg(feature = "move-types")]
 pub use iota_move_types as move_types;
 #[cfg(feature = "transaction-builder")]

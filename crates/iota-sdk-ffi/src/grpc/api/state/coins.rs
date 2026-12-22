@@ -5,9 +5,12 @@
 
 use std::sync::Arc;
 
+use iota_sdk::grpc_client::GetCoinsQuery;
+
 use crate::{
     error::Result,
     grpc::client::GrpcClient,
+    helpers::SetIfSome,
     types::{address::Address, coin::Coin, move_core::StructTag},
 };
 
@@ -22,11 +25,15 @@ pub struct GrpcCoinPage {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl GrpcClient {
-    /// List a single page of coins owned by an address, optionally filtered
-    /// by coin type (the inner type `T` of `Coin<T>`). If `coin_type` is
-    /// `None`, coins of all types are returned.
+    /// List a single page of coins owned by an address, optionally filtered by coin type (the inner
+    /// type `T` of `Coin<T>`). If `coin_type` is `None`, coins of all types are returned.
+    ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
     ///
     /// Pass the returned `next_page_token` back in to retrieve the next page.
+    ///
+    /// `page_size` must be greater than 0; leave it unset to get the node's default page size.
     #[uniffi::method(default(coin_type = None, page_size = None, page_token = None))]
     pub async fn coins(
         &self,
@@ -35,12 +42,15 @@ impl GrpcClient {
         page_size: Option<u32>,
         page_token: Option<Vec<u8>>,
     ) -> Result<GrpcCoinPage> {
-        let query = self.client().coins(
-            **owner,
-            coin_type.map(|coin_type| coin_type.0.clone()),
-            page_size,
-            page_token.map(Into::into),
-        );
+        let query = self
+            .client()
+            .coins(**owner)
+            .set_if_some(
+                coin_type.map(|coin_type| coin_type.0.clone()),
+                GetCoinsQuery::coin_type,
+            )
+            .set_if_some(page_size, GetCoinsQuery::page_size)
+            .set_if_some(page_token.map(Into::into), GetCoinsQuery::page_token);
         let page = query.await?.into_inner();
         Ok(GrpcCoinPage {
             coins: page
@@ -53,10 +63,14 @@ impl GrpcClient {
         })
     }
 
-    /// List all coins owned by an address, optionally filtered by coin type
-    /// (the inner type `T` of `Coin<T>`), auto-paginating up to `limit`
-    /// coins. If `coin_type` is `None`, coins of all types are returned. If
-    /// `limit` is `None`, all coins are returned.
+    /// List all coins owned by an address, optionally filtered by coin type (the inner type `T` of
+    /// `Coin<T>`), auto-paginating up to `limit` coins. If `coin_type` is `None`, coins of all
+    /// types are returned. If `limit` is `None`, all coins are returned.
+    ///
+    /// A `limit` of 0 is sent to the node as a page size of 0, which the node rejects.
+    ///
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// (`WaitForTransaction::Finalized`).
     #[uniffi::method(default(coin_type = None, limit = None))]
     pub async fn all_coins(
         &self,
@@ -64,11 +78,9 @@ impl GrpcClient {
         coin_type: Option<Arc<StructTag>>,
         limit: Option<u32>,
     ) -> Result<Vec<Arc<Coin>>> {
-        let query = self.client().coins(
-            **owner,
+        let query = self.client().coins(**owner).set_if_some(
             coin_type.map(|coin_type| coin_type.0.clone()),
-            None,
-            None,
+            GetCoinsQuery::coin_type,
         );
         Ok(query
             .collect(limit)

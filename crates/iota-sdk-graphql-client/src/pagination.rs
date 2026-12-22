@@ -6,8 +6,7 @@ use crate::query_types::PageInfo;
 /// A page of items returned by the GraphQL server.
 #[derive(Clone, Debug)]
 pub struct Page<T> {
-    /// Information about the page, such as the cursor and whether there are
-    /// more pages.
+    /// Information about the page, such as the cursor and whether there are more pages.
     pub page_info: PageInfo,
     /// The data returned by the server.
     pub data: Vec<T>,
@@ -50,6 +49,18 @@ impl<T> Page<T> {
             data: self.data.into_iter().map(map_fn).collect(),
         }
     }
+
+    /// Convert each item with `map_fn`, stopping at the first error.
+    pub fn try_map<F: FnMut(T) -> Result<U, E>, U, E>(self, map_fn: F) -> Result<Page<U>, E> {
+        Ok(Page {
+            page_info: self.page_info,
+            data: self
+                .data
+                .into_iter()
+                .map(map_fn)
+                .collect::<Result<_, _>>()?,
+        })
+    }
 }
 
 /// Pagination direction.
@@ -60,16 +71,16 @@ pub enum Direction {
     Backward,
 }
 
-/// Pagination options for querying the GraphQL server. It defaults to forward
-/// pagination with the GraphQL server's max page size.
+/// Pagination options for querying the GraphQL server. It defaults to forward pagination with the
+/// GraphQL server's max page size.
 #[derive(Clone, Debug, Default)]
 pub struct PaginationFilter {
     /// The direction of pagination.
     pub direction: Direction,
     /// An opaque cursor used for pagination.
     pub cursor: Option<String>,
-    /// The maximum number of items to return. If this is omitted, it will
-    /// lazily query the service configuration for the max page size.
+    /// The maximum number of items to return. If this is omitted, it will lazily query the service
+    /// configuration for the max page size.
     pub limit: Option<i32>,
 }
 
@@ -79,4 +90,42 @@ pub struct PaginationFilterResponse {
     pub before: Option<String>,
     pub first: Option<i32>,
     pub last: Option<i32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page() -> Page<u32> {
+        Page::new(
+            PageInfo {
+                has_previous_page: true,
+                has_next_page: true,
+                start_cursor: Some("s".to_owned()),
+                end_cursor: Some("e".to_owned()),
+            },
+            vec![1, 2, 3],
+        )
+    }
+
+    #[test]
+    fn try_map_keeps_the_page_info_and_the_order() {
+        let page = page().try_map(|n| Ok::<_, ()>(n * 10)).unwrap();
+        assert_eq!(page.data, [10, 20, 30]);
+        assert!(page.page_info.has_previous_page);
+        assert!(page.page_info.has_next_page);
+        assert_eq!(page.page_info.start_cursor.as_deref(), Some("s"));
+        assert_eq!(page.page_info.end_cursor.as_deref(), Some("e"));
+    }
+
+    #[test]
+    fn try_map_returns_the_first_error() {
+        let mut calls = 0;
+        let result = page().try_map(|n| {
+            calls += 1;
+            if n >= 2 { Err(n) } else { Ok(n) }
+        });
+        assert_eq!(result.err(), Some(2));
+        assert_eq!(calls, 2);
+    }
 }

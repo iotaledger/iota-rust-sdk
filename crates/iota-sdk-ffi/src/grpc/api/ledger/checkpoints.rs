@@ -7,17 +7,21 @@ use std::sync::Arc;
 
 use futures::stream::BoxStream;
 use iota_sdk::grpc_client::{
-    GrpcResult,
-    read_mask_fields::{CheckpointResponseField, CheckpointResponseReadMask},
+    CheckpointsStreamFilteredQuery, CheckpointsStreamQuery, GetCheckpointQuery, GrpcResult,
+    read_mask_fields::{
+        CheckpointResponseField as SdkCheckpointResponseField, CheckpointResponseReadMask,
+    },
 };
 
 use crate::{
     error::{Result, SdkFfiError},
     grpc::{
-        api::{ledger::transactions::ExecutedTransaction, read_mask_requests},
+        api::{ledger::transactions::GrpcExecutedTransaction, read_mask_requests},
         client::GrpcClient,
         filters::{GrpcEventFilter, GrpcTransactionFilter},
+        read_mask_fields::GrpcCheckpointResponseField,
     },
+    helpers::SetIfSome,
     stream::StreamHandle,
     types::{
         checkpoint::{CheckpointContents, CheckpointSummary},
@@ -29,18 +33,16 @@ use crate::{
 
 /// Response for a checkpoint query.
 ///
-/// Which fields are populated depends on the read mask used for the query;
-/// the default read mask only includes the checkpoint summary, and every
-/// other field is `None`.
+/// Which fields are populated depends on the read mask used for the query; the default read mask
+/// only includes the checkpoint summary, and every other field is `None`.
 ///
-/// The `summary`, `signature`, `contents`, and `events` fields are
-/// deserialized from BCS, so the read mask must include the corresponding
-/// `bcs` sub-fields for them to be populated; digest-only read masks populate
-/// only the digest fields.
+/// The `summary`, `signature`, `contents` and `events` fields are deserialized from BCS, so the
+/// read mask must include `CheckpointSummaryBcs`, `CheckpointSignature`, `CheckpointContentsBcs`
+/// and `EventsBcs` respectively for them to be populated; digest-only read masks populate only the
+/// digest fields.
 #[derive(uniffi::Record)]
-pub struct CheckpointResponse {
-    /// The checkpoint sequence number. Always available regardless of the
-    /// read mask.
+pub struct GrpcCheckpointResponse {
+    /// The checkpoint sequence number. Always available regardless of the read mask.
     pub sequence_number: u64,
     /// The digest of the checkpoint summary.
     pub summary_digest: Option<Arc<CheckpointDigest>>,
@@ -52,19 +54,19 @@ pub struct CheckpointResponse {
     pub contents_digest: Option<Arc<CheckpointContentsDigest>>,
     /// The checkpoint contents.
     pub contents: Option<Arc<CheckpointContents>>,
-    /// The transactions executed in the checkpoint. `None` unless the read
-    /// mask requests `transactions` or one of its sub-fields; with a
+    /// The transactions executed in the checkpoint. `None` unless the read mask requests
+    /// `Transactions` or one of its sub-fields (e.g. `TransactionsEffectsBcs`); with a
     /// transactions filter that matches nothing, an empty list.
-    pub transactions: Option<Vec<ExecutedTransaction>>,
-    /// The events emitted in the checkpoint. `None` unless the read mask
-    /// requests `events.bcs`; a checkpoint with no events, or an events
-    /// filter that matches nothing, yields an empty list.
+    pub transactions: Option<Vec<GrpcExecutedTransaction>>,
+    /// The events emitted in the checkpoint. `None` unless the read mask requests `EventsBcs` (or
+    /// `Events`); a checkpoint with no events, or an events filter that matches nothing, yields an
+    /// empty list.
     pub events: Option<Vec<Event>>,
 }
 
-impl CheckpointResponse {
-    /// Convert a client response, using the read mask it was requested with
-    /// to tell fields that were not requested from fields that are empty.
+impl GrpcCheckpointResponse {
+    /// Convert a client response, using the read mask it was requested with to tell fields that
+    /// were not requested from fields that are empty.
     fn from_response(
         value: &iota_sdk::grpc_client::CheckpointResponse,
         read_mask: &CheckpointResponseReadMask,
@@ -105,7 +107,7 @@ impl CheckpointResponse {
                 .transpose()?
                 .map(Into::into)
                 .map(Arc::new),
-            transactions: read_mask_requests(read_mask, CheckpointResponseField::TRANSACTIONS)
+            transactions: read_mask_requests(read_mask, SdkCheckpointResponseField::TRANSACTIONS)
                 .then(|| {
                     value
                         .executed_transactions()
@@ -114,7 +116,7 @@ impl CheckpointResponse {
                         .collect::<Result<Vec<_>>>()
                 })
                 .transpose()?,
-            events: read_mask_requests(read_mask, CheckpointResponseField::EVENTS_BCS)
+            events: read_mask_requests(read_mask, SdkCheckpointResponseField::EVENTS_BCS)
                 .then(|| {
                     value
                         .events()
@@ -129,16 +131,15 @@ impl CheckpointResponse {
 
 /// Define a handle object over a server-streaming checkpoint RPC.
 ///
-/// The Rust API exposes these as a `Stream`, which has no uniffi equivalent,
-/// so the handle is pulled one item at a time with `next` and closed with
-/// `cancel`. The handle keeps the read mask the stream was opened with, since
-/// converting an item needs it.
+/// The Rust API exposes these as a `Stream`, which has no uniffi equivalent, so the handle is
+/// pulled one item at a time with `next` and closed with `cancel`. The handle keeps the read mask
+/// the stream was opened with, since converting an item needs it.
 macro_rules! define_checkpoint_stream {
     ($(#[$meta:meta])* $name:ident, $item:ty, $ffi_item:ty, $convert:expr) => {
         $(#[$meta])*
         ///
-        /// Call `next` in a loop to receive items; it returns `None` once the
-        /// stream is exhausted or `cancel` has been called.
+        /// Call `next` in a loop to receive items; it returns `None` once the stream is exhausted
+        /// or `cancel` has been called.
         #[derive(uniffi::Object)]
         pub struct $name {
             stream: StreamHandle<BoxStream<'static, GrpcResult<$item>>>,
@@ -149,16 +150,14 @@ macro_rules! define_checkpoint_stream {
         impl $name {
             /// Get the next item from the stream.
             ///
-            /// Returns `None` once the stream is exhausted or has been
-            /// canceled. Concurrent calls are serialized; there is no ordering
-            /// guarantee between them.
+            /// Returns `None` once the stream is exhausted or has been canceled. Concurrent calls
+            /// are serialized; there is no ordering guarantee between them.
             ///
-            /// An error from the connection or the server ends the stream:
-            /// there is no reconnect, so every later call returns `None`, and
-            /// a caller that wants to resume must open a new stream from the
-            /// last sequence number it received. An error converting a single
-            /// item, such as a BCS decode failure, only affects that item; the
-            /// next call continues with the following one.
+            /// An error from the connection or the server ends the stream: there is no reconnect,
+            /// so every later call returns `None`, and a caller that wants to resume must open a
+            /// new stream from the last sequence number it received. An error converting a single
+            /// item, such as a BCS decode failure, only affects that item; the next call continues
+            /// with the following one.
             pub async fn next(&self) -> Result<Option<$ffi_item>> {
                 self.stream
                     .next()
@@ -168,15 +167,13 @@ macro_rules! define_checkpoint_stream {
                     .transpose()
             }
 
-            /// Cancel the stream, dropping the connection and unblocking a
-            /// pending `next`.
+            /// Cancel the stream, dropping the connection and unblocking a pending `next`.
             ///
-            /// Idempotent, and safe to call while `next` is pending — the
-            /// pending call drops the connection on its way out.
+            /// Idempotent, and safe to call while `next` is pending — the pending call drops the
+            /// connection on its way out.
             ///
-            /// Named `cancel` rather than `close` because a `close` method
-            /// collides with the disposal method uniffi generates for objects
-            /// in some languages.
+            /// Named `cancel` rather than `close` because a `close` method collides with the
+            /// disposal method uniffi generates for objects in some languages.
             pub fn cancel(&self) {
                 self.stream.cancel();
             }
@@ -203,25 +200,24 @@ macro_rules! define_checkpoint_stream {
 
 define_checkpoint_stream!(
     /// A stream of checkpoints returned by [`GrpcClient::checkpoints_stream`].
-    CheckpointStream,
+    GrpcCheckpointStream,
     iota_sdk::grpc_client::CheckpointResponse,
-    CheckpointResponse,
-    |checkpoint, read_mask| CheckpointResponse::from_response(&checkpoint, read_mask)
+    GrpcCheckpointResponse,
+    |checkpoint, read_mask| GrpcCheckpointResponse::from_response(&checkpoint, read_mask)
 );
 
-/// An item yielded by a filtered checkpoint stream: either a checkpoint with
-/// matching data, or a progress indicator emitted while the server scans
-/// checkpoints that have none.
+/// An item yielded by a filtered checkpoint stream: either a checkpoint with matching data, or a
+/// progress indicator emitted while the server scans checkpoints that have none.
 #[derive(uniffi::Enum)]
-pub enum CheckpointStreamItem {
+pub enum GrpcCheckpointStreamItem {
     /// A complete checkpoint with its transactions and events.
-    Checkpoint { checkpoint: CheckpointResponse },
-    /// A progress indicator sent during filtered scanning, carrying the
-    /// sequence number of the latest scanned checkpoint.
+    Checkpoint { checkpoint: GrpcCheckpointResponse },
+    /// A progress indicator sent during filtered scanning, carrying the sequence number of the
+    /// latest scanned checkpoint.
     Progress { latest_scanned_sequence_number: u64 },
 }
 
-impl CheckpointStreamItem {
+impl GrpcCheckpointStreamItem {
     fn from_item(
         value: iota_sdk::grpc_client::CheckpointStreamItem,
         read_mask: &CheckpointResponseReadMask,
@@ -229,7 +225,7 @@ impl CheckpointStreamItem {
         Ok(match value {
             iota_sdk::grpc_client::CheckpointStreamItem::Checkpoint(checkpoint) => {
                 Self::Checkpoint {
-                    checkpoint: CheckpointResponse::from_response(&checkpoint, read_mask)?,
+                    checkpoint: GrpcCheckpointResponse::from_response(&checkpoint, read_mask)?,
                 }
             }
             iota_sdk::grpc_client::CheckpointStreamItem::Progress {
@@ -247,20 +243,19 @@ impl CheckpointStreamItem {
 }
 
 define_checkpoint_stream!(
-    /// A stream of filtered checkpoints returned by
-    /// [`GrpcClient::checkpoints_stream_filtered`].
-    FilteredCheckpointStream,
+    /// A stream of filtered checkpoints returned by [`GrpcClient::checkpoints_stream_filtered`].
+    GrpcFilteredCheckpointStream,
     iota_sdk::grpc_client::CheckpointStreamItem,
-    CheckpointStreamItem,
-    CheckpointStreamItem::from_item
+    GrpcCheckpointStreamItem,
+    GrpcCheckpointStreamItem::from_item
 );
 
 #[uniffi::export(async_runtime = "tokio")]
 impl GrpcClient {
     /// Get the latest checkpoint.
     ///
-    /// The optional `transactions_filter` and `events_filter` narrow the
-    /// transactions and events returned for the checkpoint.
+    /// The optional `transactions_filter` and `events_filter` narrow the transactions and events
+    /// returned for the checkpoint.
     ///
     /// The optional `read_mask` controls which fields the server returns.
     /// If `None`, only the checkpoint summary is returned.
@@ -269,25 +264,30 @@ impl GrpcClient {
         &self,
         transactions_filter: Option<Arc<GrpcTransactionFilter>>,
         events_filter: Option<Arc<GrpcEventFilter>>,
-        read_mask: Option<Vec<String>>,
-    ) -> Result<CheckpointResponse> {
-        let read_mask = crate::grpc::api::read_mask::<CheckpointResponseReadMask>(&read_mask);
+        read_mask: Option<Vec<GrpcCheckpointResponseField>>,
+    ) -> Result<GrpcCheckpointResponse> {
+        let read_mask = crate::grpc::api::read_mask::<CheckpointResponseReadMask, _>(read_mask);
         let response = self
             .client()
-            .checkpoint_latest(
+            .checkpoint_latest()
+            .set_if_some(
                 transactions_filter.as_deref().map(Into::into),
-                events_filter.as_deref().map(Into::into),
-                read_mask.clone(),
+                GetCheckpointQuery::transactions_filter,
             )
+            .set_if_some(
+                events_filter.as_deref().map(Into::into),
+                GetCheckpointQuery::events_filter,
+            )
+            .read_mask(read_mask.clone())
             .await?
             .into_inner();
-        CheckpointResponse::from_response(&response, &read_mask)
+        GrpcCheckpointResponse::from_response(&response, &read_mask)
     }
 
     /// Get a checkpoint by its sequence number.
     ///
-    /// The optional `transactions_filter` and `events_filter` narrow the
-    /// transactions and events returned for the checkpoint.
+    /// The optional `transactions_filter` and `events_filter` narrow the transactions and events
+    /// returned for the checkpoint.
     ///
     /// The optional `read_mask` controls which fields the server returns.
     /// If `None`, only the checkpoint summary is returned.
@@ -297,26 +297,30 @@ impl GrpcClient {
         sequence_number: u64,
         transactions_filter: Option<Arc<GrpcTransactionFilter>>,
         events_filter: Option<Arc<GrpcEventFilter>>,
-        read_mask: Option<Vec<String>>,
-    ) -> Result<CheckpointResponse> {
-        let read_mask = crate::grpc::api::read_mask::<CheckpointResponseReadMask>(&read_mask);
+        read_mask: Option<Vec<GrpcCheckpointResponseField>>,
+    ) -> Result<GrpcCheckpointResponse> {
+        let read_mask = crate::grpc::api::read_mask::<CheckpointResponseReadMask, _>(read_mask);
         let response = self
             .client()
-            .checkpoint_by_sequence_number(
-                sequence_number,
+            .checkpoint_by_sequence_number(sequence_number)
+            .set_if_some(
                 transactions_filter.as_deref().map(Into::into),
-                events_filter.as_deref().map(Into::into),
-                read_mask.clone(),
+                GetCheckpointQuery::transactions_filter,
             )
+            .set_if_some(
+                events_filter.as_deref().map(Into::into),
+                GetCheckpointQuery::events_filter,
+            )
+            .read_mask(read_mask.clone())
             .await?
             .into_inner();
-        CheckpointResponse::from_response(&response, &read_mask)
+        GrpcCheckpointResponse::from_response(&response, &read_mask)
     }
 
     /// Get a checkpoint by its digest.
     ///
-    /// The optional `transactions_filter` and `events_filter` narrow the
-    /// transactions and events returned for the checkpoint.
+    /// The optional `transactions_filter` and `events_filter` narrow the transactions and events
+    /// returned for the checkpoint.
     ///
     /// The optional `read_mask` controls which fields the server returns.
     /// If `None`, only the checkpoint summary is returned.
@@ -326,36 +330,39 @@ impl GrpcClient {
         digest: &CheckpointDigest,
         transactions_filter: Option<Arc<GrpcTransactionFilter>>,
         events_filter: Option<Arc<GrpcEventFilter>>,
-        read_mask: Option<Vec<String>>,
-    ) -> Result<CheckpointResponse> {
-        let read_mask = crate::grpc::api::read_mask::<CheckpointResponseReadMask>(&read_mask);
+        read_mask: Option<Vec<GrpcCheckpointResponseField>>,
+    ) -> Result<GrpcCheckpointResponse> {
+        let read_mask = crate::grpc::api::read_mask::<CheckpointResponseReadMask, _>(read_mask);
         let response = self
             .client()
-            .checkpoint_by_digest(
-                **digest,
+            .checkpoint_by_digest(**digest)
+            .set_if_some(
                 transactions_filter.as_deref().map(Into::into),
-                events_filter.as_deref().map(Into::into),
-                read_mask.clone(),
+                GetCheckpointQuery::transactions_filter,
             )
+            .set_if_some(
+                events_filter.as_deref().map(Into::into),
+                GetCheckpointQuery::events_filter,
+            )
+            .read_mask(read_mask.clone())
             .await?
             .into_inner();
-        CheckpointResponse::from_response(&response, &read_mask)
+        GrpcCheckpointResponse::from_response(&response, &read_mask)
     }
 
     /// Stream checkpoints across a range of sequence numbers.
     ///
-    /// Every checkpoint in the range is yielded, even if the filters produce
-    /// no matching transactions or events within it.
+    /// Every checkpoint in the range is yielded, even if the filters produce no matching
+    /// transactions or events within it.
     ///
-    /// If `start_sequence_number` is `None`, the stream starts from the latest
-    /// checkpoint. If `end_sequence_number` is `None`, the stream continues
-    /// indefinitely.
+    /// If `start_sequence_number` is `None`, the stream starts from the latest checkpoint. If
+    /// `end_sequence_number` is `None`, the stream continues indefinitely.
     ///
-    /// The optional `transactions_filter` and `events_filter` narrow the
-    /// transactions and events returned for each checkpoint.
+    /// The optional `transactions_filter` and `events_filter` narrow the transactions and events
+    /// returned for each checkpoint.
     ///
-    /// The optional `read_mask` controls which fields the server returns for
-    /// each checkpoint. If `None`, only the checkpoint summary is returned.
+    /// The optional `read_mask` controls which fields the server returns for each checkpoint. If
+    /// `None`, only the checkpoint summary is returned.
     #[uniffi::method(default(
         start_sequence_number = None,
         end_sequence_number = None,
@@ -369,41 +376,50 @@ impl GrpcClient {
         end_sequence_number: Option<u64>,
         transactions_filter: Option<Arc<GrpcTransactionFilter>>,
         events_filter: Option<Arc<GrpcEventFilter>>,
-        read_mask: Option<Vec<String>>,
-    ) -> Result<CheckpointStream> {
-        let read_mask = crate::grpc::api::read_mask::<CheckpointResponseReadMask>(&read_mask);
+        read_mask: Option<Vec<GrpcCheckpointResponseField>>,
+    ) -> Result<GrpcCheckpointStream> {
+        let read_mask = crate::grpc::api::read_mask::<CheckpointResponseReadMask, _>(read_mask);
         let stream = self
             .client()
-            .checkpoints_stream(
+            .checkpoints_stream()
+            .set_if_some(
                 start_sequence_number,
-                end_sequence_number,
-                transactions_filter.as_deref().map(Into::into),
-                events_filter.as_deref().map(Into::into),
-                read_mask.clone(),
+                CheckpointsStreamQuery::start_sequence_number,
             )
+            .set_if_some(
+                end_sequence_number,
+                CheckpointsStreamQuery::end_sequence_number,
+            )
+            .set_if_some(
+                transactions_filter.as_deref().map(Into::into),
+                CheckpointsStreamQuery::transactions_filter,
+            )
+            .set_if_some(
+                events_filter.as_deref().map(Into::into),
+                CheckpointsStreamQuery::events_filter,
+            )
+            .read_mask(read_mask.clone())
             .await?
             .into_inner();
-        Ok(CheckpointStream::new(stream, read_mask))
+        Ok(GrpcCheckpointStream::new(stream, read_mask))
     }
 
-    /// Stream checkpoints across a range of sequence numbers, skipping
-    /// checkpoints with no data matching the filters.
+    /// Stream checkpoints across a range of sequence numbers, skipping checkpoints with no data
+    /// matching the filters.
     ///
-    /// Unlike [`GrpcClient::checkpoints_stream`], the filters decide which
-    /// checkpoints are returned at all; checkpoints without any matching
-    /// transactions or events are skipped entirely. At least one of
-    /// `transactions_filter` or `events_filter` must be set.
+    /// Unlike [`GrpcClient::checkpoints_stream`], the filters decide which checkpoints are returned
+    /// at all; checkpoints without any matching transactions or events are skipped entirely. At
+    /// least one of `transactions_filter` or `events_filter` must be set.
     ///
-    /// While the server scans non-matching checkpoints, the stream yields
-    /// progress items indicating the current scan position (default every
-    /// 2000ms, configurable via `progress_interval_ms`, minimum 500ms).
+    /// While the server scans non-matching checkpoints, the stream yields progress items indicating
+    /// the current scan position (default every 2000ms, configurable via `progress_interval_ms`,
+    /// minimum 500ms).
     ///
-    /// If `start_sequence_number` is `None`, the stream starts from the latest
-    /// checkpoint. If `end_sequence_number` is `None`, the stream continues
-    /// indefinitely.
+    /// If `start_sequence_number` is `None`, the stream starts from the latest checkpoint. If
+    /// `end_sequence_number` is `None`, the stream continues indefinitely.
     ///
-    /// The optional `read_mask` controls which fields the server returns for
-    /// each checkpoint. If `None`, only the checkpoint summary is returned.
+    /// The optional `read_mask` controls which fields the server returns for each checkpoint. If
+    /// `None`, only the checkpoint summary is returned.
     #[uniffi::method(default(
         start_sequence_number = None,
         end_sequence_number = None,
@@ -419,21 +435,35 @@ impl GrpcClient {
         transactions_filter: Option<Arc<GrpcTransactionFilter>>,
         events_filter: Option<Arc<GrpcEventFilter>>,
         progress_interval_ms: Option<u32>,
-        read_mask: Option<Vec<String>>,
-    ) -> Result<FilteredCheckpointStream> {
-        let read_mask = crate::grpc::api::read_mask::<CheckpointResponseReadMask>(&read_mask);
+        read_mask: Option<Vec<GrpcCheckpointResponseField>>,
+    ) -> Result<GrpcFilteredCheckpointStream> {
+        let read_mask = crate::grpc::api::read_mask::<CheckpointResponseReadMask, _>(read_mask);
         let stream = self
             .client()
-            .checkpoints_stream_filtered(
+            .checkpoints_stream_filtered()
+            .set_if_some(
                 start_sequence_number,
-                end_sequence_number,
-                transactions_filter.as_deref().map(Into::into),
-                events_filter.as_deref().map(Into::into),
-                progress_interval_ms,
-                read_mask.clone(),
+                CheckpointsStreamFilteredQuery::start_sequence_number,
             )
+            .set_if_some(
+                end_sequence_number,
+                CheckpointsStreamFilteredQuery::end_sequence_number,
+            )
+            .set_if_some(
+                transactions_filter.as_deref().map(Into::into),
+                CheckpointsStreamFilteredQuery::transactions_filter,
+            )
+            .set_if_some(
+                events_filter.as_deref().map(Into::into),
+                CheckpointsStreamFilteredQuery::events_filter,
+            )
+            .set_if_some(
+                progress_interval_ms,
+                CheckpointsStreamFilteredQuery::progress_interval_ms,
+            )
+            .read_mask(read_mask.clone())
             .await?
             .into_inner();
-        Ok(FilteredCheckpointStream::new(stream, read_mask))
+        Ok(GrpcFilteredCheckpointStream::new(stream, read_mask))
     }
 }

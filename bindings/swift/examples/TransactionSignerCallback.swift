@@ -4,6 +4,10 @@
 import Foundation
 import IotaSDK
 
+// A signer implemented in the host language. This one wraps a local key, which
+// needs nothing but the transaction, so it opts out of the objects the builder
+// fetches for a signer that shows the transaction to its user, such as a
+// hardware wallet.
 final class AsyncSigner: TransactionSignerFn, @unchecked Sendable {
   let key: Ed25519PrivateKey
 
@@ -13,6 +17,18 @@ final class AsyncSigner: TransactionSignerFn, @unchecked Sendable {
 
   func sign(transaction: Transaction) async throws -> TransactionSignerFnOutput {
     return TransactionSignerFnOutput(signature: try key.signTransaction(transaction: transaction))
+  }
+
+  func usesObjects() -> Bool {
+    return false
+  }
+
+  // Never called for a signer whose `usesObjects` returns false; the
+  // interface still requires it.
+  func signWithObjects(transaction: Transaction, objects: [Object]) async throws
+    -> TransactionSignerFnOutput
+  {
+    return try await sign(transaction: transaction)
   }
 }
 
@@ -26,9 +42,9 @@ struct TransactionSignerCallbackExample {
     let privateKey = try Ed25519PrivateKey(bytes: Data(repeating: 0, count: 32))
     let publicKey = privateKey.publicKey()
     let senderAddress = publicKey.deriveAddress()
-    print("Sender address: \(senderAddress.toHex())")
+    print("Sender address: \(senderAddress)")
 
-    let client = GraphQlClient.newLocalnet()
+    let client = try GraphQlClient.newLocalnet()
 
     // Request funds from faucet
     let faucet = FaucetClient.newLocalnet()

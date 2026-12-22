@@ -3,34 +3,33 @@
 
 //! Events API implementation.
 
-use iota_sdk::graphql_client::pagination::Page;
+use iota_sdk::graphql_client::{ListEventsQuery, pagination::Page};
 
 use crate::{
     error::Result,
     graphql::{
         client::GraphQLClient,
-        pagination::EventPage,
-        query_types::{EventFilter, GraphQLEvent, PaginationFilter},
+        pagination::GraphQLEventPage,
+        query_types::{GraphQLEvent, GraphQLEventFilter, GraphQLPaginationFilter},
     },
+    helpers::SetIfSome,
 };
 
 #[cfg_attr(not(target_arch = "wasm32"), uniffi::export(async_runtime = "tokio"))]
 #[cfg_attr(target_arch = "wasm32", uniffi::export)]
 impl GraphQLClient {
-    /// Return a page of tuple (event, transaction digest) based on the
-    /// (optional) event filter.
+    /// Return a page of tuple (event, transaction digest) based on the (optional) event filter.
     #[uniffi::method(default(pagination_filter = None, filter = None))]
     pub async fn events(
         &self,
-        filter: Option<EventFilter>,
-        pagination_filter: Option<PaginationFilter>,
-    ) -> Result<EventPage> {
+        filter: Option<GraphQLEventFilter>,
+        pagination_filter: Option<GraphQLPaginationFilter>,
+    ) -> Result<GraphQLEventPage> {
         let (page_info, events) = self
             .client()
-            .events(
-                filter.map(|f| f.into()),
-                pagination_filter.map(Into::into).unwrap_or_default(),
-            )
+            .events()
+            .set_if_some(filter.map(|f| f.into()), ListEventsQuery::filter)
+            .pagination(pagination_filter.map(Into::into).unwrap_or_default())
             .await?
             .into_parts();
         let events = events

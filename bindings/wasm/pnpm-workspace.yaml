@@ -1,2 +1,5 @@
 packages:
   - examples
+
+patchedDependencies:
+  "@ubjs/core@0.31.0-3": patches/@ubjs__core@0.31.0-3.patch

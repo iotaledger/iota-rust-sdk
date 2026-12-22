@@ -4,10 +4,6 @@
 
 A Rust SDK for integrating with the [IOTA blockchain](https://docs.iota.org/).
 
-> [!NOTE]
-> This project is under development and many features may still be under
-> development or missing.
-
 ## Overview
 
 This repository contains a collection of libraries for integrating with the IOTA blockchain.
@@ -44,6 +40,9 @@ In an effort to be modular, functionality is split between a number of crates. T
 - [`iota-sdk-grpc-types`](crates/iota-sdk-grpc-types)
   [![iota-sdk-grpc-types on crates.io](https://img.shields.io/crates/v/iota-sdk-grpc-types)](https://crates.io/crates/iota-sdk-grpc-types)
   [![Documentation (latest release)](https://img.shields.io/badge/docs-latest-brightgreen)](https://docs.rs/iota-sdk-grpc-types)
+- [`iota-sdk-ledger`](crates/iota-sdk-ledger)
+  [![iota-sdk-ledger on crates.io](https://img.shields.io/crates/v/iota-sdk-ledger)](https://crates.io/crates/iota-sdk-ledger)
+  [![Documentation (latest release)](https://img.shields.io/badge/docs-latest-brightgreen)](https://docs.rs/iota-sdk-ledger)
 - [`iota-sdk-move-types`](crates/iota-sdk-move-types)
   [![iota-sdk-move-types on crates.io](https://img.shields.io/crates/v/iota-sdk-move-types)](https://crates.io/crates/iota-sdk-move-types)
   [![Documentation (latest release)](https://img.shields.io/badge/docs-latest-brightgreen)](https://docs.rs/iota-sdk-move-types)

@@ -13,9 +13,8 @@ use iota_types::{
     PersonalMessage, Secp256r1PublicKey, Secp256r1Signature, SignatureScheme, SimpleSignature,
     Transaction, UserSignature,
 };
-use signature::{Signer, Verifier};
 
-use crate::{IotaVerifier, SignatureError};
+use crate::{IotaVerifier, SignatureError, Signer, Verifier};
 
 #[derive(Clone, Eq, PartialEq, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
 pub struct Secp256r1PrivateKey([u8; Self::LENGTH]);
@@ -76,13 +75,15 @@ impl Secp256r1PrivateKey {
         )
     }
 
+    #[cfg(feature = "rand")]
+    #[cfg_attr(doc_cfg, doc(cfg(feature = "rand")))]
     pub fn random_with<R>(mut rng: R) -> Self
     where
         R: rand_core::CryptoRng,
     {
-        // Almost every 32-byte value is a valid secp256r1 private key, but a
-        // few (zero, or values at/above the curve order) are not. Draw fresh
-        // bytes until we get a valid key; in practice this never repeats.
+        // Almost every 32-byte value is a valid secp256r1 private key, but a few (zero, or values
+        // at/above the curve order) are not. Draw fresh bytes until we get a valid key; in practice
+        // this never repeats.
         loop {
             let mut buf: [u8; Self::LENGTH] = [0; Self::LENGTH];
             rng.fill_bytes(&mut buf);
@@ -92,18 +93,14 @@ impl Secp256r1PrivateKey {
         }
     }
 
-    /// Generate a new private key using the operating system's random number
-    /// generator.
+    /// Generate a new private key using the operating system's random number generator.
     #[cfg(feature = "rand")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "rand")))]
     pub fn random() -> Self {
         Self::random_with(rand_core::UnwrapErr(getrandom_4::SysRng))
     }
 
-    /// Deserialize PKCS#8 private key from ASN.1 DER-encoded data (binary
-    /// format).
+    /// Deserialize PKCS#8 private key from ASN.1 DER-encoded data (binary format).
     #[cfg(feature = "pem")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "pem")))]
     pub fn from_der(bytes: &[u8]) -> Result<Self, SignatureError> {
         p256::pkcs8::DecodePrivateKey::from_pkcs8_der(bytes)
             .map(Self::from_p256)
@@ -112,7 +109,6 @@ impl Secp256r1PrivateKey {
 
     /// Serialize this private key as DER-encoded PKCS#8
     #[cfg(feature = "pem")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "pem")))]
     pub fn to_der(&self) -> Result<Vec<u8>, SignatureError> {
         use p256::pkcs8::EncodePrivateKey;
 
@@ -124,7 +120,6 @@ impl Secp256r1PrivateKey {
 
     /// Deserialize PKCS#8-encoded private key from PEM.
     #[cfg(feature = "pem")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "pem")))]
     pub fn from_pem(s: &str) -> Result<Self, SignatureError> {
         p256::pkcs8::DecodePrivateKey::from_pkcs8_pem(s)
             .map(Self::from_p256)
@@ -133,7 +128,6 @@ impl Secp256r1PrivateKey {
 
     /// Serialize this private key as PEM-encoded PKCS#8
     #[cfg(feature = "pem")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "pem")))]
     pub fn to_pem(&self) -> Result<String, SignatureError> {
         use pkcs8::EncodePrivateKey;
 
@@ -149,9 +143,9 @@ impl Secp256r1PrivateKey {
         Self(private_key.to_bytes().into())
     }
 
-    /// Re-expose the raw private key through p256, used only as a PKCS#8/PEM
-    /// codec. Don't sign with the returned key — use this type's `Signer` impl
-    /// (`try_sign`) instead, so signing goes through fastcrypto.
+    /// Re-expose the raw private key through p256, used only as a PKCS#8/PEM codec. Don't sign with
+    /// the returned key — use this type's `Signer` impl (`try_sign`) instead, so signing goes
+    /// through fastcrypto.
     #[cfg(feature = "pem")]
     fn to_p256(&self) -> p256::ecdsa::SigningKey {
         p256::ecdsa::SigningKey::from_slice(&self.0).expect("validated on construction")
@@ -170,14 +164,12 @@ impl crate::ToFromBytes for Secp256r1PrivateKey {
     fn from_bytes(bytes: impl AsRef<[u8]>) -> Result<Self, Self::Error> {
         let bytes = bytes.as_ref();
         if bytes.len() != Self::LENGTH {
-            return Err(crate::PrivateKeyError::InvalidScheme(
-                "invalid secp256r1 key length".to_string(),
-            ));
+            return Err(SignatureError::from_source("invalid secp256r1 key length").into());
         }
 
         let mut arr = [0u8; Self::LENGTH];
         arr.copy_from_slice(bytes);
-        Self::new(arr).map_err(|e| crate::PrivateKeyError::InvalidScheme(e.to_string()))
+        Ok(Self::new(arr)?)
     }
 }
 
@@ -214,14 +206,29 @@ impl crate::FromMnemonic for Secp256r1PrivateKey {
     where
         Self: Sized,
     {
-        use std::str::FromStr;
+        let path = path
+            .parse::<crate::DerivationPath>()
+            .map_err(|e| crate::PrivateKeyError::Bip32(e.to_string()))?;
+        Self::from_mnemonic_with_derivation_path(phrase, &path, password)
+    }
 
+    fn from_mnemonic_with_derivation_path(
+        phrase: &str,
+        path: &crate::DerivationPath,
+        password: impl Into<Option<String>>,
+    ) -> Result<Self, Self::Error>
+    where
+        Self: Sized,
+    {
         use crate::ToFromBytes;
 
-        let mnemonic = bip39::Mnemonic::parse_in_normalized(bip39::Language::English, phrase)?;
+        let mnemonic = bip39::Mnemonic::parse_in_normalized(bip39::Language::English, phrase)
+            .map_err(|e| crate::PrivateKeyError::Bip39(e.to_string()))?;
         let seed = mnemonic.to_seed(password.into().unwrap_or_default());
-        let child_xprv =
-            bip32::XPrv::derive_from_path(seed, &bip32::DerivationPath::from_str(&path)?)?;
+        let mut bip32_path = bip32::DerivationPath::default();
+        bip32_path.extend(path.indices().iter().copied().map(bip32::ChildNumber));
+        let child_xprv = bip32::XPrv::derive_from_path(seed, &bip32_path)
+            .map_err(|e| crate::PrivateKeyError::Bip32(e.to_string()))?;
         Self::from_bytes(child_xprv.private_key().to_bytes())
     }
 }
@@ -276,7 +283,6 @@ impl Secp256r1VerifyingKey {
 
     /// Deserialize public key from ASN.1 DER-encoded data (binary format).
     #[cfg(feature = "pem")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "pem")))]
     pub fn from_der(bytes: &[u8]) -> Result<Self, SignatureError> {
         p256::pkcs8::DecodePublicKey::from_public_key_der(bytes)
             .map(Self::from_p256)
@@ -285,7 +291,6 @@ impl Secp256r1VerifyingKey {
 
     /// Serialize this public key as DER-encoded data
     #[cfg(feature = "pem")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "pem")))]
     pub fn to_der(&self) -> Result<Vec<u8>, SignatureError> {
         use pkcs8::EncodePublicKey;
 
@@ -297,7 +302,6 @@ impl Secp256r1VerifyingKey {
 
     /// Deserialize public key from PEM.
     #[cfg(feature = "pem")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "pem")))]
     pub fn from_pem(s: &str) -> Result<Self, SignatureError> {
         p256::pkcs8::DecodePublicKey::from_public_key_pem(s)
             .map(Self::from_p256)
@@ -306,7 +310,6 @@ impl Secp256r1VerifyingKey {
 
     /// Serialize this public key into PEM
     #[cfg(feature = "pem")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "pem")))]
     pub fn to_pem(&self) -> Result<String, SignatureError> {
         use pkcs8::EncodePublicKey;
 
@@ -324,9 +327,9 @@ impl Secp256r1VerifyingKey {
         )
     }
 
-    /// Re-expose the public key through p256, used only as a PKCS#8/PEM codec.
-    /// Don't verify with the returned key — use this type's `Verifier` impl
-    /// instead, so verification goes through fastcrypto.
+    /// Re-expose the public key through p256, used only as a PKCS#8/PEM codec. Don't verify with
+    /// the returned key — use this type's `Verifier` impl instead, so verification goes through
+    /// fastcrypto.
     #[cfg(feature = "pem")]
     fn to_p256(&self) -> p256::ecdsa::VerifyingKey {
         p256::ecdsa::VerifyingKey::from_sec1_bytes(self.0.as_ref())
@@ -514,8 +517,8 @@ mod tests {
     fn from_bytes_rejects_invalid_scalar() {
         use crate::ToFromBytes;
 
-        // The all-zeros scalar is not a valid secp256r1 private key; `from_bytes`
-        // must surface this as an error rather than panicking.
+        // The all-zeros scalar is not a valid secp256r1 private key; `from_bytes` must surface this
+        // as an error rather than panicking.
         let err = Secp256r1PrivateKey::from_bytes([0u8; Secp256r1PrivateKey::LENGTH]);
         assert!(err.is_err());
     }

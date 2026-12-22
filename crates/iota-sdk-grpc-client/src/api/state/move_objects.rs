@@ -3,15 +3,14 @@
 
 //! High-level API for listing owned objects of a known Move type.
 //!
-//! Wraps [`Client::owned_objects`] with the type filter taken from the
-//! type parameter, and decodes each returned proto `Object` into the mirror,
-//! paired with its object reference.
+//! Wraps [`Client::owned_objects`] with the type filter taken from the type parameter, and decodes
+//! each returned proto `Object` into the mirror, paired with its object reference.
 //!
 //! # Read Mask
 //!
-//! Not a parameter here. The mirror and the object reference both come out of
-//! the BCS payload, so the query always asks for the default mask and there is
-//! no way to request one that leaves the objects undecodable.
+//! Not a parameter here. The mirror and the object reference both come out of the BCS payload, so
+//! the query always asks for the default mask and there is no way to request one that leaves the
+//! objects undecodable.
 
 use iota_grpc_types::{
     read_mask_fields::OwnedObjectReadMask,
@@ -55,14 +54,12 @@ impl<T> OwnedMoveObject<T> {
 define_list_query! {
     /// Builder for listing owned objects of the Move type `T`.
     ///
-    /// Created by [`GrpcClient::owned_move_objects`]. Await directly for a
-    /// single page, or call [`.collect(limit)`](Self::collect) to
-    /// auto-paginate.
+    /// Created by [`GrpcClient::owned_move_objects`]. Await directly for a single page, or call
+    /// [`.collect(limit)`](Self::collect) to auto-paginate.
     ///
-    /// Fails if any object fails to decode. The query filters on `T`'s exact
-    /// type, so a failure means the on-chain type has moved out from under the
-    /// mirror rather than that one object is odd — yielding the rest would hide
-    /// that.
+    /// Fails if any object fails to decode. The query filters on `T`'s exact type, so a failure
+    /// means the on-chain type has moved out from under the mirror rather than that one object is
+    /// odd — yielding the rest would hide that.
     pub struct ListOwnedMoveObjectsQuery<T: MoveObject> {
         service_client: StateServiceClient<InterceptedChannel>,
         request: ListOwnedObjectsRequest,
@@ -73,8 +70,7 @@ define_list_query! {
     }
 }
 
-/// Decode a proto `Object` into an [`OwnedMoveObject`], by way of the SDK
-/// `Object`.
+/// Decode a proto `Object` into an [`OwnedMoveObject`], by way of the SDK `Object`.
 fn decode<T: MoveObject>(
     object: &iota_grpc_types::v1::object::Object,
 ) -> GrpcResult<OwnedMoveObject<T>> {
@@ -88,22 +84,25 @@ fn decode<T: MoveObject>(
 }
 
 impl GrpcClient {
-    /// List objects of the Move type `T` owned by an address, decoded into `T`
-    /// and paired with their object references.
+    /// List objects of the Move type `T` owned by an address, decoded into `T` and paired with
+    /// their object references.
     ///
-    /// The type filter is derived from `T`, so unlike
-    /// [`GrpcClient::owned_objects`] this needs neither a type argument nor a
-    /// separate decode step.
+    /// Results are only guaranteed to be up to date with transactions that are finalized
+    /// ([`WaitForTransaction::Finalized`]).
     ///
-    /// Returns a query builder. Await it directly for a single page (with
-    /// access to `next_page_token`), or call `.collect(limit)` to auto-paginate
-    /// through all results.
+    /// [`WaitForTransaction::Finalized`]: iota_transaction_builder::WaitForTransaction::Finalized
+    ///
+    /// The type filter is derived from `T`, so unlike [`GrpcClient::owned_objects`] this needs
+    /// neither a type argument nor a separate decode step.
+    ///
+    /// Returns a query builder. Await it directly for a single page (with access to
+    /// `next_page_token`), or call `.collect(limit)` to auto-paginate through all results. Page
+    /// with [`page_size`](ListOwnedMoveObjectsQuery::page_size) and
+    /// [`page_token`](ListOwnedMoveObjectsQuery::page_token).
     ///
     /// # Parameters
     ///
     /// - `owner` - The address that owns the objects.
-    /// - `page_size` - Optional maximum number of objects per page.
-    /// - `page_token` - Optional continuation token from a previous page.
     ///
     /// # Examples
     ///
@@ -115,9 +114,7 @@ impl GrpcClient {
     /// let client = GrpcClient::new_localnet()?;
     /// let owner: Address = "0x1".parse()?;
     ///
-    /// let page = client
-    ///     .owned_move_objects::<StakedIota>(owner, None, None)
-    ///     .await?;
+    /// let page = client.owned_move_objects::<StakedIota>(owner).await?;
     /// for staked in &page.body().items {
     ///     println!(
     ///         "{}: staked {} nanos",
@@ -131,8 +128,6 @@ impl GrpcClient {
     pub fn owned_move_objects<T: MoveObject>(
         &self,
         owner: Address,
-        page_size: impl Into<Option<u32>>,
-        page_token: impl Into<Option<prost::bytes::Bytes>>,
     ) -> ListOwnedMoveObjectsQuery<T> {
         let base_request = ListOwnedObjectsRequest::default()
             .with_owner(ProtoAddress::default().with_address(Vec::from(owner)))
@@ -143,8 +138,6 @@ impl GrpcClient {
             self.state_service_client(),
             base_request,
             self.max_decoding_message_size(),
-            page_size.into(),
-            page_token.into(),
         )
     }
 }

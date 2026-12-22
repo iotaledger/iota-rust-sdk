@@ -16,7 +16,10 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::builder::gas_sponsor::{GasSponsor, SponsoredGas};
+use crate::builder::{
+    gas_sponsor::{GasSponsor, SponsoredGas},
+    span::in_span,
+};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -44,6 +47,42 @@ pub struct VersionParsingError {
     kind: VersionParsingErrorKind,
 }
 
+// Copied in `iota-sdk-graphql-client` (`client.rs`) with `mask_error_url`; change both.
+fn mask_credentials(url: &Url) -> Url {
+    let mut url = url.clone();
+    // Both setters fail only on URLs that cannot carry credentials at all.
+    if !url.username().is_empty() {
+        let _ = url.set_username("omitted");
+    }
+    if url.password().is_some() {
+        let _ = url.set_password(Some("omitted"));
+    }
+    if url.query().is_some() {
+        // A bare `?SECRET` parses as a name with an empty value.
+        let names: Vec<String> = url
+            .query_pairs()
+            .map(|(name, value)| {
+                if value.is_empty() {
+                    "omitted".to_owned()
+                } else {
+                    name.into_owned()
+                }
+            })
+            .collect();
+        url.query_pairs_mut()
+            .clear()
+            .extend_pairs(names.iter().map(|name| (name, "omitted")));
+    }
+    url
+}
+
+fn mask_error_url(mut error: reqwest::Error) -> reqwest::Error {
+    if let Some(url) = error.url_mut() {
+        *url = mask_credentials(url);
+    }
+    error
+}
+
 fn idx_to_segment_name(idx: usize) -> &'static str {
     assert!(idx < 3);
 
@@ -62,7 +101,8 @@ pub enum GasStationError {
     Request {
         /// The underlying transport error.
         source: reqwest::Error,
-        /// The URL that was requested.
+        /// The URL that was requested, with its username, password and query values replaced by
+        /// `omitted`.
         gas_station_url: Url,
     },
     /// The gas station answered with something unusable.
@@ -73,7 +113,8 @@ pub enum GasStationError {
     Response {
         /// The error the gas station reported, when it reported one.
         message: Option<String>,
-        /// The URL that was requested.
+        /// The URL that was requested, with its username, password and query values replaced by
+        /// `omitted`.
         gas_station_url: Url,
     },
     /// The gas station is too old for this client.
@@ -91,13 +132,20 @@ pub enum GasStationError {
     VersionParsing(VersionParsingError),
     /// The transaction could not be serialized for the gas station.
     #[error("BCS serialization error: {0}")]
-    Bcs(bcs::Error),
+    Bcs(iota_types::BcsError),
+    /// The default HTTP client could not be built.
+    #[error("failed to build the gas station HTTP client: {0}")]
+    HttpClient(reqwest::Error),
 }
 
 /// The IOTA gas station, sponsoring transactions over its HTTP API.
 ///
-/// A station is configured once and reused for any number of transactions;
-/// build one with [`GasStation::builder`].
+/// A station is configured once and reused for any number of transactions; build one with
+/// [`GasStation::builder`].
+///
+/// `Debug` prints the URL with its username, password and query values replaced by `omitted`, shows
+/// the values of headers added through [`GasStationBuilder::header`] or
+/// [`GasStationBuilder::headers`] as `Sensitive`, and leaves out the HTTP client.
 ///
 /// # Example
 ///
@@ -114,20 +162,34 @@ pub enum GasStationError {
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct GasStation {
     url: Url,
     http_client: reqwest::Client,
     headers: HeaderMap<HeaderValue>,
     reservation_duration: Duration,
-    /// The version check result, kept so the station is probed once rather
-    /// than once per reservation. Racing callers may both probe, which is
-    /// harmless.
+    /// The version check result, kept so the station is probed once rather than once per
+    /// reservation. Racing callers may both probe, which is harmless.
     checked_version: OnceLock<GasStationVersion>,
+}
+
+// The HTTP client is left out: one passed to `http_client` prints its default headers.
+impl std::fmt::Debug for GasStation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GasStation")
+            .field("url", &mask_credentials(&self.url))
+            .field("headers", &self.headers)
+            .field("reservation_duration", &self.reservation_duration)
+            .field("checked_version", &self.checked_version)
+            .finish_non_exhaustive()
+    }
 }
 
 impl GasStation {
     /// Start configuring a gas station reachable at `url`.
+    ///
+    /// Request paths are appended to the path of `url`, so a station served under a path prefix is
+    /// reached through that prefix. The query of `url` is sent with every request.
     pub fn builder(url: Url) -> GasStationBuilder {
         GasStationBuilder {
             url,
@@ -138,11 +200,24 @@ impl GasStation {
     }
 
     /// A gas station at `url` with no headers and a default HTTP client.
+    ///
+    /// # Panics
+    ///
+    /// Panics where [`try_new`](Self::try_new) returns an error.
     pub fn new(url: Url) -> Self {
         Self::builder(url).build()
     }
 
-    /// The URL this station is reached at.
+    /// A gas station at `url` with no headers and a default HTTP client, or an error if the default
+    /// client cannot be built.
+    ///
+    /// See [`GasStationBuilder::try_build`].
+    pub fn try_new(url: Url) -> Result<Self, GasStationError> {
+        Self::builder(url).try_build()
+    }
+
+    /// The URL this station is reached at, including any username, password and query values it
+    /// was configured with.
     pub fn url(&self) -> &Url {
         &self.url
     }
@@ -157,7 +232,11 @@ impl GasStation {
 const DEFAULT_RESERVATION_DURATION: Duration = Duration::from_secs(60);
 
 /// Configures a [`GasStation`].
-#[derive(Clone, Debug)]
+///
+/// `Debug` prints the URL with its username, password and query values replaced by `omitted`, shows
+/// the values of headers added through [`Self::header`] or [`Self::headers`] as `Sensitive`, and
+/// leaves out the HTTP client.
+#[derive(Clone)]
 pub struct GasStationBuilder {
     url: Url,
     http_client: Option<reqwest::Client>,
@@ -165,40 +244,72 @@ pub struct GasStationBuilder {
     reservation_duration: Duration,
 }
 
+// The HTTP client is left out, as for `GasStation`.
+impl std::fmt::Debug for GasStationBuilder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GasStationBuilder")
+            .field("url", &mask_credentials(&self.url))
+            .field("headers", &self.headers)
+            .field("reservation_duration", &self.reservation_duration)
+            .finish_non_exhaustive()
+    }
+}
+
 impl GasStationBuilder {
     /// Send requests with this HTTP client instead of a default one.
     ///
-    /// Set this to control timeouts, proxies, TLS roots or connection pooling;
-    /// without it the station builds a [`reqwest::Client`] with reqwest's own
-    /// defaults.
+    /// Set this to control timeouts, proxies, TLS roots or connection pooling; without it the
+    /// station builds a [`reqwest::Client`] from this crate's `tls-*` features.
     pub fn http_client(mut self, client: reqwest::Client) -> Self {
         self.http_client = Some(client);
         self
     }
 
     /// Add a header sent with every request to the gas station.
-    pub fn header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+    pub fn header(mut self, name: HeaderName, mut value: HeaderValue) -> Self {
+        value.set_sensitive(true);
         self.headers.append(name, value);
         self
     }
 
     /// Add headers sent with every request to the gas station.
     pub fn headers(mut self, headers: impl IntoIterator<Item = (HeaderName, HeaderValue)>) -> Self {
-        for (name, value) in headers {
+        for (name, mut value) in headers {
+            value.set_sensitive(true);
             self.headers.append(name, value);
         }
         self
     }
 
-    /// How long the station should hold the gas it reserves. Defaults to 60
-    /// seconds.
+    /// How long the station should hold the gas it reserves. Defaults to 60 seconds.
     pub fn reservation_duration(mut self, duration: Duration) -> Self {
         self.reservation_duration = duration;
         self
     }
 
     /// Build the gas station.
+    ///
+    /// # Panics
+    ///
+    /// Panics where [`try_build`](Self::try_build) returns an error.
     pub fn build(self) -> GasStation {
+        self.try_build()
+            .expect("failed to build the default gas station HTTP client")
+    }
+
+    /// Build the gas station, or return an error if no [`http_client`](Self::http_client) was set
+    /// and the default one cannot be built.
+    ///
+    /// Building the default client fails when its certificate verifier cannot be created, such as
+    /// with `tls-ring` or `tls-aws-lc` but without `tls-webpki-roots` on a system whose trust store
+    /// is empty. This happens for `http` stations too.
+    ///
+    /// # Panics
+    ///
+    /// Panics when no `http_client` was set, another crate in the build enables `reqwest`'s
+    /// `rustls-no-provider` feature, neither `tls-ring` nor `tls-aws-lc` is enabled and no
+    /// `rustls` crypto provider is installed for the process.
+    pub fn try_build(self) -> Result<GasStation, GasStationError> {
         let Self {
             url,
             http_client,
@@ -209,13 +320,20 @@ impl GasStationBuilder {
             .entry(reqwest::header::CONTENT_TYPE)
             .or_insert_with(|| HeaderValue::from_static("application/json"));
 
-        GasStation {
+        let http_client = match http_client {
+            Some(client) => client,
+            None => crate::builder::tls::default_http_client_builder()
+                .build()
+                .map_err(GasStationError::HttpClient)?,
+        };
+
+        Ok(GasStation {
             url,
-            http_client: http_client.unwrap_or_default(),
+            http_client,
             headers,
             reservation_duration,
             checked_version: OnceLock::new(),
-        }
+        })
     }
 }
 
@@ -265,8 +383,8 @@ impl std::fmt::Display for GasStationVersion {
 impl FromStr for GasStationVersion {
     type Err = VersionParsingError;
 
-    // Disable this lint as looping over a range allows for checking that we have at
-    // least 3 segments.
+    // Disable this lint as looping over a range allows for checking that we have at least 3
+    // segments.
     #[allow(clippy::needless_range_loop)]
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s.is_empty() {
@@ -378,50 +496,97 @@ struct ExecuteTxResponse {
     error: Option<String>,
 }
 
+/// Decode the JSON `body` of a response from `url`, the URL with its credentials masked.
+fn decode<T: serde::de::DeserializeOwned>(url: &Url, body: &[u8]) -> Result<T, GasStationError> {
+    serde_json::from_slice(body).map_err(|e| GasStationError::Response {
+        message: Some(e.to_string()),
+        gas_station_url: url.clone(),
+    })
+}
+
+/// Render the first [`MAX_TRACE_BODY_BYTES`] of `bytes` as a UTF-8-lossy string.
+fn truncated(bytes: &[u8]) -> String {
+    let slice = &bytes[..bytes.len().min(MAX_TRACE_BODY_BYTES)];
+    let mut body = String::from_utf8_lossy(slice).into_owned();
+    if bytes.len() > MAX_TRACE_BODY_BYTES {
+        body.push_str("… (truncated)");
+    }
+    body
+}
+
+/// Longest prefix of a request or response body logged in a TRACE event.
+const MAX_TRACE_BODY_BYTES: usize = 4096;
+
 impl GasStation {
-    fn endpoint(&self, kind: GasStationRequestKind) -> Result<Url, GasStationError> {
-        self.url
-            .join(kind.as_path())
-            .map_err(GasStationError::InvalidUrl)
+    fn endpoint(&self, kind: &GasStationRequestKind) -> Result<Url, GasStationError> {
+        kind.url(&self.url).map_err(GasStationError::InvalidUrl)
+    }
+
+    /// Send a `kind` request with `body` as JSON, returning the URL with its credentials masked
+    /// and the body of a successful response.
+    async fn send<B: Serialize>(
+        &self,
+        kind: GasStationRequestKind,
+        body: Option<&B>,
+    ) -> Result<(Url, Vec<u8>), GasStationError> {
+        let url = self.endpoint(&kind)?;
+        let masked_url = mask_credentials(&url);
+        let method = kind.method();
+        let span = tracing::debug_span!(
+            "gas_station_request",
+            "http.request.method" = %method,
+            "url.full" = %masked_url,
+            "http.response.status_code" = tracing::field::Empty,
+        );
+        let request_error = |e| GasStationError::Request {
+            source: mask_error_url(e),
+            gas_station_url: masked_url.clone(),
+        };
+        let response = in_span(span.clone(), async {
+            let mut request = self
+                .http_client
+                .request(method, url)
+                .headers(self.headers.clone());
+            if let Some(body) = body {
+                tracing::trace!(
+                    body = %truncated(&serde_json::to_vec(body).unwrap_or_default()),
+                    "request body"
+                );
+                request = request.json(body);
+            }
+            let response = request.send().await.map_err(request_error)?;
+            span.record("http.response.status_code", response.status().as_u16());
+            if let Some(status_error) = response.error_for_status_ref().err() {
+                // The body of an error response is only logged, so it is not awaited otherwise.
+                if tracing::enabled!(tracing::Level::TRACE)
+                    && let Ok(body) = response.bytes().await
+                {
+                    tracing::trace!(body = %truncated(&body), "response body");
+                }
+                return Err(request_error(status_error));
+            }
+            let body = response.bytes().await.map_err(request_error)?;
+            tracing::trace!(body = %truncated(&body), "response body");
+            Ok(body.to_vec())
+        })
+        .await?;
+        Ok((masked_url, response))
     }
 
     async fn gas_station_version(&self) -> Result<GasStationVersion, GasStationError> {
-        let url = self.endpoint(GasStationRequestKind::Version)?;
-        let response = self
-            .http_client
-            .request(reqwest::Method::GET, url.clone())
-            .headers(self.headers.clone())
-            .send()
-            .await
-            .map_err(|e| GasStationError::Request {
-                source: e,
-                gas_station_url: url.clone(),
-            })?
-            .error_for_status()
-            .map_err(|e| GasStationError::Request {
-                source: e,
-                gas_station_url: url.clone(),
-            })?;
+        let (url, body) = self
+            .send::<()>(GasStationRequestKind::Version, None)
+            .await?;
 
         // A string in the format <PKG VERSION>-<GIT REVISION>.
-        let mut version_info = String::from_utf8(
-            response
-                .bytes()
-                .await
-                .map_err(|_| GasStationError::Response {
-                    message: None,
-                    gas_station_url: url.clone(),
-                })?
-                .to_vec(),
-        )
-        .map_err(|_| GasStationError::Response {
+        let mut version_info = String::from_utf8(body).map_err(|_| GasStationError::Response {
             message: None,
             gas_station_url: url.clone(),
         })?;
 
         // We only care about the version.
-        // Using `rfind` instead of `find` because the pkg's version might have a suffix
-        // like "-alpha".
+        // Using `rfind` instead of `find` because the pkg's version might have a suffix like
+        // "-alpha".
         let separator_idx = version_info
             .rfind('-')
             .ok_or_else(|| GasStationError::Response {
@@ -458,35 +623,14 @@ impl GasStation {
     async fn reserve(&self, gas_budget: u64) -> Result<GasReservation, GasStationError> {
         self.check_version().await?;
 
-        let url = self.endpoint(GasStationRequestKind::ReserveGas)?;
-        let response = self
-            .http_client
-            .request(reqwest::Method::POST, url.clone())
-            .json(&ReserveGasRequest {
-                gas_budget,
-                reserve_duration_secs: self.reservation_duration.as_secs(),
-            })
-            .headers(self.headers.clone())
-            .send()
-            .await
-            .map_err(|e| GasStationError::Request {
-                source: e,
-                gas_station_url: url.clone(),
-            })?
-            .error_for_status()
-            .map_err(|e| GasStationError::Request {
-                source: e,
-                gas_station_url: url.clone(),
-            })?;
-
-        let res: ReserveGasResponse =
-            response
-                .json()
-                .await
-                .map_err(|e| GasStationError::Request {
-                    source: e,
-                    gas_station_url: url.clone(),
-                })?;
+        let request = ReserveGasRequest {
+            gas_budget,
+            reserve_duration_secs: self.reservation_duration.as_secs(),
+        };
+        let (url, body) = self
+            .send(GasStationRequestKind::ReserveGas, Some(&request))
+            .await?;
+        let res: ReserveGasResponse = decode(&url, &body)?;
 
         res.result.ok_or(GasStationError::Response {
             message: res.error,
@@ -494,13 +638,11 @@ impl GasStation {
         })
     }
 
-    /// Execute a transaction against a reservation and return the gas
-    /// station's own JSON effects.
+    /// Execute a transaction against a reservation and return the gas station's own JSON effects.
     ///
-    /// The station reports effects in a JSON-RPC shape that cannot be turned
-    /// back into [`TransactionEffects`](iota_types::TransactionEffects); use
-    /// this when that JSON is what you want, and
-    /// [`execute_with_gas_sponsor`](crate::TransactionBuilder::execute_with_gas_sponsor)
+    /// The station reports effects in a JSON-RPC shape that cannot be turned back into
+    /// [`TransactionEffects`](iota_types::TransactionEffects); use this when that JSON is what you
+    /// want, and [`execute_with_gas_sponsor`](crate::TransactionBuilder::execute_with_gas_sponsor)
     /// when you want typed effects.
     pub async fn execute_reserved_json(
         &self,
@@ -508,42 +650,20 @@ impl GasStation {
         transaction: &Transaction,
         signature: &UserSignature,
     ) -> Result<serde_json::Value, GasStationError> {
-        let url = self.endpoint(GasStationRequestKind::ExecuteTx)?;
-
         let tx_bytes = base64ct::Base64::encode_string(
-            &bcs::to_bytes(transaction).map_err(GasStationError::Bcs)?,
+            &bcs::to_bytes(transaction)
+                .map_err(|e| GasStationError::Bcs(iota_types::BcsError::new(e)))?,
         );
-
-        let response = self
-            .http_client
-            .request(reqwest::Method::POST, url.clone())
-            .headers(self.headers.clone())
-            .json(&ExecuteTxRequest {
-                reservation_id,
-                tx_bytes,
-                user_sig: signature.to_base64(),
-                request_type: "waitForLocalExecution".to_owned(),
-            })
-            .send()
-            .await
-            .map_err(|e| GasStationError::Request {
-                source: e,
-                gas_station_url: url.clone(),
-            })?
-            .error_for_status()
-            .map_err(|e| GasStationError::Request {
-                source: e,
-                gas_station_url: url.clone(),
-            })?;
-
-        let res: ExecuteTxResponse =
-            response
-                .json()
-                .await
-                .map_err(|e| GasStationError::Request {
-                    source: e,
-                    gas_station_url: url.clone(),
-                })?;
+        let request = ExecuteTxRequest {
+            reservation_id,
+            tx_bytes,
+            user_sig: signature.to_base64(),
+            request_type: "waitForLocalExecution".to_owned(),
+        };
+        let (url, body) = self
+            .send(GasStationRequestKind::ExecuteTx, Some(&request))
+            .await?;
+        let res: ExecuteTxResponse = decode(&url, &body)?;
 
         res.effects.ok_or(GasStationError::Response {
             message: res.error,
@@ -598,12 +718,12 @@ impl GasSponsor for GasStation {
             .get("transactionDigest")
             .ok_or_else(|| GasStationError::Response {
                 message: Some("Missing transaction digest".to_owned()),
-                gas_station_url: self.url.clone(),
+                gas_station_url: mask_credentials(&self.url),
             })
             .and_then(|v| {
                 TransactionDigest::deserialize(v).map_err(|e| GasStationError::Response {
                     message: Some(e.to_string()),
-                    gas_station_url: self.url.clone(),
+                    gas_station_url: mask_credentials(&self.url),
                 })
             })
     }
@@ -620,11 +740,130 @@ pub(crate) enum GasStationRequestKind {
 }
 
 impl GasStationRequestKind {
+    fn method(&self) -> reqwest::Method {
+        match self {
+            Self::ReserveGas | Self::ExecuteTx => reqwest::Method::POST,
+            Self::Version => reqwest::Method::GET,
+        }
+    }
+
     const fn as_path(&self) -> &str {
         match self {
-            Self::ReserveGas => "/v1/reserve_gas",
-            Self::ExecuteTx => "/v1/execute_tx",
-            Self::Version => "/version",
+            Self::ReserveGas => "v1/reserve_gas",
+            Self::ExecuteTx => "v1/execute_tx",
+            Self::Version => "version",
         }
+    }
+
+    /// The URL of this request to a station reachable at `base`.
+    fn url(&self, base: &Url) -> Result<Url, <Url as FromStr>::Err> {
+        let mut base = base.clone();
+        if !base.path().ends_with('/') {
+            base.set_path(&format!("{}/", base.path()));
+        }
+        let mut url = base.join(self.as_path())?;
+        url.set_query(base.query());
+        Ok(url)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoints_keep_the_base_path() {
+        for (base, expected) in [
+            ("http://0.0.0.0:9527", "http://0.0.0.0:9527/v1/reserve_gas"),
+            ("http://0.0.0.0:9527/", "http://0.0.0.0:9527/v1/reserve_gas"),
+            (
+                "https://example.com/gas",
+                "https://example.com/gas/v1/reserve_gas",
+            ),
+            (
+                "https://example.com/gas/",
+                "https://example.com/gas/v1/reserve_gas",
+            ),
+            (
+                "https://example.com/gas?key=abc",
+                "https://example.com/gas/v1/reserve_gas?key=abc",
+            ),
+        ] {
+            let url = GasStationRequestKind::ReserveGas
+                .url(&base.parse().unwrap())
+                .unwrap();
+            assert_eq!(url.as_str(), expected, "base {base}");
+        }
+    }
+
+    /// Without an installed provider, building a `reqwest` client with `rustls-no-provider` panics,
+    /// so this covers the station installing one.
+    #[cfg(any(feature = "tls-ring", feature = "tls-aws-lc"))]
+    #[test]
+    fn default_client_builds_without_an_installed_provider() {
+        GasStation::new("https://example.com/gas".parse().unwrap());
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod credential_tests {
+    use reqwest::header::AUTHORIZATION;
+
+    use super::*;
+
+    /// Building the station's HTTP client needs a crypto provider when the workspace enables
+    /// `rustls-no-provider`.
+    fn station_builder() -> GasStationBuilder {
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        GasStation::builder(
+            "http://user:url-secret@127.0.0.1:1?key=query-secret"
+                .parse()
+                .unwrap(),
+        )
+    }
+
+    #[test]
+    fn debug_hides_credentials() {
+        let builder = station_builder()
+            .header(
+                AUTHORIZATION,
+                HeaderValue::from_static("Bearer header-secret"),
+            )
+            .headers([(
+                HeaderName::from_static("x-api-key"),
+                HeaderValue::from_static("header-secret"),
+            )]);
+        let debug = format!("{builder:?}");
+        assert!(debug.contains(r#"username: "omitted""#), "{debug}");
+        assert!(debug.contains(r#"password: Some("omitted")"#), "{debug}");
+        assert!(!debug.contains("secret"), "{debug}");
+
+        let debug = format!("{:?}", builder.build());
+        assert!(debug.contains(r#"username: "omitted""#), "{debug}");
+        assert!(!debug.contains("secret"), "{debug}");
+
+        let debug = format!(
+            "{:?}",
+            GasStation::builder("http://127.0.0.1:1".parse().unwrap())
+        );
+        assert!(!debug.contains("omitted"), "{debug}");
+    }
+
+    #[tokio::test]
+    async fn errors_hide_url_credentials() {
+        // Nothing listens on port 1, so the request fails.
+        let err = station_builder()
+            .build()
+            .gas_station_version()
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GasStationError::Request { .. }), "{err:?}");
+        let display = err.to_string();
+        assert!(display.contains("omitted:omitted@127.0.0.1"), "{display}");
+        assert!(display.contains("key=omitted"), "{display}");
+        assert!(!display.contains("secret"), "{display}");
+        let debug = format!("{err:?}");
+        assert!(!debug.contains("secret"), "{debug}");
     }
 }

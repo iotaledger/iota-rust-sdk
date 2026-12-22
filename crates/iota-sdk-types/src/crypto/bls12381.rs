@@ -11,10 +11,9 @@
 /// The BCS serialized form of this type is specified in
 /// [`bcs-schema.abnf`](https://github.com/iotaledger/iota-rust-sdk/blob/develop/crates/iota-sdk-types/bcs-schema.abnf).
 ///
-/// Due to historical reasons, even though a min-sig `Bls12381PublicKey` has a
-/// fixed-length of 96, IOTA's binary representation of a min-sig
-/// `Bls12381PublicKey` is prefixed with its length meaning its serialized
-/// binary form (in bcs) is 97 bytes long vs a more compact 96 bytes.
+/// Due to historical reasons, even though a min-sig `Bls12381PublicKey` has a fixed-length of 96,
+/// IOTA's binary representation of a min-sig `Bls12381PublicKey` is prefixed with its length
+/// meaning its serialized binary form (in bcs) is 97 bytes long vs a more compact 96 bytes.
 #[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 #[cfg_attr(feature = "proptest", derive(test_strategy::Arbitrary))]
@@ -42,7 +41,6 @@ impl Bls12381PublicKey {
     }
 
     #[cfg(feature = "rand")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "rand")))]
     pub fn random_with<R>(mut rng: R) -> Self
     where
         R: rand_core::CryptoRng,
@@ -53,7 +51,6 @@ impl Bls12381PublicKey {
     }
 
     #[cfg(feature = "rand")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "rand")))]
     pub fn random() -> Self {
         Self::random_with(rand_core::UnwrapErr(getrandom_4::SysRng))
     }
@@ -73,7 +70,7 @@ impl Bls12381PublicKey {
 }
 
 impl std::str::FromStr for Bls12381PublicKey {
-    type Err = base64ct::Error;
+    type Err = super::Base64ParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         super::Base64FromStr96::from_str(s).map(|a| Self(a.0))
@@ -151,7 +148,6 @@ impl Bls12381Signature {
     }
 
     #[cfg(feature = "rand")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "rand")))]
     pub fn random_with<R>(mut rng: R) -> Self
     where
         R: rand_core::CryptoRng,
@@ -162,7 +158,6 @@ impl Bls12381Signature {
     }
 
     #[cfg(feature = "rand")]
-    #[cfg_attr(doc_cfg, doc(cfg(feature = "rand")))]
     pub fn random() -> Self {
         Self::random_with(rand_core::UnwrapErr(getrandom_4::SysRng))
     }
@@ -182,7 +177,7 @@ impl Bls12381Signature {
 }
 
 impl std::str::FromStr for Bls12381Signature {
-    type Err = base64ct::Error;
+    type Err = super::Base64ParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         super::Base64FromStr48::from_str(s).map(|a| Self::new(a.0))

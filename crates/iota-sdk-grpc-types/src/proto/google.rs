@@ -18,11 +18,19 @@ pub mod rpc {
     }
 
     impl Status {
-        /// Convert to a [`tonic::Status`], preserving code, message, and
-        /// details.
+        /// Create a status with the given code and message and no details.
+        pub fn new<T: Into<String>>(code: tonic::Code, message: T) -> Self {
+            Self {
+                code: code.into(),
+                message: message.into(),
+                details: Vec::new(),
+            }
+        }
+
+        /// Convert to a [`tonic::Status`], preserving code, message, and details.
         ///
-        /// The details are encoded as the binary `google.rpc.Status` message,
-        /// matching the `grpc-status-details-bin` trailer convention.
+        /// The details are encoded as the binary `google.rpc.Status` message, matching the
+        /// `grpc-status-details-bin` trailer convention.
         pub fn to_tonic_status(&self) -> tonic::Status {
             use prost::Message;
 

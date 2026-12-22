@@ -139,9 +139,6 @@ jwk = string   ; kty
 jwk-id = string   ; iss
          string   ; kid
 
-key-pair = bytes   ; private-key
-           bytes   ; public-key
-
 kiosk-borrow = id   ; kiosk-id
                id   ; item-id
 
@@ -190,6 +187,21 @@ prepared-verifying-key = bytes   ; vk-gamma-abc-g1-bytes
 
 proof-points = bytes   ; bytes
 
+public-key = signature-scheme   ; scheme
+             bytes              ; raw-bytes
+
+public-key-attached = id           ; account-id
+                      public-key   ; public-key
+
+public-key-detached = id           ; account-id
+                      public-key   ; public-key
+
+public-key-field-name = bool   ; dummy-field
+
+public-key-rotated = id           ; account-id
+                     public-key   ; from
+                     public-key   ; to
+
 public-proof-inputs = bytes   ; bytes
 
 publisher = uid      ; id
@@ -210,10 +222,11 @@ random-inner = u64     ; version
 
 scalar = bool   ; dummy-field
 
-scenario = u64          ; txn-number
-           tx-context   ; ctx
+signature-scheme = u8   ; flag
 
 size    = uleb128   ; BCS sequence/string length (ULEB128-encoded)
+
+smart-account = uid   ; id
 
 staked-iota = uid   ; id
               id    ; pool-id
@@ -266,8 +279,6 @@ system-parameters-v1 = u64   ; epoch-duration-ms
                        u64   ; validator-low-stake-grace-period
                        bag   ; extra-fields
 
-test = uid   ; id
-
 timelock-unlock-condition = u32   ; unix-time
 
 timelocked-staked-iota = uid                    ; id
@@ -310,15 +321,6 @@ tx-context = address   ; sender
              u64       ; epoch
              u64       ; epoch-timestamp-ms
              u64       ; ids-created
-
-tx-context-builder = address                 ; sender
-                     u64                     ; epoch
-                     u64                     ; epoch-timestamp-ms
-                     u64                     ; ids-created
-                     (%d00 / %d01 u64)       ; rgp
-                     u64                     ; gas-price
-                     u64                     ; gas-budget
-                     (%d00 / %d01 address)   ; sponsor
 
 type-name = string   ; name
 

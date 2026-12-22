@@ -31,6 +31,27 @@ pub use secp256k1::{Secp256k1PublicKey, Secp256k1Signature};
 pub use secp256r1::{Secp256r1PublicKey, Secp256r1Signature};
 pub use signature::{SignatureScheme, SignatureSchemeError, SimpleSignature, UserSignature};
 
+/// Error returned when decoding a fixed-length value from a base64 string.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum Base64ParseError {
+    /// The input is not valid base64.
+    #[error("invalid Base64 encoding")]
+    InvalidEncoding,
+    /// The decoded bytes do not have the expected length.
+    #[error("invalid Base64 length")]
+    InvalidLength,
+}
+
+impl Base64ParseError {
+    fn from_base64ct(error: base64ct::Error) -> Self {
+        match error {
+            base64ct::Error::InvalidEncoding => Self::InvalidEncoding,
+            base64ct::Error::InvalidLength => Self::InvalidLength,
+        }
+    }
+}
+
 /// Error returned when decoding a signature or authenticator from its bytes.
 #[cfg(feature = "serde")]
 #[derive(Debug, thiserror::Error)]
@@ -56,11 +77,10 @@ impl SignatureFromBytesError {
 
 /// Utility for calculating base64 encoding lengths.
 ///
-/// In the Base64 encoding each character is used to represent 6 bits (log2(64)
-/// = 6). This means that 4 characters are used to represent 4*6 = 24 bits = 3
-/// bytes. So you need 4*(`n`/3) characters in order to represent `n` bytes, and
-/// this needs to be rounded up to a multiple of 4. The number of unused padding
-/// characters resulting from the rounding will be 0, 1, 2, or 3.
+/// In the Base64 encoding each character is used to represent 6 bits (log2(64) = 6). This means
+/// that 4 characters are used to represent 4*6 = 24 bits = 3 bytes. So you need 4*(`n`/3)
+/// characters in order to represent `n` bytes, and this needs to be rounded up to a multiple of 4.
+/// The number of unused padding characters resulting from the rounding will be 0, 1, 2, or 3.
 const fn base64_encoded_length(len: usize) -> usize {
     ((4 * len / 3) + 3) & !3
 }
@@ -94,20 +114,20 @@ macro_rules! impl_base64_helper {
         struct $fromstr([u8; $base::LENGTH]);
 
         impl std::str::FromStr for $fromstr {
-            type Err = base64ct::Error;
+            type Err = Base64ParseError;
 
             fn from_str(s: &str) -> Result<Self, Self::Err> {
                 let mut buf = [0; $base::LENGTH];
-                let decoded = <base64ct::Base64 as base64ct::Encoding>::decode(s, &mut buf)?;
+                let decoded = <base64ct::Base64 as base64ct::Encoding>::decode(s, &mut buf)
+                    .map_err(Base64ParseError::from_base64ct)?;
                 if decoded.len() != $base::LENGTH {
-                    return Err(base64ct::Error::InvalidLength);
+                    return Err(Base64ParseError::InvalidLength);
                 }
                 Ok(Self(buf))
             }
         }
 
         #[cfg(feature = "serde")]
-        #[cfg_attr(doc_cfg, doc(cfg(feature = "serde")))]
         impl serde_with::SerializeAs<[u8; Self::LENGTH]> for $base {
             fn serialize_as<S>(
                 source: &[u8; Self::LENGTH],
@@ -122,7 +142,6 @@ macro_rules! impl_base64_helper {
         }
 
         #[cfg(feature = "serde")]
-        #[cfg_attr(doc_cfg, doc(cfg(feature = "serde")))]
         impl<'de> serde_with::DeserializeAs<'de, [u8; Self::LENGTH]> for $base {
             fn deserialize_as<D>(deserializer: D) -> Result<[u8; Self::LENGTH], D::Error>
             where
@@ -137,7 +156,7 @@ macro_rules! impl_base64_helper {
         mod $test_module {
             use test_strategy::proptest;
 
-            use super::{$display, $fromstr};
+            use super::{Base64ParseError, $display, $fromstr};
 
             #[proptest]
             fn roundtrip_display_fromstr(array: $fromstr) {
@@ -146,11 +165,9 @@ macro_rules! impl_base64_helper {
                 assert_eq!(array, a);
             }
 
-            // Fuzz the `FromStr` impl to ensure it never panics on
-            // arbitrary input. The strategy is restricted to the base64
-            // alphabet so that decode often succeeds, which exercises the
-            // length-validation path rather than bailing out early on
-            // invalid characters.
+            // Fuzz the `FromStr` impl to ensure it never panics on arbitrary input. The strategy is
+            // restricted to the base64 alphabet so that decode often succeeds, which exercises the
+            // length-validation path rather than bailing out early on invalid characters.
             #[proptest]
             fn fromstr_does_not_panic(#[strategy("[A-Za-z0-9+/=]{0,128}")] s: String) {
                 let _ = s.parse::<$fromstr>();
@@ -160,7 +177,11 @@ macro_rules! impl_base64_helper {
             fn short_decode_errors() {
                 assert_eq!(
                     "AAAA".parse::<$fromstr>().unwrap_err(),
-                    base64ct::Error::InvalidLength
+                    Base64ParseError::InvalidLength
+                );
+                assert_eq!(
+                    "!!!!".parse::<$fromstr>().unwrap_err(),
+                    Base64ParseError::InvalidEncoding
                 );
             }
         }

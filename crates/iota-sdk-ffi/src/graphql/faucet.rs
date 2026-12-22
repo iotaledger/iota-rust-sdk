@@ -16,8 +16,8 @@ pub struct FaucetClient(iota_sdk::graphql_client::faucet::FaucetClient);
 #[cfg_attr(not(target_arch = "wasm32"), uniffi::export(async_runtime = "tokio"))]
 #[cfg_attr(target_arch = "wasm32", uniffi::export)]
 impl FaucetClient {
-    /// Construct a new `FaucetClient` with the given faucet service URL. This
-    /// `FaucetClient` expects that the service provides two endpoints:
+    /// Construct a new `FaucetClient` with the given faucet service URL. This `FaucetClient`
+    /// expects that the service provides two endpoints:
     /// /v1/gas and /v1/status. As such, do not provide the request
     /// endpoint, just the top level service endpoint.
     ///
@@ -31,8 +31,7 @@ impl FaucetClient {
         ))
     }
 
-    /// Construct a new `FaucetClient` using an HTTP client built to the given
-    /// options.
+    /// Construct a new `FaucetClient` using an HTTP client built to the given options.
     #[uniffi::constructor]
     pub fn new_with_http_options(faucet_url: String, options: HttpClientOptions) -> Result<Self> {
         Ok(Self(
@@ -50,24 +49,25 @@ impl FaucetClient {
         Self(iota_sdk::graphql_client::faucet::FaucetClient::new_localnet())
     }
 
-    /// Request gas from the faucet. Note that this will return the UUID of the
-    /// request and not wait until the token is received. Use
-    /// `request_and_wait` to wait for the token.
+    /// Request gas from the faucet. Note that this will return the UUID of the request and not wait
+    /// until the token is received. Use `request_and_wait` to wait for the token.
+    ///
+    /// A reply that carries the faucet's error message returns an error with that message, and any
+    /// other unsuccessful HTTP status returns an error.
     pub async fn request(&self, address: &Address) -> Result<Option<String>> {
         self.0.request(**address).await.map_err(SdkFfiError::custom)
     }
 
-    /// Request gas from the faucet and wait until the request is completed and
-    /// token is transferred. Returns `FaucetReceipt` if the request is
-    /// successful, which contains the list of tokens transferred, and the
-    /// transaction digest.
+    /// Request gas from the faucet and wait until the request is completed and token is
+    /// transferred. Returns `FaucetReceipt` if the request is successful, which contains the list
+    /// of tokens transferred, and the transaction digest. Returns `FaucetError::Discarded` if the
+    /// faucet discards the request.
     ///
-    /// Note that the faucet is heavily rate-limited, so calling repeatedly the
-    /// faucet would likely result in a 429 code or 502 code.
+    /// Note that the faucet is heavily rate-limited, so calling repeatedly the faucet would likely
+    /// result in a 429 code or 502 code.
     ///
-    /// If you intend to use the transferred tokens with the graphql client,
-    /// consider using `request_and_wait_for_finalized` instead to ensure
-    /// the tokens are available in the indexer.
+    /// If you intend to use the transferred tokens with the graphql client, consider using
+    /// `request_and_wait_for_finalized` instead to ensure the tokens are available in the indexer.
     pub async fn request_and_wait(&self, address: &Address) -> Result<Option<FaucetReceipt>> {
         Ok(self
             .0
@@ -77,14 +77,13 @@ impl FaucetClient {
             .map(Into::into))
     }
 
-    /// Request gas from the faucet and wait until the request is completed and
-    /// token is transferred and finalized on the ledger. Returns
-    /// `FaucetReceipt` if the request is successful, which contains the
-    /// list of tokens transferred, and the transaction digest.
+    /// Request gas from the faucet and wait until the request is completed and token is transferred
+    /// and finalized on the ledger. Returns `FaucetReceipt` if the request is successful, which
+    /// contains the list of tokens transferred, and the transaction digest. Returns
+    /// `FaucetError::Discarded` if the faucet discards the request.
     ///
-    /// This is a convenience method that combines `request_and_wait` and
-    /// waiting for the funding transactions to be finalized using the provided
-    /// GraphQL `GraphQLClient`.
+    /// This is a convenience method that combines `request_and_wait` and waiting for the funding
+    /// transactions to be finalized using the provided GraphQL `GraphQLClient`.
     pub async fn request_and_wait_for_finalized(
         &self,
         address: &Address,
@@ -100,8 +99,13 @@ impl FaucetClient {
 
     /// Check the faucet request status.
     ///
-    /// Possible statuses are defined in: `BatchSendStatusType`
-    pub async fn request_status(&self, id: String) -> Result<Option<BatchSendStatus>> {
+    /// Possible statuses are defined in: `FaucetBatchSendStatusType`
+    ///
+    /// Returns an error without sending a request if `id` is empty or contains anything other than
+    /// ASCII letters, digits, `-`, `{`, `}` and `:`, which covers the UUID forms the faucet
+    /// accepts. A reply that carries the faucet's error message and no status returns an error with
+    /// that message, and any other unsuccessful HTTP status returns an error.
+    pub async fn request_status(&self, id: String) -> Result<Option<FaucetBatchSendStatus>> {
         Ok(self
             .0
             .request_status(id)
@@ -112,13 +116,13 @@ impl FaucetClient {
 }
 
 #[derive(uniffi::Enum)]
-pub enum BatchSendStatusType {
+pub enum FaucetBatchSendStatusType {
     InProgress,
     Succeeded,
     Discarded,
 }
 
-impl From<iota_sdk::graphql_client::faucet::BatchSendStatusType> for BatchSendStatusType {
+impl From<iota_sdk::graphql_client::faucet::BatchSendStatusType> for FaucetBatchSendStatusType {
     fn from(value: iota_sdk::graphql_client::faucet::BatchSendStatusType) -> Self {
         match value {
             iota_sdk::graphql_client::faucet::BatchSendStatusType::InProgress => Self::InProgress,
@@ -131,24 +135,24 @@ impl From<iota_sdk::graphql_client::faucet::BatchSendStatusType> for BatchSendSt
     }
 }
 
-impl From<BatchSendStatusType> for iota_sdk::graphql_client::faucet::BatchSendStatusType {
-    fn from(value: BatchSendStatusType) -> Self {
+impl From<FaucetBatchSendStatusType> for iota_sdk::graphql_client::faucet::BatchSendStatusType {
+    fn from(value: FaucetBatchSendStatusType) -> Self {
         match value {
-            BatchSendStatusType::InProgress => Self::InProgress,
-            BatchSendStatusType::Succeeded => Self::Succeeded,
-            BatchSendStatusType::Discarded => Self::Discarded,
+            FaucetBatchSendStatusType::InProgress => Self::InProgress,
+            FaucetBatchSendStatusType::Succeeded => Self::Succeeded,
+            FaucetBatchSendStatusType::Discarded => Self::Discarded,
         }
     }
 }
 
 #[derive(uniffi::Record)]
-pub struct CoinInfo {
+pub struct FaucetCoinInfo {
     pub amount: u64,
     pub id: Arc<ObjectId>,
     pub transfer_tx_digest: Arc<TransactionDigest>,
 }
 
-impl From<iota_sdk::graphql_client::faucet::CoinInfo> for CoinInfo {
+impl From<iota_sdk::graphql_client::faucet::CoinInfo> for FaucetCoinInfo {
     fn from(value: iota_sdk::graphql_client::faucet::CoinInfo) -> Self {
         Self {
             amount: value.amount,
@@ -158,8 +162,8 @@ impl From<iota_sdk::graphql_client::faucet::CoinInfo> for CoinInfo {
     }
 }
 
-impl From<CoinInfo> for iota_sdk::graphql_client::faucet::CoinInfo {
-    fn from(value: CoinInfo) -> Self {
+impl From<FaucetCoinInfo> for iota_sdk::graphql_client::faucet::CoinInfo {
+    fn from(value: FaucetCoinInfo) -> Self {
         Self {
             amount: value.amount,
             id: value.id.0,
@@ -170,7 +174,7 @@ impl From<CoinInfo> for iota_sdk::graphql_client::faucet::CoinInfo {
 
 #[derive(uniffi::Record)]
 pub struct FaucetReceipt {
-    pub sent: Vec<CoinInfo>,
+    pub sent: Vec<FaucetCoinInfo>,
 }
 
 impl From<iota_sdk::graphql_client::faucet::FaucetReceipt> for FaucetReceipt {
@@ -190,12 +194,12 @@ impl From<FaucetReceipt> for iota_sdk::graphql_client::faucet::FaucetReceipt {
 }
 
 #[derive(uniffi::Record)]
-pub struct BatchSendStatus {
-    pub status: BatchSendStatusType,
+pub struct FaucetBatchSendStatus {
+    pub status: FaucetBatchSendStatusType,
     pub transferred_gas_objects: Option<FaucetReceipt>,
 }
 
-impl From<iota_sdk::graphql_client::faucet::BatchSendStatus> for BatchSendStatus {
+impl From<iota_sdk::graphql_client::faucet::BatchSendStatus> for FaucetBatchSendStatus {
     fn from(value: iota_sdk::graphql_client::faucet::BatchSendStatus) -> Self {
         Self {
             status: value.status.into(),
@@ -204,8 +208,8 @@ impl From<iota_sdk::graphql_client::faucet::BatchSendStatus> for BatchSendStatus
     }
 }
 
-impl From<BatchSendStatus> for iota_sdk::graphql_client::faucet::BatchSendStatus {
-    fn from(value: BatchSendStatus) -> Self {
+impl From<FaucetBatchSendStatus> for iota_sdk::graphql_client::faucet::BatchSendStatus {
+    fn from(value: FaucetBatchSendStatus) -> Self {
         Self {
             status: value.status.into(),
             transferred_gas_objects: value.transferred_gas_objects.map(Into::into),

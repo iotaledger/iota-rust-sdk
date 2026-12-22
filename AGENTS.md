@@ -25,6 +25,8 @@ The **IOTA Rust SDK** is a modular software development kit for integrating with
 8. **Write only what the diff can't say** — PR descriptions, review comments and chat replies cover the reasoning and the high-level shape of a change, never a walkthrough of the diff. See [Writing style](#writing-style); this is the most frequently ignored rule in this file.
 9. **Feature flags matter** — the umbrella `iota-sdk` gates everything behind features. Check what's enabled for the code you're modifying before assuming an item exists.
 10. **NEVER hand-edit generated gRPC types** under `crates/iota-sdk-grpc-types/src/proto/` — they are build output. Changes go into the proto sources / `update_grpc_types.sh`.
+11. **Gate devnet-only features behind `unstable`** — new APIs for node features that are still in development or only live on devnet go behind `#[cfg(feature = "unstable")]`. Remove the gate right before the SDK release meant for the testnet rollout of the feature; the API is then frozen.
+12. **Put tests that need a network in `crates/integration-tests`** — a test that talks to a node, whether a localnet or a public network, goes there, never into a crate's unit tests: `make test` must pass with no network, and `make integration-test` runs `integration-tests` against a localnet. A unit test that only checks what a client sends or how it handles a response uses a local mock server instead.
 
 ## Repository Structure
 
@@ -59,7 +61,7 @@ The `iota-sdk` umbrella crate exposes the other crates via modules gated by feat
 # Lint, format, tests
 make test                        # Unit tests (nextest)
 make test-docs                   # Doc tests
-make test-with-localnet          # Tests requiring a running localnet
+make integration-test            # Tests requiring a running localnet
 make clippy                      # Clippy
 make fmt                         # Format Rust code (requires nightly)
 make check-fmt                   # Verify Rust formatting
@@ -83,6 +85,9 @@ make grpc   # Pull/refresh protos and regenerate types
 
 # BCS schema
 make bcs-schema      # Regenerate bcs-schema.abnf
+
+# Releases
+make release-status  # List the crates that changed since their last release tag, in publish order
 
 # Examples
 make examples                    # Run all Rust examples
@@ -109,7 +114,7 @@ cargo test --doc                 # Direct doc test invocation
 - **Linting**: Clippy with warnings as errors (`-Dwarnings`)
 - **Naming**: crates `iota-sdk-*`, modules `snake_case`, types `PascalCase`, constants `UPPER_SNAKE_CASE`
 - **Errors**: `thiserror` enums, `#[non_exhaustive]` at the type level
-- **Feature gating**: optional functionality lives behind features; APIs use `#[cfg(feature = "…")]` and `#[cfg_attr(doc_cfg, doc(cfg(feature = "…")))]` for docs.rs visibility
+- **Feature gating**: optional functionality lives behind features; APIs use `#[cfg(feature = "…")]`; crates enable `#![cfg_attr(doc_cfg, feature(doc_cfg))]`, which makes docs.rs show the required feature, so items need no `doc(cfg)` attribute
 - **Comments**: see [Writing style](#writing-style) below
 
 ## Writing style

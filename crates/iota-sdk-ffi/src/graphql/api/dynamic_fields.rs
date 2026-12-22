@@ -7,8 +7,8 @@ use crate::{
     error::Result,
     graphql::{
         client::GraphQLClient,
-        pagination::DynamicFieldOutputPage,
-        query_types::{DynamicFieldOutput, PaginationFilter},
+        pagination::GraphQLDynamicFieldOutputPage,
+        query_types::{GraphQLDynamicFieldOutput, GraphQLPaginationFilter},
     },
     types::{address::Address, move_core::TypeTag},
 };
@@ -16,20 +16,20 @@ use crate::{
 #[cfg_attr(not(target_arch = "wasm32"), uniffi::export(async_runtime = "tokio"))]
 #[cfg_attr(target_arch = "wasm32", uniffi::export)]
 impl GraphQLClient {
-    /// Access a dynamic field on an object using its name. Names are arbitrary
-    /// Move values whose type have copy, drop, and store, and are specified
-    /// using their type, and their BCS contents, Base64 encoded.
+    /// Access a dynamic field on an object using its name. Names are arbitrary Move values whose
+    /// type have copy, drop, and store, and are specified using their type, and their BCS contents,
+    /// Base64 encoded.
     ///
     /// The `name` argument is a json serialized type.
     ///
-    /// This returns `DynamicFieldOutput` which contains the name, the value
-    /// as json, and object.
+    /// This returns `GraphQLDynamicFieldOutput` which contains the name, the value as json, and
+    /// object.
     pub async fn dynamic_field(
         &self,
         address: &Address,
         type_tag: &TypeTag,
         name: serde_json::Value,
-    ) -> Result<Option<DynamicFieldOutput>> {
+    ) -> Result<Option<GraphQLDynamicFieldOutput>> {
         Ok(self
             .client()
             .dynamic_field(**address, type_tag.0.clone(), name)
@@ -37,20 +37,20 @@ impl GraphQLClient {
             .map(Into::into))
     }
 
-    /// Access a dynamic object field on an object using its name. Names are
-    /// arbitrary Move values whose type have copy, drop, and store, and are
-    /// specified using their type, and their BCS contents, Base64 encoded.
+    /// Access a dynamic object field on an object using its name. Names are arbitrary Move values
+    /// whose type have copy, drop, and store, and are specified using their type, and their BCS
+    /// contents, Base64 encoded.
     ///
     /// The `name` argument is a json serialized type.
     ///
-    /// This returns `DynamicFieldOutput` which contains the name, the value
-    /// as json, and object.
+    /// This returns `GraphQLDynamicFieldOutput` which contains the name, the value as json, and
+    /// object.
     pub async fn dynamic_object_field(
         &self,
         address: &Address,
         type_tag: &TypeTag,
         name: serde_json::Value,
-    ) -> Result<Option<DynamicFieldOutput>> {
+    ) -> Result<Option<GraphQLDynamicFieldOutput>> {
         Ok(self
             .client()
             .dynamic_object_field(**address, type_tag.0.clone(), name)
@@ -58,22 +58,20 @@ impl GraphQLClient {
             .map(Into::into))
     }
 
-    /// Get a page of dynamic fields for the provided address. Note that this
-    /// will also fetch dynamic fields on wrapped objects.
+    /// Get a page of dynamic fields for the provided address. Note that this will also fetch
+    /// dynamic fields on wrapped objects.
     ///
-    /// This returns a page of `DynamicFieldOutput`s.
+    /// This returns a page of `GraphQLDynamicFieldOutput`s.
     #[uniffi::method(default(pagination_filter = None))]
     pub async fn dynamic_fields(
         &self,
         address: &Address,
-        pagination_filter: Option<PaginationFilter>,
-    ) -> Result<DynamicFieldOutputPage> {
+        pagination_filter: Option<GraphQLPaginationFilter>,
+    ) -> Result<GraphQLDynamicFieldOutputPage> {
         Ok(self
             .client()
-            .dynamic_fields(
-                **address,
-                pagination_filter.map(Into::into).unwrap_or_default(),
-            )
+            .dynamic_fields(**address)
+            .pagination(pagination_filter.map(Into::into).unwrap_or_default())
             .await?
             .map(Into::into)
             .into())
